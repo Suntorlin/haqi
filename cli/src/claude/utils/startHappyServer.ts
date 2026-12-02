@@ -14,6 +14,8 @@ import { randomUUID } from "node:crypto";
 import { isLowSignalTitle, normalizeTitleCandidate } from "@/utils/titlePolicy";
 import { configuration } from "@/configuration";
 import { requestHubJson } from "@/api/hubHttp";
+import { checkAiTone, formatAiToneNotice } from "@/agent/utils/aiTone";
+import { isWritingRulesEnabled } from "@/agent/utils/haqiAgentInstructions";
 import {
     changeTitleInputSchema,
     scheduledRunDoneInputSchema,
@@ -72,6 +74,13 @@ export async function startHappyServer(client: ApiSessionClient) {
     const readHtmlPage = async (path: string | undefined): Promise<string | undefined> => {
         if (!path) return undefined;
         return await readFile(path, 'utf8');
+    };
+
+    /** Scans what the reader gets for AI tone; empty when clean or when the writing rules are off. */
+    const aiToneNotice = (texts: Array<string | undefined>, reportId?: string): string => {
+        if (!isWritingRulesEnabled()) return '';
+        const text = texts.filter((part): part is string => typeof part === 'string' && part.length > 0).join('\n');
+        return text ? formatAiToneNotice(checkAiTone(text), reportId) : '';
     };
 
     const buildToolResult = (payload: JsonObject, summary: string) => ({
@@ -211,6 +220,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         share_expires_in_hours?: number
     }) => {
         try {
+            const html = await readHtmlPage(args.html_path);
             const payload = await requestHubJson('/api/reports', {
                 method: 'POST',
                 body: JSON.stringify({
@@ -219,7 +229,7 @@ export async function startHappyServer(client: ApiSessionClient) {
                     title: args.title,
                     status: args.status,
                     markdown: args.markdown,
-                    html: await readHtmlPage(args.html_path),
+                    html,
                     metadata: args.metadata,
                     handoff: toHandoffBody(args.handoff),
                     createShare: true,
@@ -228,9 +238,10 @@ export async function startHappyServer(client: ApiSessionClient) {
             });
             const report = payload.report as JsonObject | undefined;
             const shareUrl = typeof report?.publicShareUrl === 'string' ? report.publicShareUrl : null;
+            const reportId = typeof report?.id === 'string' ? report.id : undefined;
             const summary = (shareUrl
                 ? `Report created. Public share: ${shareUrl}`
-                : 'Report created.') + handoffLine(payload);
+                : 'Report created.') + handoffLine(payload) + aiToneNotice([args.title, args.markdown, html], reportId);
             return buildToolResult(payload, summary);
         } catch (error) {
             return buildToolError('Failed to create report', error);
@@ -376,6 +387,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         handoff?: { folder?: string; summary?: string; short_title?: string }
     }) => {
         try {
+            const html = args.html_path === '' ? '' : await readHtmlPage(args.html_path);
             const payload = await requestHubJson(`/api/reports/${encodeURIComponent(args.report_id)}`, {
                 method: 'PATCH',
                 body: JSON.stringify({
@@ -383,12 +395,13 @@ export async function startHappyServer(client: ApiSessionClient) {
                     title: args.title,
                     status: args.status,
                     markdown: args.markdown,
-                    html: args.html_path === '' ? '' : await readHtmlPage(args.html_path),
+                    html,
                     metadata: args.metadata,
                     handoff: toHandoffBody(args.handoff)
                 })
             });
-            return buildToolResult(payload, `Report updated: ${args.report_id}${handoffLine(payload)}`);
+            const notice = aiToneNotice([args.title, args.markdown, html], args.report_id);
+            return buildToolResult(payload, `Report updated: ${args.report_id}${handoffLine(payload)}${notice}`);
         } catch (error) {
             return buildToolError(`Failed to update report ${args.report_id}`, error);
         }
