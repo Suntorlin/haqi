@@ -83,7 +83,7 @@ describe('formatAiToneNotice', () => {
 
 describe('the guide and the rules', () => {
     it('keeps the always-on rules short', () => {
-        expect(buildAiToneRules('/home/u/.hapi/writing/ai-tone-guide.md').length).toBeLessThan(500)
+        expect(buildAiToneRules('/Users/me/.hapi/writing/ai-tone-guide.md').length).toBeLessThan(500)
     })
 
     it('fills the scan rules into the guide, and its own examples pass the scan', () => {
