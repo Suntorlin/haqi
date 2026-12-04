@@ -7,7 +7,13 @@ export type HapiMcpToolDefinition = {
     inputSchema: z.ZodTypeAny
 }
 
-const HTML_PATH_DESCRIPTION = 'Absolute path of a full HTML page (up to 10 MB) on this machine. The share link then shows this page in place of the markdown, and keeps the same link when you update it.'
+const HTML_PATH_DESCRIPTION = 'Absolute path of a full HTML page (up to 10 MB) on this machine. The share link then shows this page in place of the markdown, and keeps the same link when you update it. Use a page only when markdown cannot show the content, for example a gallery or an interactive prototype. The page must use the HAQI report look: put <link rel="stylesheet" href="/share/kit/report.css"> in the head, put the content in <div class="layout"><main class="doc">, and put <script src="/share/kit/report.js" defer></script> at the end of the body. Do not write your own fonts, colors or page layout.'
+
+/** A full HTML page that does not link the report kit gets this line in the tool result, so the agent fixes it. */
+export function reportKitWarning(html: string | undefined): string {
+    if (!html || html.includes('/share/kit/report.css')) return ''
+    return '\n\nWarning: this HTML page does not use the HAQI report look. Add <link rel="stylesheet" href="/share/kit/report.css">, put the content in <div class="layout"><main class="doc">, add <script src="/share/kit/report.js" defer></script>, and remove your own fonts, colors and layout. Then call report_update with the same html_path. If markdown can show the content, use markdown and remove the page (html_path "").'
+}
 
 export const changeTitleInputSchema: z.ZodTypeAny = z.object({
     title: z.string().describe('The new title for the chat session'),
@@ -24,7 +30,10 @@ export const reportHandoffSchema: z.ZodTypeAny = z.object({
 
 export const handoffFoldersInputSchema: z.ZodTypeAny = z.object({})
 
-export const REPORT_CREATE_DESCRIPTION = 'Create a markdown report and a public share link. Public links use /share/r/<token> (for example <report-public-base-url>/share/r/FrG7h-uOFtuKw0Ay1S8NNWhuBB9uNgDq). To show a screenshot, a video or an audio file in the text, first call report_add_asset for each file. Then call report_update with markdown that puts ![caption](asset://<id>) at the correct place in the text.'
+export const REPORT_CREATE_DESCRIPTION = 'Create a markdown report and a public share link. Public links use /share/r/<token> (for example <report-public-base-url>/share/r/FrG7h-uOFtuKw0Ay1S8NNWhuBB9uNgDq). To show a screenshot, a video or an audio file in the text, first call report_add_asset for each file. Then call report_update with markdown that puts ![caption](asset://<id>) at the correct place in the text. ' +
+    'The share page gives every markdown report the same HAQI look: a table of contents, notes on each block, and a "copy to Claude" button. Use markdown, not html_path, for all usual reports. ' +
+    'Start with the result and the key numbers. Use one "## " heading for each part; a report with three or more parts gets a table of contents. Use a table for a comparison and "> " for a hint or a risk. ' +
+    'For each decision that the user must make, write a fenced block with the language decide: the first line is the question, each "- " line is an option, and "(推荐)" at the end marks the option you suggest. The reader picks an option on the page.'
 
 export const REPORT_ADD_ASSET_DESCRIPTION = 'Add an image, video, audio or other file to a report. Give the file as source_path, content_base64 or content_data_url. The result contains markdownRef, which is asset://<id>. Put each file in the report text at the place where the reader needs it. Use ![caption](asset://<id>) for an image, a video or an audio file. Use [name](asset://<id>) for other files. Then call report_update with the new markdown. The share page shows images in the text and plays video and audio in the text. The page puts each file that the markdown does not use in an Assets list at the end of the page. Do not tell the reader to look at that list or at "the attachment below".'
 
