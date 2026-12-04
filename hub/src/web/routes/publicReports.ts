@@ -4,16 +4,10 @@ import { join } from 'node:path'
 import { marked, type Tokens } from 'marked'
 
 import type { Store, StoredReportAsset, StoredReportShare } from '../../store'
+import { calloutOf, escapeHtml, renderLayoutBlock, type BlockContext } from './reportBlocks'
+import { REPORT_GUIDE_MD, sampleSvg } from './reportGuide'
 import { REPORT_CSS, REPORT_JS, REPORT_KIT_CSS_PATH, REPORT_KIT_JS_PATH } from './reportTheme'
 
-function escapeHtml(input: unknown): string {
-    return String(input ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;')
-}
 
 function isShareActive(share: StoredReportShare): boolean {
     if (share.revokedAt !== null) {
@@ -82,26 +76,6 @@ function renderMediaFigure(media: string, caption: string): string {
     return `<figure class="inline-media">${media}${figcaption}</figure>`
 }
 
-/** An option marked "(推荐)", "（推荐）" or "(recommended)" is the agent's suggestion. */
-const RECOMMENDED = /\s*[(（]\s*(推荐|recommended)\s*[)）]\s*$/i
-
-export function renderDecision(source: string, index: number): string {
-    const lines = source.split('\n').map((line) => line.trim()).filter(Boolean)
-    const question = lines.find((line) => !/^[-*]\s+/.test(line)) ?? ''
-    const options = lines.filter((line) => /^[-*]\s+/.test(line)).map((line) => {
-        const text = line.replace(/^[-*]\s+/, '')
-        const recommended = RECOMMENDED.test(text)
-        return { label: text, value: text.replace(RECOMMENDED, ''), recommended }
-    })
-    const key = escapeHtml(question)
-    const buttons = options.map((option) =>
-        `<button class="seg${option.recommended ? ' rec' : ''}" type="button" data-opt="${escapeHtml(option.value)}">${escapeHtml(option.label)}</button>`
-    ).join('')
-    return `<div class="dec" data-dec="${key}"><div class="dq"><span class="no">${index}</span><div>${key}</div></div>`
-        + (buttons ? `<div class="opts">${buttons}</div>` : '')
-        + `<input class="dnote" placeholder="补充说明（可选）" aria-label="补充说明"></div>\n`
-}
-
 function renderMarkdown(markdown: string, resolveAsset: AssetResolver): string {
     const renderer = new marked.Renderer()
     const defaultLink = renderer.link.bind(renderer)
@@ -128,36 +102,47 @@ function renderMarkdown(markdown: string, resolveAsset: AssetResolver): string {
         }
     }
 
-    // A paragraph of only images and players is a figure: the image gets its alt text as the caption.
+    const options = { async: false as const, gfm: true, breaks: true, renderer }
+    let decisionCount = 0
+    const ctx: BlockContext = {
+        inner: (source) => marked.parse(source, options),
+        inline: (source) => marked.parseInline(source, options),
+        nextDecision: () => ++decisionCount
+    }
+
+    // A paragraph of only images and players is a figure; two or more side by side make a gallery.
     const defaultParagraph = renderer.paragraph.bind(renderer)
     renderer.paragraph = (token: Tokens.Paragraph) => {
         const parts = token.tokens.filter((t) => !(t.type === 'text' && !t.raw.trim()) && t.type !== 'br')
         if (parts.length === 0 || !parts.every((t) => t.type === 'image')) {
             return defaultParagraph(token)
         }
-        return parts.map((t) => {
+        const figures = parts.map((t) => {
             const html = renderer.image(t as Tokens.Image)
             if (html.startsWith('<figure')) return html
             if (html.startsWith('<a ')) return `<p>${html}</p>`
             return renderMediaFigure(html, (t as Tokens.Image).text)
-        }).join('\n')
+        })
+        return figures.length > 1 ? `<div class="gallery">${figures.join('\n')}</div>\n` : figures.join('\n')
     }
 
-    // ```decide fences become a decision the reader picks: the first line asks, each "- " line is an option.
-    let decisionCount = 0
+    // A fence named after a layout block (stats, split, cards, ...) lays its content out; other fences are code.
     const defaultCode = renderer.code.bind(renderer)
-    renderer.code = (token: Tokens.Code) => token.lang?.trim() === 'decide'
-        ? renderDecision(token.text, ++decisionCount)
-        : defaultCode(token)
+    renderer.code = (token: Tokens.Code) => renderLayoutBlock(token.lang, token.text, ctx) ?? defaultCode(token)
+
+    // > [!WARNING] and the other GitHub alert names make a callout with a label.
+    const defaultBlockquote = renderer.blockquote.bind(renderer)
+    renderer.blockquote = (token: Tokens.Blockquote) => {
+        const [first = '', ...rest] = token.text.split('\n')
+        const callout = calloutOf(first)
+        if (!callout) return defaultBlockquote(token)
+        const body = [callout.rest, ...rest].join('\n').trim()
+        return `<div class="callout ${callout.tone}"><div class="cl">${callout.label}</div>${ctx.inner(body)}</div>\n`
+    }
 
     renderer.html = (token: Tokens.HTML | Tokens.Tag) => escapeHtml(token.text)
 
-    return marked.parse(markdown, {
-        async: false,
-        gfm: true,
-        breaks: true,
-        renderer
-    })
+    return marked.parse(markdown, options)
 }
 
 function reportAssetPath(root: string, reportId: string, storageKey: string): string {
@@ -381,6 +366,16 @@ export function createPublicReportsRoutes(options: {
     const kitHeaders = { 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' }
     app.get(REPORT_KIT_CSS_PATH, (c) => c.body(REPORT_CSS, 200, { ...kitHeaders, 'Content-Type': 'text/css; charset=utf-8' }))
     app.get(REPORT_KIT_JS_PATH, (c) => c.body(REPORT_JS, 200, { ...kitHeaders, 'Content-Type': 'text/javascript; charset=utf-8' }))
+
+    // The layout guide: the page shows every block; the markdown is what an agent reads to write a report.
+    app.get('/share/r/_kit/guide', (c) => c.html(buildSharePageHtml({
+        token: '_kit', title: 'HAQI 报告布局规范', status: '', updatedAt: Date.now(), markdown: REPORT_GUIDE_MD, assets: []
+    })))
+    app.get('/share/r/_kit/guide.md', (c) => c.body(REPORT_GUIDE_MD, 200, { ...kitHeaders, 'Content-Type': 'text/markdown; charset=utf-8' }))
+    app.get('/share/r/_kit/sample/:name', (c) => {
+        const svg = sampleSvg(c.req.param('name'))
+        return svg ? c.body(svg, 200, { ...kitHeaders, 'Content-Type': 'image/svg+xml' }) : c.text('Not found', 404)
+    })
 
     app.get('/share/r/:token', (c) => {
         const token = c.req.param('token')

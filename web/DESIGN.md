@@ -185,6 +185,7 @@ A native `<select>` cuts its label: `SelectInput` already shows the chosen optio
 
 A public report (`/share/r/<token>`) is plain HTML from the hub, not the React app. One look for all of them lives in `hub/src/web/routes/reportTheme.ts`: a white document card on a grey ground, a table of contents once there are three `## ` parts, light and dark.
 
+- Layout blocks live in `hub/src/web/routes/reportBlocks.ts` (stats, bars, timeline, split, cards, details, decide), plus `> [!NOTE]`-style callouts, auto galleries (images on adjacent lines) and table enhancements. The guide page `/share/r/_kit/guide` shows each one and is the visual test; `/share/r/_kit/guide.md` is what agents read. `report_create` returns layout hints when a report breaks the rules.
 - Markdown reports get the look on their own. A fenced block with the language `decide` (question, `- ` options, `(推荐)` on the suggested one) becomes a decision the reader picks.
 - Every block takes a note. "发回会话" sends all notes and picks to the session that made the report (`POST /api/report-shares/:token/notes`, behind the login; a stopped session is resumed first). It shows only when this browser holds the HAQI web login; everyone else gets "复制给 Claude".
 - A full HTML page (`html_path`) links `/share/r/_kit/report.css` and `/share/r/_kit/report.js` and puts its content in `<div class="layout"><main class="doc">`. It does not bring its own fonts, colors or layout. The report tools warn the agent when a page skips the kit.

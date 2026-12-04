@@ -310,3 +310,70 @@ describe('public report design', () => {
         closeStore(store)
     })
 })
+
+describe('report layout blocks', () => {
+    it('lays out stats, callouts, galleries, splits, cards and folds, and serves the guide', async () => {
+        const store = new Store(':memory:')
+        const report = store.reports.createReport({
+            namespace: 'default',
+            title: 'Layout',
+            markdown: [
+                '结论一句话。',
+                '',
+                '```stats',
+                '*265 | 整页 HTML | 37%',
+                '713 | 报告',
+                '```',
+                '',
+                '> [!WARNING]',
+                '> 旧报告不变。',
+                '',
+                '![a](https://example.com/a.png)',
+                '![b](https://example.com/b.png)',
+                '',
+                '```split',
+                '![c](https://example.com/c.png)',
+                '---',
+                '右边的说明',
+                '```',
+                '',
+                '```cards',
+                '### 甲（推荐）',
+                '好',
+                '---',
+                '### 乙',
+                '差',
+                '```',
+                '',
+                '````details 日志',
+                '```',
+                'log line',
+                '```',
+                '````',
+                '',
+                '```timeline',
+                '12-04 | 上线 | done',
+                '```'
+            ].join('\n')
+        })
+        const share = store.reports.createShare({ reportId: report.id, namespace: 'default' })
+        const app = createPublicReportsRoutes({ store, reportsStorageDir: '/tmp' })
+        const html = await (await app.request(`http://localhost/share/r/${share.token}`)).text()
+
+        expect(html).toContain('<div class="tile key"><div class="tv">265</div><div class="tk">整页 HTML</div><div class="tn">37%</div></div>')
+        expect(html).toContain('<div class="callout warn"><div class="cl">风险</div><p>旧报告不变。</p>')
+        expect(html).toContain('<div class="gallery"><figure class="inline-media"><img src="https://example.com/a.png"')
+        expect(html).toContain('<div class="split media"><div class="col m">')
+        expect(html).toContain('<div class="card rec"><h3>甲（推荐）</h3>')
+        expect(html).toContain('<details class="fold"><summary>日志</summary><div class="fold-body"><pre><code>log line')
+        expect(html).toContain('<li class="tl-item done"><div class="tlw">12-04</div><div class="tlx">上线</div></li>')
+
+        const guide = await app.request('http://localhost/share/r/_kit/guide')
+        expect(guide.status).toBe(200)
+        expect(await (await app.request('http://localhost/share/r/_kit/guide.md')).text()).toContain('```stats')
+        expect((await app.request('http://localhost/share/r/_kit/sample/phone.svg')).headers.get('content-type')).toContain('svg')
+
+        closeStore(store)
+    })
+})
+
