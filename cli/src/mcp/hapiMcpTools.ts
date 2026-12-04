@@ -30,10 +30,84 @@ export const reportHandoffSchema: z.ZodTypeAny = z.object({
 
 export const handoffFoldersInputSchema: z.ZodTypeAny = z.object({})
 
-export const REPORT_CREATE_DESCRIPTION = 'Create a markdown report and a public share link. Public links use /share/r/<token> (for example <report-public-base-url>/share/r/FrG7h-uOFtuKw0Ay1S8NNWhuBB9uNgDq). To show a screenshot, a video or an audio file in the text, first call report_add_asset for each file. Then call report_update with markdown that puts ![caption](asset://<id>) at the correct place in the text. ' +
-    'The share page gives every markdown report the same HAQI look: a table of contents, notes on each block, and a "copy to Claude" button. Use markdown, not html_path, for all usual reports. ' +
-    'Start with the result and the key numbers. Use one "## " heading for each part; a report with three or more parts gets a table of contents. Use a table for a comparison and "> " for a hint or a risk. ' +
-    'For each decision that the user must make, write a fenced block with the language decide: the first line is the question, each "- " line is an option, and "(推荐)" at the end marks the option you suggest. The reader picks an option on the page.'
+export const REPORT_CREATE_DESCRIPTION = [
+    'Create a markdown report and a public share link (/share/r/<token>, for example <report-public-base-url>/share/r/FrG7h-uOFtuKw0Ay1S8NNWhuBB9uNgDq).',
+    'Write the report in markdown. Do not use html_path for layout. The share page lays the markdown out in the HAQI style and adds a table of contents, a note on each block, and a button that sends the notes of the reader back to this session.',
+    'Structure: the title states the result. The first paragraph states the conclusion and the key numbers. Then one "## " part for each topic; the first sentence of a part is its conclusion. Evidence comes after the conclusion. Logs, code and long lists go last, in a details block. Decisions for the user go at the end.',
+    'Layout blocks are fenced blocks with these languages. Inside split and cards, a line "---" starts the next part.',
+    '- stats: one tile per line, "value | label | note". A "*" at the start of a line marks the key number. Use it for 2 to 4 key numbers.',
+    '- bars: one bar per line, "label | value". A "*" marks the bar to read.',
+    '- timeline: one step per line, "when | what | state". The state is done, now, next or blocked.',
+    '- split: two columns, an image and its text, or before and after.',
+    '- cards: 2 to 4 parallel options. A heading with (推荐) marks the option you suggest.',
+    '- details <title>: content that stays folded until the reader opens it. When it holds a code block, open and close it with four backticks.',
+    '- decide: the first line is the question, each "- " line is an option, "(推荐)" marks the option you suggest. The reader picks an option on the page.',
+    'Callouts: "> [!NOTE]", "> [!TIP]", "> [!IMPORTANT]", "> [!WARNING]", "> [!CAUTION]" as the first line of a quote. A plain ">" is a quotation.',
+    'Images: one image on its own line is a figure. Images on adjacent lines, with no empty line between them, make a gallery. To show a screenshot, a video or an audio file, call report_add_asset for each file, then call report_update with ![caption](asset://<id>) at the place where the reader needs it.',
+    'Tables: put the options in the columns. A header with (推荐) marks that column. A cell with only a status word (通过, 失败, 进行中, 未开始) becomes a coloured label.',
+    'The full guide with examples is at /share/r/_kit/guide.md on the host of the share link. The tool result gives layout hints; follow them with report_update.'
+].join('\n')
+
+const LAYOUT_FENCES = new Set(['stats', 'bars', 'timeline', 'split', 'cards', 'details', 'decide'])
+
+/** Short hints when a markdown report breaks the layout rules. The agent sees them in the tool result. */
+export function reportLayoutHints(markdown: string | undefined): string {
+    if (!markdown || !markdown.trim()) return ''
+    const hints: string[] = []
+    const lines = markdown.split('\n')
+
+    const parts = (markdown.match(/^## /gm) ?? []).length
+    if (markdown.length > 1500 && parts < 2) {
+        hints.push('Split the report into parts with "## " headings.')
+    }
+
+    const top = lines.findIndex((line) => line.trim())
+    const start = /^#\s/.test(lines[top]?.trim() ?? '') ? top + 1 : top
+    const first = lines.slice(start).find((line) => line.trim())?.trim() ?? ''
+    if (/^(\||[-*+]\s|\d+\.\s|#{2,}\s|```|~~~|!\[)/.test(first)) {
+        hints.push('Start with one paragraph that states the result and the key numbers, before any heading, list, table or image.')
+    }
+
+    // Top-level fences: a long code or log block that is not folded, and the layout blocks that are skipped.
+    let longCode = false
+    let fence: { mark: string; lang: string; start: number } | null = null
+    let tableRows = 0
+    let longTable = false
+    let lonelyImages = 0
+    let lonelyRun = 0
+    let previousBlank = true
+    lines.forEach((raw, index) => {
+        const line = raw.trim()
+        if (fence) {
+            if (line.startsWith(fence.mark) && /^(`+|~+)$/.test(line) && line.length >= fence.mark.length) {
+                if (!LAYOUT_FENCES.has(fence.lang) && index - fence.start - 1 > 20) longCode = true
+                fence = null
+            }
+            return
+        }
+        const open = /^(`{3,}|~{3,})\s*(\S*)/.exec(line)
+        if (open) {
+            fence = { mark: open[1] ?? '```', lang: (open[2] ?? '').toLowerCase(), start: index }
+            return
+        }
+        tableRows = line.startsWith('|') ? tableRows + 1 : 0
+        if (tableRows > 17) longTable = true
+        // An image alone in its paragraph, right after another lone image, should have been one gallery.
+        const lonely = /^!\[[^\]]*\]\([^)]*\)$/.test(line) && previousBlank && !(lines[index + 1] ?? '').trim().startsWith('![')
+        if (lonely) {
+            lonelyRun += 1
+            lonelyImages = Math.max(lonelyImages, lonelyRun)
+        } else if (line) {
+            lonelyRun = 0
+        }
+        previousBlank = !line
+    })
+    if (longCode) hints.push('Put code or logs longer than 20 lines in a details block (four backticks, language details).')
+    if (longTable) hints.push('Keep only the key rows of a long table in the text. Put the full table in a details block.')
+    if (lonelyImages >= 3) hints.push('Put screenshots that belong together on adjacent lines, with no empty line between them, to make a gallery.')
+
+    return hints.length > 0 ? `\n\nLayout hints:\n${hints.map((hint) => `- ${hint}`).join('\n')}` : ''
+}
 
 export const REPORT_ADD_ASSET_DESCRIPTION = 'Add an image, video, audio or other file to a report. Give the file as source_path, content_base64 or content_data_url. The result contains markdownRef, which is asset://<id>. Put each file in the report text at the place where the reader needs it. Use ![caption](asset://<id>) for an image, a video or an audio file. Use [name](asset://<id>) for other files. Then call report_update with the new markdown. The share page shows images in the text and plays video and audio in the text. The page puts each file that the markdown does not use in an Assets list at the end of the page. Do not tell the reader to look at that list or at "the attachment below".'
 

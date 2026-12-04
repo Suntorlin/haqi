@@ -42,6 +42,7 @@ import {
     REPORT_ADD_ASSET_DESCRIPTION,
     REPORT_CREATE_DESCRIPTION,
     reportKitWarning,
+    reportLayoutHints,
     reportCreateShareInputSchema,
     reportGetInputSchema,
     reportListInputSchema,
@@ -232,7 +233,7 @@ export async function startHappyServer(client: ApiSessionClient) {
             const shareUrl = typeof report?.publicShareUrl === 'string' ? report.publicShareUrl : null;
             const summary = (shareUrl
                 ? `Report created. Public share: ${shareUrl}`
-                : 'Report created.') + handoffLine(payload) + reportKitWarning(pageHtml);
+                : 'Report created.') + handoffLine(payload) + reportKitWarning(pageHtml) + (pageHtml ? '' : reportLayoutHints(args.markdown));
             return buildToolResult(payload, summary);
         } catch (error) {
             return buildToolError('Failed to create report', error);
@@ -391,7 +392,7 @@ export async function startHappyServer(client: ApiSessionClient) {
                     handoff: toHandoffBody(args.handoff)
                 })
             });
-            return buildToolResult(payload, `Report updated: ${args.report_id}${handoffLine(payload)}${reportKitWarning(pageHtml)}`);
+            return buildToolResult(payload, `Report updated: ${args.report_id}${handoffLine(payload)}${reportKitWarning(pageHtml)}${pageHtml ? '' : reportLayoutHints(args.markdown)}`);
         } catch (error) {
             return buildToolError(`Failed to update report ${args.report_id}`, error);
         }
