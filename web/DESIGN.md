@@ -181,6 +181,14 @@ Cutting the end off is the last resort. Decide by what the text is:
 A native `<select>` cuts its label: `SelectInput` already shows the chosen option as wrapping text with the select invisible over it; a select outside a form does the same (`SessionHeader` account row).
 `truncate` / `line-clamp-*` (or a `truncate()` helper) anywhere but `FitText.tsx` fail `src/lib/textFit.guard.test.ts`. There are none left; keep it that way.
 
+## 3c. Shared report pages
+
+A public report (`/share/r/<token>`) is plain HTML from the hub, not the React app. One look for all of them lives in `hub/src/web/routes/reportTheme.ts`: a white document card on a grey ground, a table of contents once there are three `## ` parts, light and dark.
+
+- Markdown reports get the look on their own. A fenced block with the language `decide` (question, `- ` options, `(推荐)` on the suggested one) becomes a decision the reader picks.
+- Every block takes a note. "复制给 Claude" copies all notes and picks as one message.
+- A full HTML page (`html_path`) links `/share/kit/report.css` and `/share/kit/report.js` and puts its content in `<div class="layout"><main class="doc">`. It does not bring its own fonts, colors or layout. The report tools warn the agent when a page skips the kit.
+
 ## 4. Do / don't
 
 | Do | Don't |

@@ -41,6 +41,7 @@ import {
     HANDOFF_FOLDERS_DESCRIPTION,
     REPORT_ADD_ASSET_DESCRIPTION,
     REPORT_CREATE_DESCRIPTION,
+    reportKitWarning,
     reportCreateShareInputSchema,
     reportGetInputSchema,
     reportListInputSchema,
@@ -211,6 +212,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         share_expires_in_hours?: number
     }) => {
         try {
+            const pageHtml = await readHtmlPage(args.html_path);
             const payload = await requestHubJson('/api/reports', {
                 method: 'POST',
                 body: JSON.stringify({
@@ -219,7 +221,7 @@ export async function startHappyServer(client: ApiSessionClient) {
                     title: args.title,
                     status: args.status,
                     markdown: args.markdown,
-                    html: await readHtmlPage(args.html_path),
+                    html: pageHtml,
                     metadata: args.metadata,
                     handoff: toHandoffBody(args.handoff),
                     createShare: true,
@@ -230,7 +232,7 @@ export async function startHappyServer(client: ApiSessionClient) {
             const shareUrl = typeof report?.publicShareUrl === 'string' ? report.publicShareUrl : null;
             const summary = (shareUrl
                 ? `Report created. Public share: ${shareUrl}`
-                : 'Report created.') + handoffLine(payload);
+                : 'Report created.') + handoffLine(payload) + reportKitWarning(pageHtml);
             return buildToolResult(payload, summary);
         } catch (error) {
             return buildToolError('Failed to create report', error);
@@ -376,6 +378,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         handoff?: { folder?: string; summary?: string; short_title?: string }
     }) => {
         try {
+            const pageHtml = args.html_path === '' ? '' : await readHtmlPage(args.html_path);
             const payload = await requestHubJson(`/api/reports/${encodeURIComponent(args.report_id)}`, {
                 method: 'PATCH',
                 body: JSON.stringify({
@@ -383,12 +386,12 @@ export async function startHappyServer(client: ApiSessionClient) {
                     title: args.title,
                     status: args.status,
                     markdown: args.markdown,
-                    html: args.html_path === '' ? '' : await readHtmlPage(args.html_path),
+                    html: pageHtml,
                     metadata: args.metadata,
                     handoff: toHandoffBody(args.handoff)
                 })
             });
-            return buildToolResult(payload, `Report updated: ${args.report_id}${handoffLine(payload)}`);
+            return buildToolResult(payload, `Report updated: ${args.report_id}${handoffLine(payload)}${reportKitWarning(pageHtml)}`);
         } catch (error) {
             return buildToolError(`Failed to update report ${args.report_id}`, error);
         }

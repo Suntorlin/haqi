@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { marked, type Tokens } from 'marked'
 
 import type { Store, StoredReportAsset, StoredReportShare } from '../../store'
+import { REPORT_CSS, REPORT_JS, REPORT_KIT_CSS_PATH, REPORT_KIT_JS_PATH } from './reportTheme'
 
 function escapeHtml(input: unknown): string {
     return String(input ?? '')
@@ -81,6 +82,26 @@ function renderMediaFigure(media: string, caption: string): string {
     return `<figure class="inline-media">${media}${figcaption}</figure>`
 }
 
+/** An option marked "(推荐)", "（推荐）" or "(recommended)" is the agent's suggestion. */
+const RECOMMENDED = /\s*[(（]\s*(推荐|recommended)\s*[)）]\s*$/i
+
+export function renderDecision(source: string, index: number): string {
+    const lines = source.split('\n').map((line) => line.trim()).filter(Boolean)
+    const question = lines.find((line) => !/^[-*]\s+/.test(line)) ?? ''
+    const options = lines.filter((line) => /^[-*]\s+/.test(line)).map((line) => {
+        const text = line.replace(/^[-*]\s+/, '')
+        const recommended = RECOMMENDED.test(text)
+        return { label: text, value: text.replace(RECOMMENDED, ''), recommended }
+    })
+    const key = escapeHtml(question)
+    const buttons = options.map((option) =>
+        `<button class="seg${option.recommended ? ' rec' : ''}" type="button" data-opt="${escapeHtml(option.value)}">${escapeHtml(option.label)}</button>`
+    ).join('')
+    return `<div class="dec" data-dec="${key}"><div class="dq"><span class="no">${index}</span><div>${key}</div></div>`
+        + (buttons ? `<div class="opts">${buttons}</div>` : '')
+        + `<input class="dnote" placeholder="补充说明（可选）" aria-label="补充说明"></div>\n`
+}
+
 function renderMarkdown(markdown: string, resolveAsset: AssetResolver): string {
     const renderer = new marked.Renderer()
     const defaultLink = renderer.link.bind(renderer)
@@ -106,6 +127,28 @@ function renderMarkdown(markdown: string, resolveAsset: AssetResolver): string {
                 return defaultImage({ ...token, href: url })
         }
     }
+
+    // A paragraph of only images and players is a figure: the image gets its alt text as the caption.
+    const defaultParagraph = renderer.paragraph.bind(renderer)
+    renderer.paragraph = (token: Tokens.Paragraph) => {
+        const parts = token.tokens.filter((t) => !(t.type === 'text' && !t.raw.trim()) && t.type !== 'br')
+        if (parts.length === 0 || !parts.every((t) => t.type === 'image')) {
+            return defaultParagraph(token)
+        }
+        return parts.map((t) => {
+            const html = renderer.image(t as Tokens.Image)
+            if (html.startsWith('<figure')) return html
+            if (html.startsWith('<a ')) return `<p>${html}</p>`
+            return renderMediaFigure(html, (t as Tokens.Image).text)
+        }).join('\n')
+    }
+
+    // ```decide fences become a decision the reader picks: the first line asks, each "- " line is an option.
+    let decisionCount = 0
+    const defaultCode = renderer.code.bind(renderer)
+    renderer.code = (token: Tokens.Code) => token.lang?.trim() === 'decide'
+        ? renderDecision(token.text, ++decisionCount)
+        : defaultCode(token)
 
     renderer.html = (token: Tokens.HTML | Tokens.Tag) => escapeHtml(token.text)
 
@@ -184,8 +227,8 @@ function renderAssetCard(token: string, asset: StoredReportAsset): string {
                 <div class="asset-title">${label}</div>
                 <div class="muted">${meta}</div>
                 <div class="asset-actions">
-                    <a href="${escapeHtml(viewUrl)}" target="_blank" rel="noreferrer">Open</a>
-                    <a href="${escapeHtml(downloadUrl)}">Download</a>
+                    <a href="${escapeHtml(viewUrl)}" target="_blank" rel="noreferrer">打开</a>
+                    <a href="${escapeHtml(downloadUrl)}">下载</a>
                 </div>
             </figcaption>
         </figure>`
@@ -202,7 +245,7 @@ function renderAssetCard(token: string, asset: StoredReportAsset): string {
                 <div class="asset-title">${label}</div>
                 <div class="muted">${meta}</div>
                 <div class="asset-actions">
-                    <a href="${escapeHtml(downloadUrl)}">Download</a>
+                    <a href="${escapeHtml(downloadUrl)}">下载</a>
                 </div>
             </figcaption>
         </figure>`
@@ -221,13 +264,42 @@ function renderAssetCard(token: string, asset: StoredReportAsset): string {
             <div class="muted">${meta}</div>
             <div class="asset-actions">
                 ${isTextAsset(asset)
-                    ? `<a href="${escapeHtml(viewUrl)}" target="_blank" rel="noreferrer">Open</a>`
+                    ? `<a href="${escapeHtml(viewUrl)}" target="_blank" rel="noreferrer">打开</a>`
                     : ''
                 }
-                <a href="${escapeHtml(downloadUrl)}">Download</a>
+                <a href="${escapeHtml(downloadUrl)}">下载</a>
             </div>
         </figcaption>
     </figure>`
+}
+
+/** The status as a coloured pill: green for done, red for failed, amber for waiting, grey otherwise. */
+function statusPill(status: string): string {
+    const tone = /pass|ok|success|done|完成|通过|已上线/i.test(status)
+        ? 'ok'
+        : /fail|error|blocked|失败|阻塞/i.test(status)
+            ? 'bad'
+            : /wait|pending|review|draft|待|草稿|进行/i.test(status)
+                ? 'warn'
+                : ''
+    if (!status || status === 'unknown') return ''
+    return `<span class="pill${tone ? ` ${tone}` : ''}">${escapeHtml(status)}</span>`
+}
+
+function pageShell(options: { title: string; body: string; script: boolean }): string {
+    return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(options.title)} · HAQI</title>
+  <style>${REPORT_CSS}</style>
+</head>
+<body>
+${options.body}
+${options.script ? `<script>${REPORT_JS}</script>` : ''}
+</body>
+</html>`
 }
 
 function buildAssetPageHtml(options: {
@@ -236,51 +308,24 @@ function buildAssetPageHtml(options: {
     asset: StoredReportAsset
     contentHtml: string
 }): string {
-    return `<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(options.asset.fileName)} · ${escapeHtml(options.reportTitle)}</title>
-  <style>
-    :root { color-scheme: light dark; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
-    main { max-width: 960px; margin: 0 auto; padding: 24px; }
-    h1 { margin: 0 0 8px; }
-    .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
-    .tag { border: 1px solid #8884; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
-    .card { border: 1px solid #8884; border-radius: 12px; padding: 16px; margin-top: 12px; }
-    .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
-    .actions a { text-decoration: none; }
-    article { line-height: 1.7; }
-    blockquote { margin: 0; padding: 0 0 0 12px; border-left: 4px solid #8884; color: #999; }
-    hr { border: 0; border-top: 1px solid #8884; margin: 16px 0; }
-    pre { overflow-x: auto; border-radius: 8px; padding: 12px; background: #8882; white-space: pre-wrap; word-break: break-word; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-    :not(pre) > code { border-radius: 6px; padding: 2px 6px; background: #8882; }
-    table { width: 100%; border-collapse: collapse; margin: 12px 0; }
-    th, td { border: 1px solid #8884; padding: 6px 8px; text-align: left; }
-    a { color: inherit; }
-  </style>
-</head>
-<body>
-  <main>
+    return pageShell({
+        title: `${options.asset.fileName} · ${options.reportTitle}`,
+        script: false,
+        body: `<div class="layout"><main class="doc">
     <h1>${escapeHtml(options.asset.caption ?? options.asset.fileName)}</h1>
-    <div class="meta">
-      <span class="tag">${escapeHtml(options.asset.fileName)}</span>
-      <span class="tag">${escapeHtml(options.asset.mimeType)}</span>
-      <span class="tag">${normalizeAssetExt(options.asset.fileName)}</span>
-    </div>
-    <section class="card">
-      <article>${options.contentHtml}</article>
-      <div class="actions">
-        <a href="${escapeHtml(`/share/r/${encodeURIComponent(options.token)}`)}">Back to report</a>
-        <a href="${escapeHtml(toPublicAssetDownloadUrl(options.token, options.asset.id))}">Download</a>
-      </div>
-    </section>
-  </main>
-</body>
-</html>`
+    <div class="meta"><span class="pill">${escapeHtml(options.asset.fileName)}</span><span class="pill">${escapeHtml(options.asset.mimeType)}</span></div>
+    ${options.contentHtml}
+    <p class="asset-actions">
+      <a href="${escapeHtml(`/share/r/${encodeURIComponent(options.token)}`)}">返回报告</a>
+      <a href="${escapeHtml(toPublicAssetDownloadUrl(options.token, options.asset.id))}">下载</a>
+    </p>
+</main></div>`
+    })
+}
+
+/** True when the markdown opens with its own "# " title, so the page does not print the title twice. */
+function startsWithTitle(markdown: string): boolean {
+    return /^\s*#\s+\S/.test(markdown)
 }
 
 function buildSharePageHtml(options: {
@@ -301,85 +346,28 @@ function buildSharePageHtml(options: {
 
     const extraAssets = options.assets.filter((asset) => !usedAssetIds.has(asset.id))
     const extraAssetsHtml = extraAssets.length > 0
-        ? `<section class="card">
-            <h2>Assets</h2>
+        ? `<h2>附件</h2>
             <div class="asset-grid">
                 ${extraAssets.map((asset) => renderAssetCard(options.token, asset)).join('\n')}
-            </div>
-        </section>`
+            </div>`
         : ''
 
-    const statusClass = /pass|ok|success/i.test(options.status)
-        ? 'status-pass'
-        : /fail|error/i.test(options.status)
-            ? 'status-fail'
-            : 'status-unknown'
+    const updated = new Date(options.updatedAt).toISOString()
+    const meta = `<div class="meta">${statusPill(options.status)}<span>更新于 <time data-local datetime="${escapeHtml(updated)}">${escapeHtml(updated)}</time></span></div>`
+    // The status line goes under the title, whether the page or the markdown writes the title.
+    const ownTitle = startsWithTitle(options.markdown)
+    const head = ownTitle ? '' : `<h1>${escapeHtml(options.title)}</h1>\n${meta}`
+    const content = ownTitle ? markdownHtml.replace('</h1>', `</h1>\n${meta}`) : markdownHtml
 
-    return `<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(options.title)} · HAQI Report</title>
-  <style>
-    :root { color-scheme: light dark; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
-    main { max-width: 960px; margin: 0 auto; padding: 24px; }
-    h1 { margin: 0 0 8px; }
-    .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
-    .tag { border: 1px solid #8884; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
-    .status-pass { background: #2e7d3233; color: #2e7d32; }
-    .status-fail { background: #c6282833; color: #c62828; }
-    .status-unknown { background: #6663; color: #666; }
-    .card { border: 1px solid #8884; border-radius: 12px; padding: 16px; margin-top: 12px; }
-    article { line-height: 1.6; }
-    blockquote { margin: 0; padding: 0 0 0 12px; border-left: 4px solid #8884; color: #999; }
-    hr { border: 0; border-top: 1px solid #8884; margin: 16px 0; }
-    pre { overflow-x: auto; border-radius: 8px; padding: 12px; background: #8882; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-    :not(pre) > code { border-radius: 6px; padding: 2px 6px; background: #8882; }
-    table { width: 100%; border-collapse: collapse; margin: 12px 0; }
-    th, td { border: 1px solid #8884; padding: 6px 8px; text-align: left; }
-    input[type='checkbox'] { pointer-events: none; }
-    img { max-width: 100%; border-radius: 8px; }
-    .inline-media { margin: 12px 0; }
-    .inline-media video { display: block; width: 100%; max-height: 80vh; border-radius: 8px; background: #000; }
-    .inline-media audio { width: 100%; }
-    .inline-media figcaption { margin-top: 4px; color: #888; font-size: 13px; }
-    .asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-    .asset-card { margin: 0; border: 1px solid #8883; border-radius: 10px; overflow: hidden; }
-    .asset-card figcaption { padding: 10px; font-size: 12px; }
-    .asset-title { font-weight: 600; }
-    .asset-preview { display: flex; align-items: center; justify-content: center; min-height: 180px; text-decoration: none; color: inherit; background: #8881; }
-    .asset-preview-image { background: transparent; }
-    .asset-preview-generic { padding: 20px; }
-    .asset-preview-media { padding: 8px; }
-    .asset-preview-media video, .asset-preview-media audio { width: 100%; max-height: 240px; }
-    .asset-ext { font-size: 28px; font-weight: 800; letter-spacing: 1px; }
-    .asset-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
-    .asset-actions a { color: inherit; text-decoration: none; }
-    .muted { color: #888; font-size: 12px; }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>${escapeHtml(options.title)}</h1>
-    <div class="meta">
-      <span class="tag ${statusClass}">${escapeHtml(options.status || 'unknown')}</span>
-      <span class="tag">Updated: ${escapeHtml(new Date(options.updatedAt).toISOString())}</span>
-      <span class="tag">Assets: ${options.assets.length}</span>
-    </div>
-
-    <section class="card">
-      <article>
-        ${markdownHtml || '<p class="muted">(empty markdown)</p>'}
-      </article>
-    </section>
-
-    ${extraAssetsHtml}
-  </main>
-</body>
-</html>`
+    return pageShell({
+        title: options.title,
+        script: true,
+        body: `<div class="layout"><main class="doc">
+${head}
+${content || '<p class="muted">（空报告）</p>'}
+${extraAssetsHtml}
+</main></div>`
+    })
 }
 
 export function createPublicReportsRoutes(options: {
@@ -387,6 +375,12 @@ export function createPublicReportsRoutes(options: {
     reportsStorageDir: string
 }): Hono {
     const app = new Hono()
+
+    // The report look for a full HTML page: <link rel="stylesheet" href="/share/kit/report.css"> and
+    // <script src="/share/kit/report.js" defer></script>, with the content in <div class="layout"><main class="doc">.
+    const kitHeaders = { 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' }
+    app.get(REPORT_KIT_CSS_PATH, (c) => c.body(REPORT_CSS, 200, { ...kitHeaders, 'Content-Type': 'text/css; charset=utf-8' }))
+    app.get(REPORT_KIT_JS_PATH, (c) => c.body(REPORT_JS, 200, { ...kitHeaders, 'Content-Type': 'text/javascript; charset=utf-8' }))
 
     app.get('/share/r/:token', (c) => {
         const token = c.req.param('token')

@@ -128,11 +128,11 @@ describe('public report markdown rendering', () => {
         const html = await response.text()
 
         expect(response.status).toBe(200)
-        expect(html).toContain('<h2>Assets</h2>')
+        expect(html).toContain('<h2>附件</h2>')
         expect(html).toContain('Release Notes')
         expect(html).toContain('/view')
         expect(html).toContain('ZIP')
-        expect(html).toContain('Download')
+        expect(html).toContain('下载')
 
         closeStore(store)
     })
@@ -171,8 +171,8 @@ describe('public report markdown rendering', () => {
         const viewHtml = await viewResponse.text()
         expect(viewResponse.status).toBe(200)
         expect(viewHtml).toContain('hello world')
-        expect(viewHtml).toContain('Back to report')
-        expect(viewHtml).toContain('Download')
+        expect(viewHtml).toContain('返回报告')
+        expect(viewHtml).toContain('下载')
 
         const downloadResponse = await app.request(`http://localhost/share/r/${share.token}/assets/${asset.id}?download=1`)
         expect(downloadResponse.status).toBe(200)
@@ -209,7 +209,7 @@ describe('public report inline media', () => {
 
         const app = createPublicReportsRoutes({ store, reportsStorageDir: '/tmp' })
         const html = await (await app.request(`http://localhost/share/r/${share.token}`)).text()
-        const [body, assetsList = ''] = html.split('<h2>Assets</h2>')
+        const [body, assetsList = ''] = html.split('<h2>附件</h2>')
 
         expect(body).toContain(`<video controls playsinline preload="metadata" src="/share/r/${share.token}/assets/${video.id}"></video><figcaption>Demo run</figcaption>`)
         expect(body).toContain(`<audio controls preload="metadata" src="/share/r/${share.token}/assets/${audio.id}"></audio>`)
@@ -268,6 +268,45 @@ describe('public report page', () => {
 
         store.reports.setPage(report.id, 'default', null)
         expect(await (await app.request(`/share/r/${share.token}`)).text()).toContain('Summary')
+        closeStore(store)
+    })
+})
+
+describe('public report design', () => {
+    it('renders decisions, image figures and one title, and serves the kit for full pages', async () => {
+        const store = new Store(':memory:')
+        const report = store.reports.createReport({
+            namespace: 'default',
+            title: 'Design Report',
+            status: 'done',
+            markdown: [
+                '# 发布结论',
+                '',
+                '![首页截图](https://example.com/a.png)',
+                '',
+                '```decide',
+                'H 级：维持不能加入，还是允许加入？',
+                '- 维持不能加入（推荐）',
+                '- 允许加入但强提醒',
+                '```'
+            ].join('\n')
+        })
+        const share = store.reports.createShare({ reportId: report.id, namespace: 'default' })
+        const app = createPublicReportsRoutes({ store, reportsStorageDir: '/tmp' })
+
+        const html = await (await app.request(`http://localhost/share/r/${share.token}`)).text()
+        expect(html).not.toContain('<h1>Design Report</h1>')
+        expect(html).toContain('<span class="pill ok">done</span>')
+        expect(html).toContain('<figure class="inline-media"><img src="https://example.com/a.png" alt="首页截图"><figcaption>首页截图</figcaption></figure>')
+        expect(html).toContain('<div class="dec" data-dec="H 级：维持不能加入，还是允许加入？">')
+        expect(html).toContain('<button class="seg rec" type="button" data-opt="维持不能加入">维持不能加入（推荐）</button>')
+        expect(html).toContain('<button class="seg" type="button" data-opt="允许加入但强提醒">')
+
+        const css = await app.request('http://localhost/share/kit/report.css')
+        expect(css.headers.get('content-type')).toContain('text/css')
+        const js = await app.request('http://localhost/share/kit/report.js')
+        expect(await js.text()).toContain('haqi-report-notes:')
+
         closeStore(store)
     })
 })
