@@ -1,12 +1,12 @@
 /**
  * The one look of every HAQI report: the markdown share page uses it, and a full HTML page links it from
- * /share/kit/report.css and /share/kit/report.js. A page is a white document card on a grey ground, with a
+ * /share/r/_kit/report.css and /share/r/_kit/report.js. A page is a white document card on a grey ground, with a
  * table of contents beside it once it has three sections. Every block takes a note; the reader copies the
  * notes and the picked decisions back to the agent in one go.
  */
 
-export const REPORT_KIT_CSS_PATH = '/share/kit/report.css'
-export const REPORT_KIT_JS_PATH = '/share/kit/report.js'
+export const REPORT_KIT_CSS_PATH = '/share/r/_kit/report.css'
+export const REPORT_KIT_JS_PATH = '/share/r/_kit/report.js'
 
 // Keep this CSS ASCII: the bundler writes other characters of a String.raw template as \u escapes, which CSS reads wrong.
 export const REPORT_CSS = String.raw`
@@ -144,7 +144,7 @@ document.body.appendChild(mk('button',{id:'selbtn',type:'button'},'批注所选'
 document.body.appendChild(mk('div',{id:'mask'}));
 document.body.appendChild(mk('div',{id:'composer',role:'dialog','aria-label':'写批注'},'<div class="lbl" id="c-where"></div><div class="qt" id="c-quote"></div><textarea id="c-text" placeholder="写下意见、问题或要改成什么（⌘/Ctrl + Enter 保存）"></textarea><div class="row"><button class="btn dan" id="c-del" type="button">删除</button><span style="flex:1"></span><button class="btn sec" id="c-cancel" type="button">取消</button><button class="btn pri" id="c-save" type="button">保存</button></div>'));
 document.body.appendChild(mk('aside',{id:'drawer'},'<header>全部批注与选择<button class="btn sec x" id="dx" type="button">关闭</button></header><div id="dlist"></div>'));
-document.body.appendChild(mk('div',{'class':'bar'},'<div class="in"><div class="st" id="st"></div><button class="btn sec" id="open" type="button">查看全部</button><button class="btn dan" id="clear" type="button">清空</button><button class="btn pri" id="copy" type="button">复制给 Claude</button></div>'));
+document.body.appendChild(mk('div',{'class':'bar'},'<div class="in"><div class="st" id="st"></div><button class="btn sec" id="open" type="button">查看全部</button><button class="btn dan" id="clear" type="button">清空</button><button class="btn pri" id="copy" type="button">复制给 Claude</button><button class="btn pri" id="send" type="button" style="display:none">发回会话</button></div>'));
 document.body.appendChild(mk('div',{'class':'toast',id:'toast'}));
 
 // table of contents from the h2s, once there are three
@@ -168,6 +168,7 @@ $$('table',doc).forEach(function(t){if(!t.parentElement.classList.contains('tw')
 $$('time[data-local]').forEach(function(t){var d=new Date(t.getAttribute('datetime'));if(!isNaN(d))t.textContent=d.toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})});
 
 // blocks
+function plain(el){var c=el.cloneNode(true);$$('.cbtn,.notes',c).forEach(function(x){x.remove()});return c.textContent.trim()}
 function sectionOf(el){var n=el;while(n&&n.parentElement&&n.parentElement!==doc)n=n.parentElement;var p=n;while(p&&p.tagName!=='H2')p=p.previousElementSibling;return p}
 var n=0;
 $$('h2,h3,h4,p,li,tbody tr,figure,pre,blockquote,.dec',doc).forEach(function(el){
@@ -175,7 +176,7 @@ $$('h2,h3,h4,p,li,tbody tr,figure,pre,blockquote,.dec',doc).forEach(function(el)
   if(el.matches('li')&&el.querySelector('li'))return;
   if(el.matches('p')&&!el.textContent.trim()&&!el.querySelector('img'))return;
   n++;el.classList.add('blk');el.dataset.cid='b'+n;
-  var sec=sectionOf(el),st=sec?sec.textContent.trim():'';
+  var sec=sectionOf(el),st=sec?plain(sec):'';
   var txt=(el.matches('tbody tr')?(el.cells[0]?el.cells[0].textContent:''):(el.dataset.dec||el.textContent)).trim().replace(/\s+/g,' ').slice(0,24);
   el.dataset.label=(st&&el!==sec?st+' · ':'')+txt;
   var b=mk('button',{'class':'cbtn',type:'button',title:'批注这里'});b.textContent='+';
@@ -278,6 +279,26 @@ $('#copy').onclick=function(){
   function fallback(){var ta=mk('textarea');ta.style.cssText='position:fixed;left:-9999px;top:0';ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).catch(fallback);else fallback();
   toast('已复制，粘贴发给 Claude 即可');
+};
+// Send to the session. Only the signed-in owner can: the page borrows the HAQI web login kept in this
+// browser (same site). Anyone else, and a sandboxed page, keeps "复制给 Claude".
+var TOKEN=(location.pathname.match(/^\/share\/r\/([A-Za-z0-9_-]{16,})$/)||[])[1];
+function keysWith(prefix){var out=[];try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf(prefix)===0)out.push(localStorage.getItem(k))}}catch(e){}return out}
+function cachedJwt(){var found=null;keysWith('hapi_auth_cache::').forEach(function(raw){try{var t=JSON.parse(raw).token,p=JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));if(p.exp*1000>Date.now()+60000)found=t}catch(e){}});return found}
+function freshJwt(){var keys=keysWith('hapi_access_token::');if(!keys.length)return Promise.reject(new Error('没有登录 HAQI'));
+  return fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accessToken:keys[0]})}).then(function(r){if(!r.ok)throw new Error('登录失效');return r.json()}).then(function(j){return j.token})}
+function postNotes(jwt,text){return fetch('/api/report-shares/'+encodeURIComponent(TOKEN)+'/notes',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+jwt},body:JSON.stringify({text:text})})}
+var canSend=!!TOKEN&&(!!cachedJwt()||keysWith('hapi_access_token::').length>0);
+if(canSend){$('#send').style.display='';$('#copy').className='btn sec'}
+$('#send').onclick=function(){
+  if(!S.comments.length&&!Object.keys(S.decs).length&&!Object.keys(S.dnotes).length){toast('还没有批注或选择');return}
+  var btn=$('#send'),text=exportText();btn.disabled=true;btn.textContent='发送中…';
+  var first=cachedJwt();
+  (first?postNotes(first,text).then(function(r){return r.status===401?freshJwt().then(function(j){return postNotes(j,text)}):r}):freshJwt().then(function(j){return postNotes(j,text)}))
+  .then(function(r){if(r.ok)return;return r.json().catch(function(){return{}}).then(function(e){throw new Error(e.error||('HTTP '+r.status))})})
+  .then(function(){S.sentAt=Date.now();persist();toast('已发回会话')})
+  .catch(function(e){$('#copy').click();toast('没发出去（'+e.message+'），已复制，请粘贴给会话')})
+  .then(function(){btn.disabled=false;btn.textContent='发回会话'});
 };
 $('#clear').onclick=function(){if(confirm('清空本页所有批注和选择？')){S={comments:[],decs:{},dnotes:{}};$$('.dnote').forEach(function(i){i.value=''});save();toast('已清空')}};
 render();
