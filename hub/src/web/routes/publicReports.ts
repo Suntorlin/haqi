@@ -376,8 +376,8 @@ export function createPublicReportsRoutes(options: {
 }): Hono {
     const app = new Hono()
 
-    // The report look for a full HTML page: <link rel="stylesheet" href="/share/kit/report.css"> and
-    // <script src="/share/kit/report.js" defer></script>, with the content in <div class="layout"><main class="doc">.
+    // The report look for a full HTML page: <link rel="stylesheet" href="/share/r/_kit/report.css"> and
+    // <script src="/share/r/_kit/report.js" defer></script>, with the content in <div class="layout"><main class="doc">.
     const kitHeaders = { 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' }
     app.get(REPORT_KIT_CSS_PATH, (c) => c.body(REPORT_CSS, 200, { ...kitHeaders, 'Content-Type': 'text/css; charset=utf-8' }))
     app.get(REPORT_KIT_JS_PATH, (c) => c.body(REPORT_JS, 200, { ...kitHeaders, 'Content-Type': 'text/javascript; charset=utf-8' }))

@@ -302,9 +302,9 @@ describe('public report design', () => {
         expect(html).toContain('<button class="seg rec" type="button" data-opt="维持不能加入">维持不能加入（推荐）</button>')
         expect(html).toContain('<button class="seg" type="button" data-opt="允许加入但强提醒">')
 
-        const css = await app.request('http://localhost/share/kit/report.css')
+        const css = await app.request('http://localhost/share/r/_kit/report.css')
         expect(css.headers.get('content-type')).toContain('text/css')
-        const js = await app.request('http://localhost/share/kit/report.js')
+        const js = await app.request('http://localhost/share/r/_kit/report.js')
         expect(await js.text()).toContain('haqi-report-notes:')
 
         closeStore(store)

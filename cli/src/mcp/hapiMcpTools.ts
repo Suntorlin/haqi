@@ -7,12 +7,12 @@ export type HapiMcpToolDefinition = {
     inputSchema: z.ZodTypeAny
 }
 
-const HTML_PATH_DESCRIPTION = 'Absolute path of a full HTML page (up to 10 MB) on this machine. The share link then shows this page in place of the markdown, and keeps the same link when you update it. Use a page only when markdown cannot show the content, for example a gallery or an interactive prototype. The page must use the HAQI report look: put <link rel="stylesheet" href="/share/kit/report.css"> in the head, put the content in <div class="layout"><main class="doc">, and put <script src="/share/kit/report.js" defer></script> at the end of the body. Do not write your own fonts, colors or page layout.'
+const HTML_PATH_DESCRIPTION = 'Absolute path of a full HTML page (up to 10 MB) on this machine. The share link then shows this page in place of the markdown, and keeps the same link when you update it. Use a page only when markdown cannot show the content, for example a gallery or an interactive prototype. The page must use the HAQI report look: put <link rel="stylesheet" href="/share/r/_kit/report.css"> in the head, put the content in <div class="layout"><main class="doc">, and put <script src="/share/r/_kit/report.js" defer></script> at the end of the body. Do not write your own fonts, colors or page layout.'
 
 /** A full HTML page that does not link the report kit gets this line in the tool result, so the agent fixes it. */
 export function reportKitWarning(html: string | undefined): string {
-    if (!html || html.includes('/share/kit/report.css')) return ''
-    return '\n\nWarning: this HTML page does not use the HAQI report look. Add <link rel="stylesheet" href="/share/kit/report.css">, put the content in <div class="layout"><main class="doc">, add <script src="/share/kit/report.js" defer></script>, and remove your own fonts, colors and layout. Then call report_update with the same html_path. If markdown can show the content, use markdown and remove the page (html_path "").'
+    if (!html || html.includes('/share/r/_kit/report.css')) return ''
+    return '\n\nWarning: this HTML page does not use the HAQI report look. Add <link rel="stylesheet" href="/share/r/_kit/report.css">, put the content in <div class="layout"><main class="doc">, add <script src="/share/r/_kit/report.js" defer></script>, and remove your own fonts, colors and layout. Then call report_update with the same html_path. If markdown can show the content, use markdown and remove the page (html_path "").'
 }
 
 export const changeTitleInputSchema: z.ZodTypeAny = z.object({
