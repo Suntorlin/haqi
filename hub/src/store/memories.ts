@@ -354,6 +354,56 @@ export function listMemoryEventsSince(db: Database, namespace: string, since: nu
     return rows.map(toStoredEvent)
 }
 
+export type MemorySnapshotStats = {
+    addedToday: number
+    skippedToday: number
+    skippedReasons: Record<string, number>
+    judged: number
+    corrected: number
+    costTodayUsd: number
+}
+
+/** Aggregated stats for the memory snapshot, avoiding deserializing thousands of event JSON rows. */
+export function memorySnapshotStats(db: Database, namespace: string, todaySince: number, monthSince: number): MemorySnapshotStats {
+    const todayRow = db.prepare(`
+        SELECT
+            COALESCE(SUM(CASE WHEN action IN ('added', 'pending', 'candidate') THEN 1 ELSE 0 END), 0) AS added_today,
+            COALESCE(SUM(CASE WHEN action IN ('skipped', 'rejected') THEN 1 ELSE 0 END), 0) AS skipped_today,
+            COALESCE(SUM(cost_usd), 0) AS cost_today_usd
+        FROM memory_events
+        WHERE namespace = ? AND created_at >= ?
+    `).get(namespace, todaySince) as { added_today: number; skipped_today: number; cost_today_usd: number } | null
+
+    const reasonRows = db.prepare(`
+        SELECT COALESCE(reason, '其他') AS reason, COUNT(*) AS cnt
+        FROM memory_events
+        WHERE namespace = ? AND created_at >= ? AND action IN ('skipped', 'rejected')
+        GROUP BY COALESCE(reason, '其他')
+    `).all(namespace, todaySince) as Array<{ reason: string; cnt: number }>
+
+    const monthRow = db.prepare(`
+        SELECT
+            COALESCE(SUM(CASE WHEN jev IS NOT NULL THEN 1 ELSE 0 END), 0) AS judged,
+            COALESCE(SUM(CASE WHEN action IN ('edited', 'dismissed') THEN 1 ELSE 0 END), 0) AS corrected
+        FROM memory_events
+        WHERE namespace = ? AND created_at >= ?
+    `).get(namespace, monthSince) as { judged: number; corrected: number } | null
+
+    const skippedReasons: Record<string, number> = {}
+    for (const row of reasonRows) {
+        skippedReasons[row.reason] = row.cnt
+    }
+
+    return {
+        addedToday: todayRow?.added_today ?? 0,
+        skippedToday: todayRow?.skipped_today ?? 0,
+        skippedReasons,
+        judged: monthRow?.judged ?? 0,
+        corrected: monthRow?.corrected ?? 0,
+        costTodayUsd: todayRow?.cost_today_usd ?? 0
+    }
+}
+
 export function hasMemoryEventWithHash(db: Database, namespace: string, hash: string): boolean {
     return Boolean(db.prepare('SELECT 1 FROM memory_events WHERE namespace = ? AND hash = ? LIMIT 1').get(namespace, hash))
 }

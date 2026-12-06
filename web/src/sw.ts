@@ -48,7 +48,7 @@ registerRoute(
     ({ url }) => url.pathname.startsWith('/assets/'),
     new CacheFirst({
         cacheName: 'assets-runtime',
-        plugins: [new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 })]
+        plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 })]
     })
 )
 
