@@ -211,16 +211,18 @@ html.embed .doc{padding:0;margin:0;border-radius:0;box-shadow:none;background:no
 html.embed .doc>.meta{display:none}
 html.embed .bar,html.embed #drawer,html.embed .cbtn,html.embed td.cbtd{display:none!important}
 html.embed .tw{margin-right:0;padding-right:0}
-/* contents on a phone and in the app: a folding list under the title */
-.mtoc{display:none;background:var(--soft);border-radius:16px;margin:12px 0 16px}
-.mtoc>summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center;padding:0 16px;font-size:13px;color:var(--fg2)}
-.mtoc>summary::-webkit-details-marker{display:none}
-.mtoc>summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .2s}
-.mtoc[open]>summary::after{transform:rotate(-135deg)}
-.mtoc .mtoc-b{padding:0 16px 4px}
-.mtoc a{display:block;min-height:44px;line-height:44px;color:var(--fg);text-decoration:none;font-size:15px;border-top:1px solid var(--line2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-html.embed .mtoc{display:block}
-@media (max-width:900px){.mtoc{display:block}}
+/* contents on a phone: a sticky bar names the part you are reading; tap it for the list */
+.secbar{display:none;position:sticky;top:0;z-index:15;background:color-mix(in srgb,var(--card) 92%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line2)}
+.secbar>button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 16px;border:0;background:none;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;text-align:left}
+.secbar>button b{flex:1;min-width:0;font-weight:600;font-size:15px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.secbar>button::after{content:"";width:8px;height:8px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);margin-top:-4px}
+.secbar.open>button::after{transform:rotate(-135deg);margin-top:4px}
+.seclist{display:none;max-height:60vh;overflow:auto;padding:0 16px 8px;border-top:1px solid var(--line2)}
+.secbar.open .seclist{display:block}
+.seclist a{display:block;min-height:44px;line-height:44px;color:var(--fg);text-decoration:none;font-size:15px;border-top:1px solid var(--line2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seclist a:first-child{border-top:0}.seclist a.on{font-weight:600}
+@media (max-width:900px){.secbar{display:block}h2{scroll-margin-top:56px}}
+html.embed .secbar{display:none!important}
 @media print{body{background:#fff}.doc{box-shadow:none;padding:0}nav.toc,.bar,.cbtn,#selbtn{display:none!important}}
 `
 
@@ -261,15 +263,21 @@ var h2s=$$('h2',doc);
 h2s.forEach(function(h,i){if(!h.id)h.id='s'+(i+1)});
 var toc=document.querySelector('nav.toc');
 if(h2s.length>=3){
-  var mtoc=mk('details',{'class':'mtoc'});mtoc.innerHTML='<summary>目录 · '+h2s.length+' 节</summary>';
-  var mtb=mk('div',{'class':'mtoc-b'});
-  h2s.forEach(function(h){var a=mk('a',{href:'#'+h.id});a.textContent=h.textContent;
-    // in the app the page does not scroll itself: ask the app to scroll to the part
-    a.addEventListener('click',function(e){if(EMBED){e.preventDefault();toApp({type:'haqi-report-scroll',top:Math.round(h.getBoundingClientRect().top+window.scrollY)});mtoc.open=false}});
-    mtb.appendChild(a)});
-  mtoc.appendChild(mtb);
-  var h1=doc.querySelector('h1'),after=h1&&h1.nextElementSibling&&h1.nextElementSibling.classList.contains('meta')?h1.nextElementSibling:h1;
-  doc.insertBefore(mtoc,after?after.nextSibling:doc.firstChild);
+  if(EMBED){
+    // the app shows the contents and scrolls; it needs the parts and where they are
+    var postToc=function(){toApp({type:'haqi-report-toc',items:h2s.map(function(h){return {id:h.id,title:plain(h),top:Math.round(h.getBoundingClientRect().top+window.scrollY)}})})};
+    if(window.ResizeObserver)new ResizeObserver(postToc).observe(document.body);window.addEventListener('load',postToc);postToc();
+  }else{
+    var sb=mk('div',{'class':'secbar'});sb.innerHTML='<button type="button"><span>目录</span><b></b><span class="sc"></span></button><div class="seclist"></div>';
+    var sl=sb.querySelector('.seclist'),sbb=sb.querySelector('b'),sbc=sb.querySelector('.sc');
+    h2s.forEach(function(h){var a=mk('a',{href:'#'+h.id});a.textContent=plain(h);a.addEventListener('click',function(){sb.classList.remove('open')});sl.appendChild(a)});
+    sb.querySelector('button').addEventListener('click',function(){sb.classList.toggle('open')});
+    document.body.insertBefore(sb,document.body.firstChild);
+    var curSec=function(){var y=window.scrollY+64,k=-1;h2s.forEach(function(h,i){if(h.getBoundingClientRect().top+window.scrollY<=y)k=i});
+      sbb.textContent=k<0?'':plain(h2s[k]);sbc.textContent=k<0?h2s.length+' 节':(k+1)+'/'+h2s.length;
+      $$('a',sl).forEach(function(a,i){a.classList.toggle('on',i===k)})};
+    window.addEventListener('scroll',curSec,{passive:true});curSec();
+  }
 }
 if(!toc&&h2s.length>=3&&doc.parentElement.classList.contains('layout')){
   toc=mk('nav',{'class':'toc'});
@@ -384,13 +392,16 @@ selbtn.addEventListener('click',function(){if(selCtx)openComposer(selCtx.cid,sel
 // composer
 var editing=null;
 function byCid(cid){return document.querySelector('[data-cid="'+cid+'"]')}
-function openComposer(cid,quote,existing){
-  if(EMBED){var at=byCid(cid);toApp({type:'haqi-report-note-request',cid:cid,label:at?at.dataset.label:'',quote:quote||'',text:existing?existing.text:'',id:existing?existing.id:null});return}
+var noteAck=false;
+function openComposer(cid,quote,existing,local){
+  if(EMBED&&!local){var at=byCid(cid);noteAck=false;toApp({type:'haqi-report-note-request',cid:cid,label:at?at.dataset.label:'',quote:quote||'',text:existing?existing.text:'',id:existing?existing.id:null});
+    setTimeout(function(){if(!noteAck)openComposer(cid,quote,existing,true)},600);return}
   var el=byCid(cid);editing={cid:cid,quote:quote,id:existing?existing.id:null};
   $('#c-where').textContent=el?el.dataset.label:'';
   $('#c-quote').style.display=quote?'block':'none';$('#c-quote').textContent=quote?'「'+quote+'」':'';
   $('#c-text').value=existing?existing.text:'';
   $('#c-del').style.display=existing?'inline-block':'none';
+  if(EMBED){var cb=$('#composer'),near=byCid(cid);cb.style.position='absolute';cb.style.top=(window.scrollY+(near?near.getBoundingClientRect().bottom:0)+8)+'px';cb.style.transform='translateX(-50%)'}
   $('#mask').style.display='block';$('#composer').style.display='block';setTimeout(function(){$('#c-text').focus()},30);
 }
 function closeComposer(){$('#mask').style.display='none';$('#composer').style.display='none';editing=null}
@@ -486,7 +497,8 @@ $('#dclear').onclick=function(){$('#clear').onclick()};
 $('#clear').onclick=function(){if(confirm('清空本页所有批注和选择？')){S={comments:[],decs:{},dnotes:{}};$$('.dnote').forEach(function(i){i.value=''});save();toast('已清空')}};
 if(EMBED){
   window.addEventListener('message',function(e){if(e.source!==parent)return;var d=e.data||{};
-    if(d.type==='haqi-report-note-save'&&d.text){
+    if(d.type==='haqi-report-note-ack'){noteAck=true}
+    else if(d.type==='haqi-report-note-save'&&d.text){
       if(d.id){S.comments.forEach(function(c){if(c.id===d.id)c.text=d.text})}
       else{var el=byCid(d.cid);S.comments.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:d.cid,label:el?el.dataset.label:'',quote:d.quote||'',text:d.text,ts:Date.now()})}
       save()}

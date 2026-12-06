@@ -1122,6 +1122,7 @@ export default {
   'turnPages.noteTitle': 'Add a note',
   'turnPages.notePlaceholder': 'A comment, a question, or what to change',
   'turnPages.noteDelete': 'Delete',
+  'turnPages.contents': 'Contents',
   'turnPages.noReply': 'No reply in this turn.',
   'turnPages.empty': 'No conversation yet',
   'turnPages.pageLabel': 'Turn {n}',
