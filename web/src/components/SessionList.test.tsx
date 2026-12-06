@@ -426,3 +426,67 @@ describe('SessionFeed compliance light', () => {
         expect(screen.queryByRole('img', { name: 'Rule broken' })).toBeNull()
     })
 })
+
+describe('Employee sub-sessions fold under the employee row', () => {
+    beforeEach(() => {
+        localStorage.clear()
+        localStorage.setItem('hapi-lang', 'en')
+    })
+    afterEach(() => {
+        cleanup()
+    })
+
+    const employee = {
+        id: 'e1', namespace: 'default', name: 'Sanatouter', emoji: '🧭', status: 'active', homePath: 'h', machineId: 'm',
+        directory: '/w/sa', agent: 'claude', model: null, permissionMode: null, accountGroup: null, timezone: 'UTC',
+        mainSessionId: 'main', mainSessionStartedAt: 1, mainSessionCompactions: 0, dailyResetHour: 4, compactThreshold: 0.75,
+        webhookSlug: null, createdAt: 1, updatedAt: 1
+    }
+    const sessions = () => [
+        createSession({ id: 'main', active: true, metadata: { path: '/w/sa', name: 'Sanatouter', machineId: 'm', employeeId: 'e1' } }),
+        createSession({ id: 'exec', active: true, metadata: { path: '/w/sa-worktrees/task-1', name: '执行 · Plan API', machineId: 'm', employeeId: 'e1' } }),
+        createSession({ id: 'review', active: true, pendingRequestsCount: 1, metadata: { path: '/w/sa', name: '评审 · Pricing', machineId: 'm', employeeId: 'e1' } }),
+        createSession({ id: 'mine', active: true, metadata: { path: '/w/sa', name: 'My Own Chat', machineId: 'm' } })
+    ]
+    const api = () => ({
+        getEmployees: vi.fn(async () => ({ employees: [employee] })),
+        getTasks: vi.fn(async () => ({ tasks: [] })),
+        getProjectOfflineSettings: vi.fn(async () => ({ directories: [] })),
+        updateProjectOfflineSettings: vi.fn(async ({ directories }: { directories: string[] }) => ({ directories }))
+    })
+
+    it('feed: one row per employee, the waiting child bubbles up, the chip unfolds the rest', async () => {
+        const onSelect = vi.fn()
+        renderWithProviders(<SessionFeed sessions={sessions()} snoozedSessions={[]} onSelect={onSelect} api={api() as any} />)
+
+        const chip = await screen.findByRole('button', { name: /2 sub-sessions/ })
+        expect(chip).toHaveAttribute('aria-expanded', 'false')
+        expect(screen.getByText('My Own Chat')).toBeInTheDocument()
+        expect(screen.queryByText('执行 · Plan API')).not.toBeInTheDocument()
+        // The child that waits on the user shows while folded.
+        fireEvent.click(screen.getByRole('button', { name: /评审 · Pricing/ }))
+        expect(onSelect).toHaveBeenCalledWith('review')
+
+        fireEvent.click(chip)
+        await waitFor(() => expect(screen.getByText('执行 · Plan API')).toBeInTheDocument())
+        expect(JSON.parse(localStorage.getItem('haqi.employeeFold.v1') ?? '{}')).toEqual({ e1: { expanded: true } })
+    })
+
+    it('project list: children in another folder fold under the employee row too', async () => {
+        renderWithProviders(
+            <SessionList
+                sessions={sessions()}
+                onSelect={vi.fn()}
+                onNewSession={vi.fn()}
+                onRefresh={vi.fn()}
+                isLoading={false}
+                renderHeader={false}
+                api={api() as any}
+                itemVariant="feed"
+            />
+        )
+        await screen.findByRole('button', { name: /2 sub-sessions/ })
+        expect(screen.queryByText('执行 · Plan API')).not.toBeInTheDocument()
+        expect(screen.queryByText('sa-worktrees/task-1')).not.toBeInTheDocument()
+    })
+})

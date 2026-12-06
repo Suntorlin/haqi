@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest'
+import type { Employee, SessionSummary, TaskView } from '@/types/api'
+import { attentionFirst, familyOnline, familyRows, foldEmployeeSessions, isEmployeeStub } from './employee-fold'
+
+function employee(overrides: Partial<Employee> = {}): Employee {
+    return {
+        id: 'e1',
+        namespace: 'default',
+        name: 'Sanatouter',
+        emoji: '🧭',
+        status: 'active',
+        homePath: 'HAQI/员工/Sanatouter',
+        machineId: 'm1',
+        directory: '/dev/sa',
+        agent: 'claude',
+        model: null,
+        permissionMode: null,
+        accountGroup: null,
+        timezone: 'Asia/Tokyo',
+        mainSessionId: 'main',
+        mainSessionStartedAt: 1,
+        mainSessionCompactions: 0,
+        dailyResetHour: 4,
+        compactThreshold: 0.75,
+        webhookSlug: null,
+        createdAt: 1,
+        updatedAt: 1,
+        ...overrides
+    }
+}
+
+let clock = 1000
+function session(id: string, overrides: Partial<SessionSummary> & { name?: string; tags?: string[]; employeeId?: string | null; path?: string } = {}): SessionSummary {
+    const { name, tags, employeeId = 'e1', path = '/dev/sa', ...rest } = overrides
+    clock += 10
+    return {
+        id,
+        createdAt: clock,
+        active: false,
+        thinking: false,
+        activeAt: clock,
+        updatedAt: clock,
+        metadata: { path, name, tags, ...(employeeId ? { employeeId } : {}) },
+        todoProgress: null,
+        pendingRequestsCount: 0,
+        ...rest
+    }
+}
+
+function task(id: string, status: TaskView['status'], members: string[], subtasks: Array<{ sessionId: string; state: 'waiting' | 'running' | 'done' }> = []): TaskView {
+    return {
+        id,
+        name: `任务 ${id}`,
+        tag: id,
+        status,
+        goal: null,
+        nonGoals: [],
+        acceptance: [],
+        repoPath: null,
+        machineId: null,
+        machineName: null,
+        leadSessionId: members[0] ?? null,
+        members: members.map((sessionId) => ({ sessionId, role: 'worker' })),
+        guide: { state: 'confirmed', error: null, request: null },
+        files: [],
+        draft: null,
+        load: null,
+        run: subtasks.length > 0 ? {
+            phase: 'running',
+            subtasks: subtasks.map((item, index) => ({
+                id: `s${index}`, title: '', brief: '', criteria: [], dependsOn: [], fix: false, state: item.state,
+                sessionId: item.sessionId, branch: null, summary: null, startedAt: null, doneAt: null
+            })),
+            decisions: [], signals: [], integration: null, review: null, report: null
+        } : null,
+        createdAt: clock,
+        updatedAt: clock,
+        completedAt: null
+    }
+}
+
+describe('foldEmployeeSessions', () => {
+    it('keeps the main session as the parent and folds task sessions, clones and earlier mains under it', () => {
+        const sessions = [
+            session('mine', { employeeId: null, name: '我自己的会话' }),
+            session('old-main', { name: 'Sanatouter' }),
+            session('plan', { name: '规划 · 套餐上线' }),
+            session('exec', { name: '执行 · 接口', active: true, path: '/dev/sa-worktrees/task-1' }),
+            session('clone', { name: '🧭 Sanatouter · 模型验证', tags: ['employee:e1', 'employee-clone'] }),
+            session('main', { name: 'Sanatouter' })
+        ]
+        const fold = foldEmployeeSessions(sessions, [employee()], [task('t1', 'active', ['plan', 'exec'], [{ sessionId: 'exec', state: 'running' }])])
+
+        expect(fold.sessions.map((s) => s.id)).toEqual(['mine', 'main'])
+        const family = fold.families.get('main')!
+        expect(family.stub).toBe(false)
+        expect(family.running).toBe(1)
+        expect(family.sections.map((section) => [section.kind, section.children.map((child) => child.session.id), section.defaultOpen])).toEqual([
+            ['task', ['plan', 'exec'], true],
+            ['clones', ['clone'], false],
+            ['past-mains', ['old-main'], false]
+        ])
+        expect(family.sections[0].children.map((child) => child.role)).toEqual(['规', '执'])
+        expect(family.sections[0].progress).toEqual({ done: 0, total: 1 })
+        expect(family.sections[1].children[0].role).toBe('分')
+        expect(fold.parentOf.get('exec')).toBe('main')
+    })
+
+    it('uses the latest earlier main when the employee has no main session', () => {
+        const sessions = [session('a', { name: 'Sanatouter' }), session('b', { name: 'Sanatouter' }), session('exec', { name: '执行 · x' })]
+        const fold = foldEmployeeSessions(sessions, [employee({ mainSessionId: null })], [])
+        expect(fold.families.has('b')).toBe(true)
+        expect(fold.families.get('b')!.sections.map((section) => section.kind)).toEqual(['done-tasks', 'past-mains'])
+    })
+
+    it('adds a stub parent when only task sessions and clones are in the list', () => {
+        const sessions = [session('exec', { name: '执行 · x' }), session('clone', { tags: ['employee:e1', 'employee-clone'] })]
+        const fold = foldEmployeeSessions(sessions, [employee({ mainSessionId: null })], [])
+        const stub = fold.sessions.find((s) => isEmployeeStub(s.id))!
+        expect(stub.metadata?.path).toBe('/dev/sa')
+        expect(fold.sessions).toHaveLength(1)
+        expect(fold.families.get(stub.id)!.stub).toBe(true)
+    })
+
+    it('leaves an employee with a single session alone', () => {
+        const fold = foldEmployeeSessions([session('main', { name: 'Sanatouter' })], [employee()], [])
+        expect(fold.sessions.map((s) => s.id)).toEqual(['main'])
+        expect(fold.families.size).toBe(0)
+    })
+
+    it('puts sessions of a closed task under finished tasks', () => {
+        const sessions = [session('main'), session('rev', { name: '评审 · x' })]
+        const fold = foldEmployeeSessions(sessions, [employee()], [task('t1', 'done', ['rev'])])
+        const section = fold.families.get('main')!.sections[0]
+        expect(section.kind).toBe('done-tasks')
+        expect(section.children[0].state).toBe('done')
+    })
+})
+
+describe('familyRows', () => {
+    const sessions = [
+        session('main'),
+        session('plan', { name: '规划 · x' }),
+        session('clone', { tags: ['employee-clone'], active: true, pendingRequestsCount: 2 }),
+        session('old', { name: 'Sanatouter' })
+    ]
+    const fold = foldEmployeeSessions(sessions, [employee()], [task('t1', 'active', ['plan'])])
+    const family = fold.families.get('main')!
+
+    it('shows only the waiting children while folded', () => {
+        const rows = familyRows(family, undefined)
+        expect(rows).toEqual([{ kind: 'child', child: family.attention[0], bubble: true }])
+        expect(family.attention.map((child) => child.session.id)).toEqual(['clone'])
+    })
+
+    it('shows the sections when unfolded; a section with a waiting child opens by itself', () => {
+        const rows = familyRows(family, { expanded: true })
+        expect(rows.map((row) => row.kind === 'section' ? `${row.section.kind}:${row.open}` : row.child.session.id)).toEqual([
+            'task:true', 'plan', 'clones:true', 'clone', 'past-mains:false'
+        ])
+    })
+
+    it('keeps a section the user closed closed', () => {
+        const rows = familyRows(family, { expanded: true, sections: { 'task:t1': false } })
+        expect(rows[0]).toMatchObject({ kind: 'section', open: false })
+        expect(rows[1]).toMatchObject({ kind: 'section' })
+    })
+
+    it('unfolds the family and the section of the selected child', () => {
+        const rows = familyRows(family, undefined, 'old')
+        expect(rows.some((row) => row.kind === 'child' && row.child.session.id === 'old')).toBe(true)
+    })
+
+    it('counts a parent online while a child runs, and puts waiting parents first', () => {
+        expect(familyOnline(family.parent, family)).toBe(true)
+        const other = session('other', { employeeId: null })
+        expect(attentionFirst([other, family.parent], fold.families).map((s) => s.id)).toEqual(['main', 'other'])
+    })
+})
