@@ -1524,10 +1524,7 @@ export function SessionChat(props: {
                                 onLoadMoreTurns={props.onLoadMoreTurns}
                                 listOpen={turnListOpen}
                                 onListOpenChange={setTurnListOpen}
-                                onQuote={(text) => {
-                                    composerPromptIdRef.current += 1
-                                    setComposerInjectedPrompt({ id: composerPromptIdRef.current, text })
-                                }}
+                                onSendNotes={(text) => props.onSend(text)}
                             />
                         ) : props.viewMode === 'brief' ? (
                             <BriefTurnList
