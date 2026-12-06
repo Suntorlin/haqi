@@ -1524,6 +1524,8 @@ export function SessionChat(props: {
                                 onLoadMoreTurns={props.onLoadMoreTurns}
                                 listOpen={turnListOpen}
                                 onListOpenChange={setTurnListOpen}
+                                api={props.api}
+                                session={props.session}
                                 thinking={Boolean(props.session.thinking)}
                                 onSendNotes={(text) => props.onSend(text)}
                             />

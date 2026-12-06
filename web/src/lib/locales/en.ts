@@ -1123,6 +1123,8 @@ export default {
   'turnPages.notePlaceholder': 'A comment, a question, or what to change',
   'turnPages.noteDelete': 'Delete',
   'turnPages.contents': 'Contents',
+  'turnPages.process': 'Steps',
+  'turnPages.processTitle': 'Turn {n}: steps',
   'turnPages.noReply': 'No reply in this turn.',
   'turnPages.empty': 'No conversation yet',
   'turnPages.pageLabel': 'Turn {n}',

@@ -10,13 +10,22 @@ const REASON = [
 ].join('');
 
 /**
- * With `settings.json` `requireShareLink` on, a Stop whose last reply has no share link is held once: Claude gets
+ * With `settings.json` `requireShareLink` on, a Stop whose last reply has no share link is held once (a short
+ * answer of a line or two passes): Claude gets
  * the reason and goes on to publish one. A Stop that a hook already held (`stop_hook_active`) passes, so the
  * agent is never held twice in a row.
  */
+/** At most this many characters, with no table and no code, is a short answer that needs no report. */
+const SHORT_ANSWER_MAX = 200;
+
+/** A one- or two-line answer: the app shows it as a page on its own, so it needs no report. */
+export function isShortAnswer(reply: string): boolean {
+    return reply.length <= SHORT_ANSWER_MAX && !reply.includes('```') && !/^\s*\|.*\|\s*$/m.test(reply);
+}
+
 export function shareLinkReminder(event: ClaudeHookEvent, enabled: boolean): HookResponse | undefined {
     if (!enabled || event.hook_event_name !== 'Stop' || event.stop_hook_active) return undefined;
     const reply = event.last_assistant_message?.trim();
-    if (!reply || SHARE_LINK.test(reply)) return undefined;
+    if (!reply || SHARE_LINK.test(reply) || isShortAnswer(reply)) return undefined;
     return { exit_code: 0, stdout: JSON.stringify({ decision: 'block', reason: REASON }) };
 }

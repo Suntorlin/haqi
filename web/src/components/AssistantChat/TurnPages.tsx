@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import type { ApiClient } from '@/api/client'
+import { dedupeAndSortMessages, TurnDetailThread } from '@/components/AssistantChat/BriefTurnList'
 import { BottomSheet, SheetOption } from '@/components/mobile/BottomSheet'
+import { SubPageHeader } from '@/components/mobile/SubPageHeader'
 import { QueueListIcon } from '@/components/mobile/icons'
 import { DIALOG_INPUT_CLASS } from '@/components/RenameSessionDialog'
 import { AutoTextarea } from '@/components/ui/AutoTextarea'
@@ -11,7 +14,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { FitText } from '@/components/ui/FitText'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/lib/use-translation'
-import type { ConversationTurn } from '@/types/api'
+import type { ConversationTurn, DecryptedMessage, Session } from '@/types/api'
 
 /** A report share link anywhere in a reply: .../share/r/<token>. */
 const REPORT_TOKEN = /\/share\/r\/([A-Za-z0-9_-]{16,})/g
@@ -140,7 +143,7 @@ function ReplyFrame(props: { markdown: string }) {
     )
 }
 
-function TurnPage(props: { turn: ConversationTurn; running: boolean }) {
+function TurnPage(props: { turn: ConversationTurn; running: boolean; onOpenProcess: () => void }) {
     const { t, locale } = useTranslation()
     const { turn } = props
     const tokens = useMemo(() => reportTokensOf(turn.assistantPreview), [turn.assistantPreview])
@@ -161,7 +164,13 @@ function TurnPage(props: { turn: ConversationTurn; running: boolean }) {
             {/* The question and one line of facts; the report under it is the page. */}
             <div className="px-4 pb-4 pt-3">
                 <FitText kind="title" lines={3} text={question.text || t('turnPages.noQuestion')} className="text-headline leading-relaxed text-[var(--social-fg)]" />
-                <div className="mt-1 text-caption text-[var(--social-fg-muted)]">{meta}</div>
+                <button
+                    type="button"
+                    onClick={props.onOpenProcess}
+                    className="relative mt-1 text-left text-caption text-[var(--social-fg-muted)] after:absolute after:-inset-y-3 after:inset-x-0 after:content-['']"
+                >
+                    {meta} · {t('turnPages.process')} ›
+                </button>
                 {tokens.length > 1 && !running ? (
                     <div className="mt-3 flex gap-2 overflow-x-auto">
                         {tokens.map((tok, index) => (
@@ -189,6 +198,45 @@ function TurnPage(props: { turn: ConversationTurn; running: boolean }) {
             ) : (
                 <div className="px-4 text-footnote text-[var(--social-fg-muted)]">{t('turnPages.noReply')}</div>
             )}
+        </div>
+    )
+}
+
+const PROCESS_PAGE_LIMIT = 120
+
+/** Every step of one turn, as 简报's "查看详情" shows it, over the whole screen. */
+function TurnProcess(props: { api: ApiClient; session: Session; turn: ConversationTurn; position: number; onClose: () => void }) {
+    const { t } = useTranslation()
+    const [messages, setMessages] = useState<DecryptedMessage[]>([])
+    const [loading, setLoading] = useState(true)
+    const [loadingMore, setLoadingMore] = useState(false)
+    const [before, setBefore] = useState<number | null>(null)
+    const [hasMore, setHasMore] = useState(false)
+
+    const load = useCallback(async (beforeSeq: number | null) => {
+        const response = await props.api.getConversationTurnMessages(props.session.id, props.turn.id, { limit: PROCESS_PAGE_LIMIT, beforeSeq })
+        setMessages((prev) => dedupeAndSortMessages([...response.messages, ...prev]))
+        setBefore(response.page.nextBeforeSeq)
+        setHasMore(response.page.hasMore)
+    }, [props.api, props.session.id, props.turn.id])
+
+    useEffect(() => { void load(null).finally(() => setLoading(false)) }, [load])
+
+    return (
+        <div className="fixed inset-0 z-50 flex flex-col bg-[var(--social-surface)]">
+            <SubPageHeader onBack={props.onClose} title={t('turnPages.processTitle', { n: props.position })} />
+            <div className="flex min-h-0 flex-1 flex-col">
+                <TurnDetailThread
+                    api={props.api}
+                    session={props.session}
+                    messages={messages}
+                    hasMoreMessages={hasMore}
+                    isLoadingMessages={loading}
+                    isLoadingMoreMessages={loadingMore}
+                    onLoadMore={async () => { setLoadingMore(true); try { await load(before) } finally { setLoadingMore(false) } }}
+                    density="comfortable"
+                />
+            </div>
         </div>
     )
 }
@@ -252,6 +300,8 @@ export function TurnPages(props: {
     onLoadMoreTurns: () => Promise<void> | void
     listOpen: boolean
     onListOpenChange: (open: boolean) => void
+    api: ApiClient | null
+    session: Session
     /** The agent is working now: only then is the last turn still being written. */
     thinking: boolean
     /** Sends the notes and picks of one report as one message. Resolves false when it was not sent. */
@@ -269,6 +319,9 @@ export function TurnPages(props: {
     const [tocByTurn, setTocByTurn] = useState<Record<number, TocItem[]>>({})
     const [tocOpen, setTocOpen] = useState(false)
     const [readTop, setReadTop] = useState(0)
+    const [processIndex, setProcessIndex] = useState<number | null>(null)
+    const sendRef = useRef(props.onSendNotes)
+    sendRef.current = props.onSendNotes
 
     const goTo = useCallback((index: number, smooth: boolean) => {
         const pager = pagerRef.current
@@ -308,6 +361,9 @@ export function TurnPages(props: {
                 // The report is one tall frame; its contents ask the page around it to scroll.
                 const top = section.scrollTop + frame.getBoundingClientRect().top - section.getBoundingClientRect().top + data.top - 8
                 section.scrollTo({ top, behavior: 'smooth' })
+            } else if (data.type === 'haqi-report-send' && typeof data.text === 'string') {
+                // 确认发送 under the decisions: send the picks and notes now, then clear them in the report.
+                void Promise.resolve(sendRef.current(data.text)).then((sent) => { if (sent) post(source, { type: 'haqi-report-notes-clear' }) })
             } else if (data.type === 'haqi-report-toc' && Array.isArray(data.items)) {
                 const index = Number(section.dataset.turnIndex)
                 const items = (data.items as Array<Record<string, unknown>>).map((item) => ({ id: String(item.id ?? ''), title: String(item.title ?? ''), top: Number(item.top) || 0 }))
@@ -389,7 +445,7 @@ export function TurnPages(props: {
                         onScroll={(event) => { if (index === current) setReadTop(event.currentTarget.scrollTop) }}
                         className="relative h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-contain"
                     >
-                        {Math.abs(index - current) <= 1 ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} /> : null}
+                        {Math.abs(index - current) <= 1 ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} onOpenProcess={() => setProcessIndex(index)} /> : null}
                     </section>
                 ))}
             </div>
@@ -446,6 +502,16 @@ export function TurnPages(props: {
                     </div>
                 ) : null}
             </BottomSheet>
+
+            {processIndex !== null && turns[processIndex] && props.api ? (
+                <TurnProcess
+                    api={props.api}
+                    session={props.session}
+                    turn={turns[processIndex]!}
+                    position={processIndex + 1}
+                    onClose={() => setProcessIndex(null)}
+                />
+            ) : null}
 
             <BottomSheet open={tocOpen && Boolean(pageToc)} onOpenChange={setTocOpen} title={t('turnPages.contents')}>
                 <div className="px-4 pb-4">

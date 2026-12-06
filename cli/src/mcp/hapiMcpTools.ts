@@ -43,7 +43,7 @@ export const REPORT_CREATE_DESCRIPTION = [
     '- details <title>: content that stays folded until the reader opens it. When it holds a code block, open and close it with four backticks.',
     '- decide: the first line is the question, each "- " line is an option, "(推荐)" marks the option you suggest. The reader picks an option on the page.',
     'Callouts: "> [!NOTE]", "> [!TIP]", "> [!IMPORTANT]", "> [!WARNING]", "> [!CAUTION]" as the first line of a quote. A plain ">" is a quotation.',
-    'Images: one image on its own line is a figure. Images on adjacent lines, with no empty line between them, make a gallery. To show a screenshot, a video or an audio file, call report_add_asset for each file, then call report_update with ![caption](asset://<id>) at the place where the reader needs it.',
+    'Images: one image on its own line is a figure. Images on adjacent lines, with no empty line between them, make a gallery. To show a screenshot, a video or an audio file, write its absolute local path in the text: ![caption](/abs/path.png). The tool uploads each file and puts it in place, in the same call. report_add_asset is only for files given as base64.',
     'Tables: put the options in the columns. A header with (推荐) marks that column. A cell with only a status word (通过, 失败, 进行中, 未开始) becomes a coloured label.',
     'The full guide with examples is at /share/r/_kit/guide.md on the host of the share link. The tool result gives layout hints; follow them with report_update.'
 ].join('\n')
@@ -186,6 +186,7 @@ export const reportUpdateInputSchema: z.ZodTypeAny = z.object({
     title: z.string().min(1).max(200).optional(),
     status: z.string().min(1).max(40).optional(),
     markdown: z.string().max(400_000).optional(),
+    section: z.string().min(1).max(200).optional().describe('Change one part only: the text of its "## " heading (the start is enough). markdown then holds that part alone, with or without its heading. The rest of the report stays as it is.'),
     html_path: z.string().max(1000).optional().describe(`${HTML_PATH_DESCRIPTION} An empty string removes the page.`),
     metadata: z.unknown().optional(),
     handoff: reportHandoffSchema.optional()
@@ -452,7 +453,7 @@ export const HAPI_MCP_TOOL_DEFINITIONS: HapiMcpToolDefinition[] = [
     {
         name: 'report_update',
         title: 'Update Report',
-        description: 'Update report title/status/markdown/metadata, or its full HTML page (html_path). The share link stays the same.',
+        description: 'Update a report: title, status, markdown or its full HTML page (html_path). To change one part, give section (its "## " heading) and markdown for that part only; do not send the whole report again. The share link stays the same; the result is a short line, not the report.',
         inputSchema: reportUpdateInputSchema
     },
     {
