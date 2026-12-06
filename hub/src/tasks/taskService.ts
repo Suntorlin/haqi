@@ -99,6 +99,11 @@ export class TaskService {
         return this.kernel.list(namespace, tag).map((task) => this.view(namespace, task))
     }
 
+    /** Lightweight task list payload for session folding and group rows; full details come from get(id). */
+    listSummary(namespace: string, tag?: string): TaskView[] {
+        return this.kernel.list(namespace, tag).map((task) => this.summaryView(namespace, task))
+    }
+
     get(namespace: string, taskId: string): TaskView | null {
         const task = this.kernel.get(namespace, taskId)
         return task ? this.view(namespace, task) : null
@@ -544,6 +549,72 @@ export class TaskService {
             draft: task.status === 'guiding' ? (findLast(events, TASK_EVENT.draftSubmitted)?.payload as TaskDraft | undefined) ?? null : null,
             load: this.host.load?.(namespace, members.map((m) => m.sessionId), task.createdAt) ?? null,
             run: task.status === 'guiding' ? null : decorate(readRun(events), this.runs),
+            createdAt: task.createdAt,
+            updatedAt: task.updatedAt,
+            completedAt: task.completedAt
+        }
+    }
+
+    private summaryView(namespace: string, task: StoredGroup): TaskView {
+        const events = this.kernel.events(namespace, task.id)
+        const members = this.store.groups.getGroupMembersByNamespace(task.id, namespace)
+            .filter((m) => m.memberType === 'session' && m.sessionId)
+            .map((m) => ({ sessionId: m.sessionId!, role: m.role }))
+        const rawRun = task.status === 'guiding' ? null : readRun(events)
+        const run: TaskRun | null = rawRun ? {
+            phase: rawRun.phase,
+            subtasks: rawRun.subtasks.map((s) => ({
+                id: s.id,
+                title: s.title,
+                brief: '',
+                criteria: [],
+                dependsOn: [],
+                fix: s.fix,
+                state: s.state,
+                sessionId: s.sessionId,
+                branch: null,
+                summary: null,
+                startedAt: s.startedAt,
+                doneAt: s.doneAt
+            })),
+            decisions: rawRun.decisions.map((d) => ({
+                id: d.id,
+                question: '',
+                context: null,
+                options: [],
+                recommended: null,
+                askedBy: null,
+                subtaskId: null,
+                askedAt: d.askedAt,
+                answer: d.answer
+            })),
+            signals: [],
+            integration: null,
+            review: rawRun.review ? {
+                round: rawRun.review.round,
+                results: rawRun.review.results.map((r) => ({ criterionId: r.criterionId, status: r.status, evidence: '' })),
+                suggestions: []
+            } : null,
+            report: null
+        } : null
+        return {
+            id: task.id,
+            name: task.name,
+            tag: task.tag ?? '',
+            status: task.status ?? 'active',
+            goal: task.goal,
+            nonGoals: [],
+            acceptance: task.acceptance.map((c) => ({ id: c.id, text: '', verify: '', source: c.source, sourceRef: null })),
+            repoPath: task.repoPath,
+            machineId: task.machineId,
+            machineName: null,
+            leadSessionId: task.leadSessionId,
+            members,
+            guide: { ...guideState(task, events), request: null },
+            files: [],
+            draft: null,
+            load: null,
+            run,
             createdAt: task.createdAt,
             updatedAt: task.updatedAt,
             completedAt: task.completedAt
