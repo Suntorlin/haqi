@@ -627,13 +627,18 @@ export class MemoryService {
         try {
             const approved = this.store.memories.approved(namespace)
             const backed = this.store.memories.backedByUser(namespace)
+            // A trial memory that came up often enough already waits for the user: the rule must not send it back to
+            // trial, or the next step promotes it again and the two loop every pass.
+            const earned = new Set([...this.store.memories.mentions(namespace, Date.now() - TRIAL.windowDays * DAY_MS)]
+                .filter(([, state]) => state.recent >= TRIAL.promote)
+                .map(([id]) => id))
             for (const memory of this.store.memories.list(namespace)) {
                 // Memories from before tags: the tags of the session they came from, while it still exists.
                 if (memory.tags.length === 0 && memory.sessionId) {
                     this.store.memories.addTags(namespace, memory.id, this.sessionTags(namespace, memory.sessionId))
                 }
                 if (memory.pinned) continue
-                const next = this.underRule(memory, approved, backed)
+                const next = this.underRule(memory, approved, backed, earned)
                 if (!next) continue
                 this.store.memories.update(memory.id, namespace, next)
                 result.moved += 1
@@ -680,7 +685,7 @@ export class MemoryService {
      * The current rule applied to what is already stored: an agent's label is not the user's word (only a message of
      * theirs backing it is), and nothing becomes active without the user except what they wrote.
      */
-    private underRule(memory: StoredMemory, approved: Set<string>, backed: Set<string>): { status?: StoredMemory['status']; reason?: string | null; said?: boolean } | null {
+    private underRule(memory: StoredMemory, approved: Set<string>, backed: Set<string>, earned: Set<string> = new Set()): { status?: StoredMemory['status']; reason?: string | null; said?: boolean } | null {
         const origin = originOf(memory.source as MemorySource)
         const said = origin === 'agent' ? backed.has(memory.id) : memory.said
         const patch: { status?: StoredMemory['status']; reason?: string | null; said?: boolean } = {}
@@ -688,7 +693,7 @@ export class MemoryService {
         const byUser = approved.has(memory.id) || origin === 'written' || memory.source === 'user_edit'
         if (memory.status === 'active' && !byUser) {
             Object.assign(patch, said ? { status: 'pending', reason: '你说过' } : { status: 'candidate', reason: 'agent 记的，等它再被提到' })
-        } else if (memory.status === 'pending' && !said && !memory.replaces) {
+        } else if (memory.status === 'pending' && !said && !memory.replaces && !earned.has(memory.id)) {
             Object.assign(patch, { status: 'candidate', reason: 'agent 记的，等它再被提到' })
         }
         return Object.keys(patch).length > 0 ? patch : null
