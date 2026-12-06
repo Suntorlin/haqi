@@ -109,6 +109,8 @@ Weights: **400** and **600** only (`font-semibold`). System font stack (SF / Pin
 - Heights: touch min `--touch-min` 44; button 44 (sm 36, lg 48); chip 32 (hit area 44); badge 24; count badge 18; list row >= 52.
 - Motion: `--motion-fast` 150ms, `--motion-base` 200ms, `--motion-ease` `cubic-bezier(.2,0,0,1)`. Press feedback `active:scale-[.98]` on buttons. No decorative animation; `animate-pulse` only for live state. Exception: surfaces that travel across the screen take longer — bottom sheet `animate-sheet-up` 280ms, side panel `animate-panel-in` 260ms. Menus and popovers use `animate-menu-pop` (180ms).
 
+- **Paged views (一问一页) use Swiper** (`swiper/react`): the strip follows the finger 1:1 (threshold 0, a 35° angle tells a sideways swipe from scrolling), flips past 30% of the width or on a quick flick, and glides 280ms with `cubic-bezier(.2,.8,.2,1)`. Trackpad swipes and swipes forwarded by a report frame (`haqi-report-wheel` / `haqi-report-touch`) drive the same strip through `pagerDrag.ts`. Never cancel `touchstart` on a pager: it also stops the page from scrolling.
+
 ### 2.6 Desktop page layout
 
 Every top-level page is the same three columns. Do not give one page its own header or gutter.

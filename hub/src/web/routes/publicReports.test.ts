@@ -282,6 +282,10 @@ describe('public report page', () => {
         expect(inApp).toContain('own page')
         expect(inApp).toContain('haqi-report-height')
         expect(inApp).toContain('haqi-report-wheel')
+        // Sideways finger swipes are forwarded too (a frame swallows its touches), and the frame takes
+        // sideways wheel / touch moves so the browser does not turn them into Back.
+        expect(inApp).toContain('haqi-report-touch')
+        expect(inApp).toContain('e.preventDefault();toApp({type:\'haqi-report-wheel\'')
         expect(inApp.indexOf('haqi-report-height')).toBeLessThan(inApp.indexOf('</body>'))
 
         const alone = await (await app.request(`/share/r/${share.token}`)).text()

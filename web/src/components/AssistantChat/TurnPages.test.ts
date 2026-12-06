@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { createSwipeTracker, currentPart, dotWindow, flipForKey, isTurnRunning, reportTokensOf, shownReport, splitQuestion, turnReportTokens } from './TurnPages'
+import { currentPart, dotWindow, flipForKey, isTurnRunning, reportTokensOf, shownReport, splitQuestion, turnReportTokens } from './TurnPages'
 import type { ConversationTurn } from '@/types/api'
 
 describe('reportTokensOf', () => {
@@ -64,26 +64,6 @@ describe('currentPart', () => {
     })
 })
 
-describe('createSwipeTracker', () => {
-    it('flips once per sideways swipe, in the swipe direction', () => {
-        const swipe = createSwipeTracker()
-        expect(swipe.feed(15, 0, 0)).toBe(0)
-        expect(swipe.feed(15, 0, 10)).toBe(0)
-        expect(swipe.feed(15, 0, 20)).toBe(1)
-        // the momentum of the same swipe does not flip again
-        expect(swipe.feed(80, 0, 40)).toBe(0)
-        expect(swipe.feed(80, 0, 200)).toBe(0)
-        // a new swipe after a quiet pause flips again
-        expect(swipe.feed(-60, 0, 600)).toBe(-1)
-    })
-
-    it('ignores vertical scrolling', () => {
-        const swipe = createSwipeTracker()
-        expect(swipe.feed(30, 100, 0)).toBe(0)
-        expect(swipe.feed(30, 100, 10)).toBe(0)
-        expect(swipe.feed(0, -300, 20)).toBe(0)
-    })
-})
 
 describe('flipForKey', () => {
     const key = (k: string, mods: Partial<{ altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) =>
