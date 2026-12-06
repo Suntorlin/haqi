@@ -2,7 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import type { ApiClient } from '@/api/client'
 import type { DecryptedMessage } from '@/types/api'
 import {
-    clearMessageWindow,
+    releaseMessageWindow,
     fetchLatestMessages,
     fetchOlderMessages,
     flushPendingMessages,
@@ -74,7 +74,7 @@ export function useMessages(
             return
         }
         return () => {
-            clearMessageWindow(sessionId)
+            releaseMessageWindow(sessionId)
         }
     }, [sessionId])
 

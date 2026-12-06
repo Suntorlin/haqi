@@ -130,7 +130,7 @@ export function ContextMenuItem(props: {
             onClick={props.onSelect}
             onFocus={props.onFocus}
             className={cn(
-                'flex w-full items-center gap-3 min-h-11 rounded-xl px-3 py-2.5 text-left text-body leading-tight transition-colors hover:bg-[var(--social-muted)] focus-visible:bg-[var(--social-muted)] focus-visible:outline-none disabled:opacity-40',
+                'flex w-full items-center gap-3 min-h-11 rounded-xl px-3 py-2.5 text-left text-body leading-tight transition-colors hover:bg-[var(--social-muted)] active:bg-[var(--social-muted)] focus-visible:bg-[var(--social-muted)] focus-visible:outline-none disabled:opacity-40',
                 props.active && 'bg-[var(--social-muted)]',
                 props.destructive ? 'text-[var(--social-danger)]' : 'text-[var(--social-fg)]'
             )}

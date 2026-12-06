@@ -37,7 +37,7 @@ function setup(tags: string[], archiveError?: Error) {
         <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     )
     const { result } = renderHook(() => useArchiveSession(api as unknown as ApiClient), { wrapper })
-    return { api, archive: result.current }
+    return { api, archive: result.current, queryClient }
 }
 
 describe('useArchiveSession', () => {
@@ -58,5 +58,15 @@ describe('useArchiveSession', () => {
         const { api, archive } = setup(['pinned'], new Error('HTTP 409'))
         await expect(archive('session-1')).rejects.toThrow('HTTP 409')
         expect(api.updateSessionTags).not.toHaveBeenCalled()
+    })
+
+    it('shows the row offline before the hub answers, and puts it back when the archive fails', async () => {
+        const { archive, queryClient } = setup([], new Error('HTTP 409'))
+        const listed = { sessions: [{ id: 'session-1', active: true, thinking: true }] }
+        queryClient.setQueryData(['sessions'], listed)
+        const pending = archive('session-1')
+        expect(queryClient.getQueryData<typeof listed>(['sessions'])?.sessions[0]).toMatchObject({ active: false, thinking: false })
+        await expect(pending).rejects.toThrow('HTTP 409')
+        expect(queryClient.getQueryData<typeof listed>(['sessions'])?.sessions[0]).toMatchObject({ active: true, thinking: true })
     })
 })

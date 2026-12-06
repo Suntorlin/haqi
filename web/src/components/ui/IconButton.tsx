@@ -3,13 +3,14 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
 const iconButtonVariants = cva(
-    'inline-flex shrink-0 items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)] disabled:pointer-events-none disabled:opacity-40 [-webkit-tap-highlight-color:transparent]',
+    'inline-flex shrink-0 items-center justify-center rounded-full transition-[background-color,color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)] disabled:pointer-events-none disabled:opacity-40 [-webkit-tap-highlight-color:transparent]',
     {
         variants: {
             variant: {
-                ghost: 'text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)]',
-                filled: 'bg-[var(--social-primary)] text-[var(--social-primary-fg)] hover:opacity-90',
-                muted: 'bg-[var(--social-muted)] text-[var(--social-fg)] hover:bg-[var(--social-border)]'
+                // Press state too: hover never fires on a phone, so a tap needs its own feedback.
+                ghost: 'text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)] active:bg-[var(--social-muted)] active:text-[var(--social-fg)]',
+                filled: 'bg-[var(--social-primary)] text-[var(--social-primary-fg)] hover:opacity-90 active:opacity-75',
+                muted: 'bg-[var(--social-muted)] text-[var(--social-fg)] hover:bg-[var(--social-border)] active:bg-[var(--social-border)]'
             },
             size: {
                 // 44px hit area on phones; the glyph stays small.

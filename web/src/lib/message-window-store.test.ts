@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ApiClient } from '@/api/client'
 import type { DecryptedMessage } from '@/types/api'
-import { clearMessageWindow, fetchLatestMessages, getMessageWindowState, ingestIncomingMessages, setAtBottom, setFollowingRunningTurn } from './message-window-store'
+import { clearMessageWindow, fetchLatestMessages, getMessageWindowState, ingestIncomingMessages, releaseMessageWindow, setAtBottom, setFollowingRunningTurn, subscribeMessageWindow } from './message-window-store'
 
 function message(seq: number): DecryptedMessage {
     return {
@@ -73,5 +73,42 @@ describe('incoming messages away from the bottom', () => {
         ingestIncomingMessages(sessionId, [message(3)])
         expect(getMessageWindowState(sessionId).messages.map((m) => m.seq)).toEqual([1, 2])
         expect(getMessageWindowState(sessionId).pendingCount).toBe(1)
+    })
+})
+
+describe('switching away from a session and back', () => {
+    const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve))
+
+    it('keeps the window of a recent session, held at the bottom with pending rows joined', async () => {
+        const sessionId = 'session-retained'
+        const unsubscribe = subscribeMessageWindow(sessionId, () => undefined)
+        await fetchLatestMessages(apiReturning([message(1)]), sessionId)
+        setAtBottom(sessionId, false)
+        ingestIncomingMessages(sessionId, [message(2)])
+
+        unsubscribe()
+        releaseMessageWindow(sessionId)
+        await flush()
+        ingestIncomingMessages(sessionId, [message(3)])
+
+        const state = getMessageWindowState(sessionId)
+        expect(state.messages.map((m) => m.seq)).toEqual([1, 2, 3])
+        expect(state.atBottom).toBe(true)
+        clearMessageWindow(sessionId)
+    })
+
+    it('drops the window of a session pushed out of the recent few', async () => {
+        const ids = Array.from({ length: 7 }, (_, i) => `session-lru-${i}`)
+        for (const id of ids) {
+            const unsubscribe = subscribeMessageWindow(id, () => undefined)
+            await fetchLatestMessages(apiReturning([message(1)]), id)
+            unsubscribe()
+            releaseMessageWindow(id)
+        }
+        await flush()
+
+        expect(getMessageWindowState(ids[0]).messagesVersion).toBe(0)
+        expect(getMessageWindowState(ids[6]).messages.map((m) => m.seq)).toEqual([1])
+        ids.forEach(clearMessageWindow)
     })
 })
