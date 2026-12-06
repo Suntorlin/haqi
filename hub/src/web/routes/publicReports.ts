@@ -7,7 +7,7 @@ import { marked, type Tokens } from 'marked'
 import type { Store, StoredReportAsset, StoredReportShare } from '../../store'
 import { calloutOf, escapeHtml, renderLayoutBlock, type BlockContext } from './reportBlocks'
 import { REPORT_GUIDE_MD, sampleSvg } from './reportGuide'
-import { REPORT_CSS, REPORT_JS, REPORT_KIT_CSS_PATH, REPORT_KIT_JS_PATH } from './reportTheme'
+import { embedFullPage, REPORT_CSS, REPORT_JS, REPORT_KIT_CSS_PATH, REPORT_KIT_JS_PATH } from './reportTheme'
 
 
 function isShareActive(share: StoredReportShare): boolean {
@@ -451,7 +451,9 @@ export function createPublicReportsRoutes(options: {
         // run but cannot reach this site's cookies or storage. ?view=markdown still shows the markdown.
         const page = c.req.query('view') === 'markdown' ? null : options.store.reports.getPage(report.id)
         if (page) {
-            return c.body(page.html, 200, {
+            // Inside the app (?embed=1) the page gets a small script that sizes the app's frame to it.
+            const body = c.req.query('embed') === '1' ? embedFullPage(page.html) : page.html
+            return c.body(body, 200, {
                 'Content-Type': 'text/html; charset=utf-8',
                 'Content-Security-Policy': 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-forms',
                 'Cache-Control': 'no-cache',

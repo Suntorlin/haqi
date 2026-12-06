@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { createSwipeTracker, currentPart, dotWindow, flipForKey, isTurnRunning, reportTokensOf, splitQuestion } from './TurnPages'
+import { createSwipeTracker, currentPart, dotWindow, flipForKey, isTurnRunning, reportTokensOf, shownReport, splitQuestion } from './TurnPages'
 import type { ConversationTurn } from '@/types/api'
 
 describe('reportTokensOf', () => {
@@ -94,5 +94,14 @@ describe('flipForKey', () => {
         expect(flipForKey(key('ArrowRight', { metaKey: true }), false)).toBe(0)
         expect(flipForKey(key('ArrowLeft', { altKey: true }), false)).toBe(0)
         expect(flipForKey(key('ArrowRight', { shiftKey: true }), false)).toBe(0)
+    })
+})
+
+describe('shownReport', () => {
+    it('shows the last report until the reader picks another', () => {
+        expect(shownReport([], undefined)).toBeNull()
+        expect(shownReport(['a', 'b', 'c'], undefined)).toEqual({ index: 2, token: 'c' })
+        expect(shownReport(['a', 'b', 'c'], 0)).toEqual({ index: 0, token: 'a' })
+        expect(shownReport(['a'], 3)).toEqual({ index: 0, token: 'a' })
     })
 })

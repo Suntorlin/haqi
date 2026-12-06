@@ -270,6 +270,24 @@ describe('public report page', () => {
         expect(await (await app.request(`/share/r/${share.token}`)).text()).toContain('Summary')
         closeStore(store)
     })
+
+    it('sizes the app frame to a full page only inside the app', async () => {
+        const store = new Store(':memory:')
+        const report = store.reports.createReport({ namespace: 'default', title: 'Daily', markdown: '# Summary' })
+        const share = store.reports.createShare({ reportId: report.id, namespace: 'default' })
+        const app = createPublicReportsRoutes({ store, reportsStorageDir: tmpdir() })
+        store.reports.setPage(report.id, 'default', '<!doctype html><html><body><p>own page</p></body></html>')
+
+        const inApp = await (await app.request(`/share/r/${share.token}?embed=1`)).text()
+        expect(inApp).toContain('own page')
+        expect(inApp).toContain('haqi-report-height')
+        expect(inApp).toContain('haqi-report-wheel')
+        expect(inApp.indexOf('haqi-report-height')).toBeLessThan(inApp.indexOf('</body>'))
+
+        const alone = await (await app.request(`/share/r/${share.token}`)).text()
+        expect(alone).not.toContain('haqi-report-height')
+        closeStore(store)
+    })
 })
 
 describe('public report design', () => {
