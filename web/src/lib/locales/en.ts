@@ -1131,6 +1131,8 @@ export default {
   'turnPages.empty': 'No conversation yet',
   'turnPages.previous': 'Previous turn',
   'turnPages.next': 'Next turn',
+  'turnPages.counter': 'Turn {n} of {total}',
+  'turnPages.openTab': 'Open in new tab',
   'turnPages.pageLabel': 'Turn {n}',
   'turnPages.seconds': '{n} s',
   'turnPages.minutes': '{n} min',
