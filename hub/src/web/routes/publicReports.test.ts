@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 import { Store } from '../../store'
-import { createPublicReportsRoutes } from './publicReports'
+import { createPublicReportsRoutes, rawDetailsToBlocks } from './publicReports'
 
 function closeStore(store: Store): void {
     const db = (store as unknown as { db: Database }).db
@@ -394,5 +394,27 @@ describe('reply pages', () => {
         expect(html).toContain('<table')
         expect(html).not.toContain('<script>alert(1)</script>')
         closeStore(store)
+    })
+})
+
+describe('raw details', () => {
+    it('lays <details><summary> out as the details block and keeps a line break', async () => {
+        const store = new Store(':memory:')
+        const app = createPublicReportsRoutes({ store, reportsStorageDir: '/tmp' })
+        const markdown = '正文\n\n<details><summary>提交</summary>\n\n- 第一条\n- 第二条\n\n```sh\ngit log\n```\n\n</details>\n\n| a | b |\n|---|---|\n| 一<br>二 | 3 |\n\n<span>x</span>'
+        const response = await app.request('/share/r/_kit/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markdown }) })
+        const html = await response.text()
+        expect(html).toContain('<details class="fold"><summary>提交</summary>')
+        expect(html).toContain('<li>第二条</li>')
+        expect(html).toContain('git log')
+        expect(html).not.toContain('&lt;details&gt;')
+        expect(html).toContain('一<br>二')
+        expect(html).toContain('&lt;span&gt;')
+        closeStore(store)
+    })
+
+    it('leaves a details example inside a code fence alone', () => {
+        const markdown = '```html\n<details><summary>t</summary>x</details>\n```'
+        expect(rawDetailsToBlocks(markdown)).toBe(markdown)
     })
 })

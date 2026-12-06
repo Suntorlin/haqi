@@ -76,6 +76,38 @@ function renderMediaFigure(media: string, caption: string): string {
     return `<figure class="inline-media">${media}${figcaption}</figure>`
 }
 
+/** Where fenced code blocks sit in a markdown text, so a rewrite can leave code examples alone. */
+function fencedRanges(markdown: string): Array<[number, number]> {
+    const ranges: Array<[number, number]> = []
+    let offset = 0
+    let open: { start: number; fence: string } | null = null
+    for (const line of markdown.split('\n')) {
+        const fence = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+        if (fence && !open) open = { start: offset, fence }
+        else if (fence && open && fence[0] === open.fence[0] && fence.length >= open.fence.length && line.trim() === fence) {
+            ranges.push([open.start, offset + line.length])
+            open = null
+        }
+        offset += line.length + 1
+    }
+    if (open) ranges.push([open.start, markdown.length])
+    return ranges
+}
+
+/**
+ * Agents write <details><summary>title</summary>...</details> out of habit. Raw HTML is escaped, so that
+ * showed as stray tags; lay it out as the details block instead. Code examples are left as written.
+ */
+export function rawDetailsToBlocks(markdown: string): string {
+    const code = fencedRanges(markdown)
+    return markdown.replace(/<details[^>]*>\s*<summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi, (match, title: string, body: string, at: number) => {
+        if (code.some(([start, end]) => at >= start && at < end)) return match
+        const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map((run) => run.length))
+        const ticks = '`'.repeat(Math.max(3, longest + 1))
+        return `\n${ticks}details ${title.replace(/\s+/g, ' ').trim()}\n${body.trim()}\n${ticks}\n`
+    })
+}
+
 function renderMarkdown(markdown: string, resolveAsset: AssetResolver): string {
     const renderer = new marked.Renderer()
     const defaultLink = renderer.link.bind(renderer)
@@ -140,9 +172,10 @@ function renderMarkdown(markdown: string, resolveAsset: AssetResolver): string {
         return `<div class="callout ${callout.tone}"><div class="cl">${callout.label}</div>${ctx.inner(body)}</div>\n`
     }
 
-    renderer.html = (token: Tokens.HTML | Tokens.Tag) => escapeHtml(token.text)
+    // Raw HTML is shown as text, except a bare line break, which tables often need.
+    renderer.html = (token: Tokens.HTML | Tokens.Tag) => /^<br\s*\/?>$/i.test(token.text.trim()) ? '<br>' : escapeHtml(token.text)
 
-    return marked.parse(markdown, options)
+    return marked.parse(rawDetailsToBlocks(markdown), options)
 }
 
 function reportAssetPath(root: string, reportId: string, storageKey: string): string {
