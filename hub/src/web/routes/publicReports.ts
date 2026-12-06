@@ -279,6 +279,7 @@ function pageShell(options: { title: string; body: string; script: boolean }): s
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(options.title)} · HAQI</title>
   <style>${REPORT_CSS}</style>
+  <script>(function(q){if(/[?&]embed=1/.test(q))document.documentElement.classList.add('embed');var t=(q.match(/[?&]theme=(dark|light)/)||[])[1];if(t)document.documentElement.setAttribute('data-theme',t)})(location.search)</script>
 </head>
 <body>
 ${options.body}
