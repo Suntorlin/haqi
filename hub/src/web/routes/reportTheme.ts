@@ -157,7 +157,11 @@ tr.blk .cbtn{right:-34px}
 .stats>.blk>.cbtn,.cards>.blk>.cbtn{right:6px;top:6px}
 .tile.key>.cbtn{background:var(--pri-fg);color:var(--pri-bg)}
 #dclear{display:none}
-@media (hover:none){.cbtn{opacity:.45;right:-30px;width:24px;height:24px;font-size:12px}}
+.blk.tap{background:var(--hover);box-shadow:0 0 0 2px var(--line)}
+#tapbar{position:absolute;z-index:20;display:none;gap:4px;padding:4px;border-radius:999px;background:var(--pri-bg);box-shadow:0 8px 24px rgba(0,0,0,.2)}
+#tapbar button{font:inherit;font-size:14px;border:0;background:transparent;color:var(--pri-fg);border-radius:999px;min-height:36px;padding:0 14px;cursor:pointer}
+#tapbar button+button{opacity:.75}
+@media (hover:none){.cbtn,td.cbtd{display:none!important}}
 .notes{margin:4px 0 8px;display:flex;flex-direction:column;gap:4px}
 .note{font-size:13px;background:var(--note);border-radius:10px;padding:6px 10px;cursor:pointer}
 .note q{color:var(--muted);quotes:none}.note q::before{content:"\300C"}.note q::after{content:"\300D";margin-right:4px}
@@ -189,6 +193,7 @@ tr.nrow td{border-top:0;padding:0 0 6px}
 .split,.split.media,.split.media:has(>.col.m:last-child){grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery figure img,.gallery figure.shot img{height:180px}
 .timeline .tl-item{grid-template-columns:1fr;gap:0}.bar-row{grid-template-columns:90px 1fr 64px}
 .layout,.layout.has-toc{padding:8px 6px 84px}.doc{padding:22px 30px 24px 16px;margin-right:0;border-radius:18px}h1{font-size:26px}.cbtn,tr.blk .cbtn{right:-27px;width:22px;height:22px;font-size:12px}.stats>.blk>.cbtn,.cards>.blk>.cbtn{right:4px;top:4px}.tw{margin-right:-30px;padding-right:30px}.bar .in{padding:8px 10px;gap:6px}.bar .st{font-size:12px;line-height:1.35}.bar .st span{display:block;white-space:nowrap}.bar .st .sep{display:none}.bar .btn{min-height:40px;padding:0 12px;font-size:13px}#clear{display:none}#dclear{display:inline-block;margin-left:auto}#drawer header .x{margin-left:8px}.toast{bottom:68px}}
+@media (hover:none) and (max-width:900px){.doc{padding:22px 16px 24px}.tw{margin-right:0;padding-right:0}}
 @media print{body{background:#fff}.doc{box-shadow:none;padding:0}nav.toc,.bar,.cbtn,#selbtn{display:none!important}}
 `
 
@@ -293,6 +298,28 @@ $$('h2,h3,h4,p,li,tbody tr,figure,pre,blockquote,.dec,.callout,.tile,.card,.bar-
   if(el.tagName==='TR'){var td=mk('td',{'class':'cbtd'});td.appendChild(b);el.appendChild(td)}else el.appendChild(b);
 });
 
+// touch: no + beside each block. Tap a block, then 批注 or 复制 in the pill under it.
+var TOUCH=!!(window.matchMedia&&matchMedia('(hover: none)').matches),tapped=null;
+var tapbar=mk('div',{id:'tapbar'},'<button type="button" data-a="note">批注</button><button type="button" data-a="copy">复制</button>');document.body.appendChild(tapbar);
+function copyText(t){function fb(){var ta=mk('textarea');ta.style.cssText='position:fixed;left:-9999px;top:0';ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).catch(fb);else fb()}
+function untap(){if(tapped)tapped.classList.remove('tap');tapped=null;tapbar.style.display='none'}
+function tapOn(el){untap();tapped=el;el.classList.add('tap');tapbar.style.display='flex';
+  var r=el.getBoundingClientRect(),d=doc.getBoundingClientRect(),w=tapbar.offsetWidth,h=tapbar.offsetHeight;
+  var y=Math.max(r.top+6,Math.min(r.bottom+6,innerHeight-h-80)),x=Math.max(d.left+8,Math.min(r.right-w,d.right-w-8));
+  tapbar.style.top=(scrollY+y)+'px';tapbar.style.left=(scrollX+x)+'px'}
+if(TOUCH){
+  doc.addEventListener('click',function(e){
+    if(String(window.getSelection?window.getSelection():'').trim())return;
+    if(e.target.closest('a,button,input,textarea,select,summary,img,video,audio,.notes'))return;
+    var el=e.target.closest('.blk[data-cid]');if(!el)return;
+    if(el===tapped)untap();else tapOn(el)});
+  document.addEventListener('click',function(e){if(tapped&&!e.target.closest('.doc,#tapbar'))untap()});
+  tapbar.addEventListener('click',function(e){var a=e.target.closest('button');if(!a||!tapped)return;var el=tapped;untap();
+    if(a.dataset.a==='note')openComposer(el.dataset.cid,'');else{copyText(plain(el));toast('已复制这一段')}});
+  try{if(!localStorage.getItem('haqi-report-taphint')){localStorage.setItem('haqi-report-taphint','1');setTimeout(function(){toast('点任意一段，就能批注或复制')},1200)}}catch(e){}
+}
+
 // selection note
 var selbtn=$('#selbtn'),selCtx=null;
 function onSel(){
@@ -362,7 +389,7 @@ function render(){
     var cnt=a.querySelector('.cnt');if(k){if(!cnt){cnt=mk('span',{'class':'cnt'});a.appendChild(cnt)}cnt.textContent=k}else if(cnt)cnt.remove();
   });
   var nD=Object.keys(S.decs).length;
-  $('#st').innerHTML='<span>批注 <b>'+S.comments.length+'</b> 条</span>'+(decs.length?'<span class="sep"> · </span><span>待决已选 <b>'+nD+'</b>/'+decs.length+'</span>':'');
+  $('#st').innerHTML=(TOUCH&&!S.comments.length?'<span>点任意一段可批注</span>':'<span>批注 <b>'+S.comments.length+'</b> 条</span>')+(decs.length?'<span class="sep"> · </span><span>待决已选 <b>'+nD+'</b>/'+decs.length+'</span>':'');
   $('.bar').classList.toggle('on',S.comments.length>0||decs.length>0);
   renderDrawer();
 }
@@ -371,7 +398,7 @@ function renderDrawer(){
   if(cs.length)h+='<h4>批注</h4>'+cs.map(function(c){return '<div class="it" data-go="'+c.cid+'"><div class="w">'+esc(c.label)+'</div>'+(c.quote?'<div class="w">「'+esc(c.quote)+'」</div>':'')+'<div>'+esc(c.text)+'</div></div>'}).join('');
   var ds=decs.filter(function(d){return S.decs[d.dataset.dec]||S.dnotes[d.dataset.dec]});
   if(ds.length)h+='<h4>待决问题</h4>'+ds.map(function(d){var k=d.dataset.dec;return '<div class="it" data-go="'+d.dataset.cid+'">'+esc(k)+'：<b>'+esc(S.decs[k]||'未选')+'</b>'+(S.dnotes[k]?'<div>'+esc(S.dnotes[k])+'</div>':'')+'</div>'}).join('');
-  var L=$('#dlist');L.innerHTML=h||'<p class="muted">还没有批注。把鼠标移到任何一段、一行上，点右侧的「+」；或者选中一段文字，点「批注所选」。</p>';
+  var L=$('#dlist');L.innerHTML=h||'<p class="muted">'+(TOUCH?'还没有批注。点任意一段，再点「批注」；或者长按选中文字，点「批注所选」。':'还没有批注。把鼠标移到任何一段、一行上，点右侧的「+」；或者选中一段文字，点「批注所选」。')+'</p>';
   $$('[data-go]',L).forEach(function(it){it.onclick=function(){var el=byCid(it.dataset.go);if(el){$('#drawer').classList.remove('on');el.scrollIntoView({block:'center'})}}});
 }
 $('#open').onclick=function(){$('#drawer').classList.add('on')};$('#dx').onclick=function(){$('#drawer').classList.remove('on')};
