@@ -153,6 +153,8 @@ export type ConversationTurn = {
     assistantPreview: string | null
     createdAt: number
     updatedAt: number
+    /** The reports this turn created or updated among the links its reply names. Missing from an older hub. */
+    reportTokens?: string[]
 }
 
 export type ConversationTurnsResponse = {
