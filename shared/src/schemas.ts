@@ -756,7 +756,7 @@ export const EmployeeIssueSchema = z.object({
     namespace: z.string(),
     employeeId: z.string(),
     text: z.string(),
-    status: z.enum(['open', 'closed']),
+    status: z.enum(['open', 'closed', 'expired']),
     firstSeen: z.number(),
     lastSeen: z.number(),
     seenCount: z.number(),
