@@ -87,6 +87,16 @@ function isTyping(target: EventTarget | null): boolean {
     return Boolean(el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))
 }
 
+/**
+ * The report a page shows: the one the reader picked, else the last one the reply names (earlier links are
+ * usually reports it quotes back).
+ */
+export function shownReport(tokens: string[], picked: number | undefined): { index: number; token: string } | null {
+    if (tokens.length === 0) return null
+    const index = picked !== undefined && picked >= 0 && picked < tokens.length ? picked : tokens.length - 1
+    return { index, token: tokens[index]! }
+}
+
 /** Which turn dots to draw: all of them, or a window of MAX_DOTS around the current turn. */
 export function dotWindow(total: number, current: number): { start: number; end: number } {
     if (total <= MAX_DOTS) return { start: 0, end: total }
@@ -193,15 +203,14 @@ function ReplyFrame(props: { markdown: string; hubUrl: (path: string) => string 
     )
 }
 
-function TurnPage(props: { turn: ConversationTurn; running: boolean; onOpenProcess: () => void; hubUrl: (path: string) => string }) {
+function TurnPage(props: { turn: ConversationTurn; running: boolean; picked: number | undefined; onPick: (index: number) => void; onOpenProcess: () => void; hubUrl: (path: string) => string }) {
     const { t, locale } = useTranslation()
     const { turn } = props
     const tokens = useMemo(() => reportTokensOf(turn.assistantPreview), [turn.assistantPreview])
     // The last link a reply names is the report it delivers; earlier ones are usually links it quotes back.
-    const [picked, setPicked] = useState(Math.max(0, tokens.length - 1))
-    useEffect(() => setPicked(Math.max(0, tokens.length - 1)), [tokens.length])
+    const shown = shownReport(tokens, props.picked)
     const running = props.running
-    const token = tokens[picked]
+    const token = shown?.token
     const question = useMemo(() => splitQuestion(turn.userPreview), [turn.userPreview])
     const meta = [
         clock(turn.createdAt, locale),
@@ -222,22 +231,11 @@ function TurnPage(props: { turn: ConversationTurn; running: boolean; onOpenProce
                     >
                         {meta} · {t('turnPages.process')} ›
                     </button>
-                    {token && !running ? (
-                        // The full report page in a browser tab: wider text, contents on the side, notes.
-                        <a
-                            href={props.hubUrl(`/share/r/${encodeURIComponent(token)}`)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="hidden hover:text-[var(--social-fg)] [@media(pointer:fine)]:inline"
-                        >
-                            {t('turnPages.openTab')} ↗
-                        </a>
-                    ) : null}
                 </div>
                 {tokens.length > 1 && !running ? (
                     <div className="mt-3 flex gap-2 overflow-x-auto">
                         {tokens.map((tok, index) => (
-                            <Chip key={tok} selected={index === picked} onClick={() => setPicked(index)}>
+                            <Chip key={tok} selected={index === shown?.index} onClick={() => props.onPick(index)}>
                                 {t('turnPages.report', { n: index + 1 })}
                             </Chip>
                         ))}
@@ -310,7 +308,7 @@ function TurnProcess(props: { api: ApiClient; session: Session; turn: Conversati
 }
 
 /** One dot per turn; the current turn is a wider pill. Tapping the row opens the turn list. */
-function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking: boolean; onOpen: () => void; onStep: (step: -1 | 1) => void; contents?: { part: number; total: number; onOpen: () => void } }) {
+function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking: boolean; onOpen: () => void; onStep: (step: -1 | 1) => void; contents?: { part: number; total: number; onOpen: () => void }; reportHref?: string }) {
     const { t } = useTranslation()
     const { start, end } = dotWindow(props.turns.length, props.current)
     // A mouse cannot swipe: with a fine pointer, arrows beside the dots flip pages.
@@ -369,17 +367,32 @@ function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking:
             <ChevronLeftIcon className="h-4 w-4 rotate-180" />
         </button>
         </div>
+        <div className="flex items-center justify-self-end">
         {props.contents ? (
             <button
                 type="button"
                 onClick={props.contents.onOpen}
                 aria-label={t('turnPages.contents')}
-                className="flex h-11 items-center justify-self-end gap-1 px-4 text-caption text-[var(--social-fg-muted)]"
+                className="flex h-11 items-center gap-1 px-4 text-caption text-[var(--social-fg-muted)]"
             >
                 <QueueListIcon className="h-4 w-4" />
                 <span>{t('turnPages.contents')} {props.contents.part > 0 ? `${props.contents.part}/${props.contents.total}` : props.contents.total}</span>
             </button>
-        ) : <span />}
+        ) : null}
+        {props.reportHref ? (
+            // A computer reads the full report page in a browser tab: wider text, contents on the side, notes.
+            <a
+                href={props.reportHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={t('turnPages.openTab')}
+                className="hidden h-11 items-center gap-1 px-4 text-caption text-[var(--social-fg-muted)] hover:text-[var(--social-fg)] [@media(pointer:fine)]:flex"
+            >
+                <span>{t('turnPages.openTab')}</span>
+                <span aria-hidden>↗</span>
+            </a>
+        ) : null}
+        </div>
         </div>
     )
 }
@@ -418,6 +431,8 @@ export function TurnPages(props: {
     const [tocOpen, setTocOpen] = useState(false)
     const [readTop, setReadTop] = useState(0)
     const [processIndex, setProcessIndex] = useState<number | null>(null)
+    // The report the reader picked on a page with several; the page shows the last one until then.
+    const [pickedByTurn, setPickedByTurn] = useState<Record<string, number>>({})
     const hubUrl = useCallback((path: string) => props.api?.hubUrl(path) ?? path, [props.api])
     const hubOrigin = useMemo(() => new URL(hubUrl('/'), window.location.href).origin, [hubUrl])
     const sendRef = useRef(props.onSendNotes)
@@ -536,6 +551,10 @@ export function TurnPages(props: {
         setTocOpen(false)
         section.scrollTo({ top: frameTop() + item.top - 8, behavior: 'smooth' })
     }
+    const currentTurn = turns[current]
+    const currentReport = currentTurn && !isTurnRunning(currentTurn, current, turns.length, props.thinking)
+        ? shownReport(reportTokensOf(currentTurn.assistantPreview), pickedByTurn[currentTurn.id])
+        : null
     const hasNotes = Boolean(pageNotes && (pageNotes.count > 0 || pageNotes.picked > 0))
     const sendNotes = async () => {
         if (!pageNotes || sending) return
@@ -569,6 +588,7 @@ export function TurnPages(props: {
                 thinking={props.thinking}
                 onOpen={() => props.onListOpenChange(true)}
                 onStep={(step) => goTo(current + step, true)}
+                reportHref={currentReport ? hubUrl(`/share/r/${encodeURIComponent(currentReport.token)}`) : undefined}
                 contents={pageToc && pageToc.length > 0 ? { part: part + 1, total: pageToc.length, onOpen: () => setTocOpen(true) } : undefined}
             />
             <div ref={pagerRef} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
@@ -582,7 +602,7 @@ export function TurnPages(props: {
                         className="relative h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-contain"
                     >
                         {Math.abs(index - current) <= 1 || (notesByTurn[turn.id]?.count ?? 0) > 0 || (notesByTurn[turn.id]?.picked ?? 0) > 0
-                            ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} onOpenProcess={() => setProcessIndex(index)} hubUrl={hubUrl} />
+                            ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} picked={pickedByTurn[turn.id]} onPick={(pick) => setPickedByTurn((prev) => ({ ...prev, [turn.id]: pick }))} onOpenProcess={() => setProcessIndex(index)} hubUrl={hubUrl} />
                             : null}
                     </section>
                 ))}

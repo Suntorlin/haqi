@@ -250,9 +250,10 @@ function toApp(msg){try{parent.postMessage(msg,'*')}catch(e){}}
 if(EMBED){var postH=function(){toApp({type:'haqi-report-height',h:Math.ceil(document.documentElement.scrollHeight)})};
   if(window.ResizeObserver)new ResizeObserver(postH).observe(document.body);window.addEventListener('load',postH);postH();
   // the frame holds the wheel and the keys: pass sideways swipes and arrow keys to the app, which flips pages
+  if(!window.__haqiFrameBridge){window.__haqiFrameBridge=1;
   var sideScroll=function(el,dx){for(;el&&el!==document.body&&el.nodeType===1;el=el.parentElement){if(el.scrollWidth>el.clientWidth+1){var ox=getComputedStyle(el).overflowX;if((ox==='auto'||ox==='scroll')&&(dx<0?el.scrollLeft>0:el.scrollLeft+el.clientWidth<el.scrollWidth-1))return true}}return false};
   window.addEventListener('wheel',function(e){if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&!sideScroll(e.target,e.deltaX))toApp({type:'haqi-report-wheel',dx:e.deltaX,dy:e.deltaY})},{passive:true});
-  document.addEventListener('keydown',function(e){if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;var t=e.target;if(t&&t.closest&&t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]'))return;toApp({type:'haqi-report-key',key:e.key})})}
+  document.addEventListener('keydown',function(e){if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;var t=e.target;if(t&&t.closest&&t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]'))return;toApp({type:'haqi-report-key',key:e.key})})}}
 var KEY='haqi-report-notes:'+location.pathname;
 var S={comments:[],decs:{},dnotes:{}};
 try{var o=JSON.parse(localStorage.getItem(KEY)||'{}');if(o&&typeof o==='object'){S.comments=o.comments||[];S.decs=o.decs||{};S.dnotes=o.dnotes||{}}}catch(e){}
@@ -538,3 +539,29 @@ if(EMBED){
 }
 render();
 })();`
+
+/**
+ * Added to a report's own full HTML page when the app shows it (?embed=1). Such a page may not load the kit, so
+ * without this the app never learns its height: the frame stays at its first 480px and the page scrolls inside it
+ * with its own scrollbar. This posts the height, hides scrollbars like the app, and passes sideways swipes and
+ * arrow keys to the app as the kit does. When the page loads the kit too, only one of them forwards.
+ */
+export const EMBED_PAGE_JS = String.raw`(function(){
+function toApp(m){try{parent.postMessage(m,'*')}catch(e){}}
+var st=document.createElement('style');st.textContent='html,html *{scrollbar-width:none}html ::-webkit-scrollbar{display:none;width:0;height:0}html{overflow-y:hidden}';(document.head||document.documentElement).appendChild(st);
+var last=0;function postH(){var h=Math.min(200000,Math.ceil(document.documentElement.scrollHeight));if(Math.abs(h-last)>1){last=h;toApp({type:'haqi-report-height',h:h})}}
+if(window.ResizeObserver){var ro=new ResizeObserver(postH);ro.observe(document.documentElement);if(document.body)ro.observe(document.body)}
+window.addEventListener('load',postH);document.addEventListener('DOMContentLoaded',postH);postH();
+Array.prototype.forEach.call(document.images||[],function(im){if(!im.complete)im.addEventListener('load',postH)});
+if(window.__haqiFrameBridge)return;window.__haqiFrameBridge=1;
+function sideScroll(el,dx){for(;el&&el!==document.body&&el.nodeType===1;el=el.parentElement){if(el.scrollWidth>el.clientWidth+1){var ox=getComputedStyle(el).overflowX;if((ox==='auto'||ox==='scroll')&&(dx<0?el.scrollLeft>0:el.scrollLeft+el.clientWidth<el.scrollWidth-1))return true}}return false}
+window.addEventListener('wheel',function(e){if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&!sideScroll(e.target,e.deltaX))toApp({type:'haqi-report-wheel',dx:e.deltaX,dy:e.deltaY})},{passive:true});
+document.addEventListener('keydown',function(e){if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;var t=e.target;if(t&&t.closest&&t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]'))return;toApp({type:'haqi-report-key',key:e.key})});
+})()`
+
+/** A report's own page as the app shows it: the page, with EMBED_PAGE_JS at the end of its body. */
+export function embedFullPage(html: string): string {
+    const script = `<script>${EMBED_PAGE_JS}</script>`
+    const at = html.toLowerCase().lastIndexOf('</body>')
+    return at < 0 ? html + script : html.slice(0, at) + script + html.slice(at)
+}
