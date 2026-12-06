@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Swiper, SwiperSlide } from 'swiper/react'
+import type { Swiper as SwiperInstance } from 'swiper'
+import 'swiper/css'
+import { createDragDriver } from '@/components/AssistantChat/pagerDrag'
 
 import type { ApiClient } from '@/api/client'
 import { dedupeAndSortMessages, TurnDetailThread } from '@/components/AssistantChat/BriefTurnList'
@@ -58,26 +62,6 @@ const SWIPE_FLIP = 40
 /** Quiet time (ms) that ends one swipe: the momentum after a flip must not flip again. */
 const SWIPE_QUIET = 250
 
-/**
- * Turns sideways wheel events (a trackpad swipe, a tilt wheel) into page flips: one flip per swipe.
- * feed() returns -1 (back), 1 (forward) or 0. A swipe ends after SWIPE_QUIET ms without events.
- */
-export function createSwipeTracker(): { feed: (dx: number, dy: number, now: number) => -1 | 0 | 1 } {
-    let travel = 0
-    let flipped = false
-    let last = -Infinity
-    return {
-        feed(dx, dy, now) {
-            if (now - last > SWIPE_QUIET) { travel = 0; flipped = false }
-            last = now
-            if (Math.abs(dx) <= Math.abs(dy) || flipped) return 0
-            travel += dx
-            if (Math.abs(travel) < SWIPE_FLIP) return 0
-            flipped = true
-            return travel > 0 ? 1 : -1
-        }
-    }
-}
 
 /** Arrow keys flip pages unless the reader is typing or holds a modifier. */
 export function flipForKey(event: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, typing: boolean): -1 | 0 | 1 {
@@ -416,6 +400,17 @@ function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking:
  * "一问一页": one page per turn, the question on top and the turn's report under it. Swipe sideways
  * between turns; the dots (or the header button) open the turn list.
  */
+/** A page flip: 280ms, eased out without overshoot (DESIGN.md 2.5). */
+const FLIP_MS = 280
+/** A trackpad swipe has ended when no wheel event came for this long. */
+const WHEEL_IDLE_MS = 120
+/** After a trackpad flip, the swipe's inertia keeps sending events; ignore them this long. */
+const WHEEL_TAIL_MS = 300
+
+function prefersReducedMotion(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
 export function TurnPages(props: {
     turns: ConversationTurn[]
     isLoading: boolean
@@ -453,20 +448,14 @@ export function TurnPages(props: {
     const sendRef = useRef(props.onSendNotes)
     sendRef.current = props.onSendNotes
 
-    // The page a programmatic flip is heading to. While it glides, scroll events still report the page
-    // it is passing over; ignoring them keeps the counter on the target (it used to read 12 → 11 → 12 → 11)
-    // and lets a second ← count from the target, so two quick presses flip two pages.
-    const flipTargetRef = useRef<number | null>(null)
+    // Swiper owns the page strip: touch drag with velocity, edge resistance, interruptible glides. The
+    // counter follows the target page at once and never the page a glide passes over.
+    const [swiper, setSwiper] = useState<SwiperInstance | null>(null)
     const goTo = useCallback((index: number, smooth: boolean) => {
-        const pager = pagerRef.current
-        if (!pager) return
         const next = Math.max(0, Math.min(turns.length - 1, index))
         setCurrent(next)
-        const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-        const glide = smooth && !reduceMotion
-        flipTargetRef.current = glide ? next : null
-        pager.scrollTo({ left: next * pager.clientWidth, behavior: glide ? 'smooth' : 'auto' })
-    }, [turns.length])
+        swiper?.slideTo(next, smooth && !prefersReducedMotion() ? FLIP_MS : 0)
+    }, [turns.length, swiper])
 
     // Flip by step from the page the reader is on; key and wheel listeners read it through a ref.
     const currentRef = useRef(current)
@@ -479,7 +468,6 @@ export function TurnPages(props: {
         goTo(currentRef.current + delta, true)
         return true
     }, [goTo])
-    const swipeRef = useRef(createSwipeTracker())
 
     // On a computer: ← and → flip pages.
     useEffect(() => {
@@ -504,19 +492,47 @@ export function TurnPages(props: {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [turns.length])
 
-    const onScroll = useCallback(() => {
-        const pager = pagerRef.current
-        if (!pager || pager.clientWidth === 0) return
-        const target = flipTargetRef.current
-        if (target !== null) {
-            // Still gliding to the page we already show as current.
-            if (Math.abs(pager.scrollLeft - target * pager.clientWidth) > 2) return
-            flipTargetRef.current = null
-        }
-        const index = Math.round(pager.scrollLeft / pager.clientWidth)
-        if (index !== current) setCurrent(index)
+    const onSlideChange = useCallback((instance: SwiperInstance) => {
+        const index = instance.activeIndex
+        setCurrent(index)
         if (readyRef.current && index === 0 && props.hasMore && !props.isLoadingMore) void props.onLoadMoreTurns()
-    }, [current, props])
+    }, [props])
+
+    // Trackpad swipes and swipes forwarded by a report frame move the strip 1:1, then flip or spring back.
+    const driver = useMemo(() => swiper ? createDragDriver({
+        getTranslate: () => swiper.translate,
+        setTranslate: (x) => { swiper.setTransition(0); swiper.setTranslate(x) },
+        // Swiper's names run the other way: its min is the first page (0), its max the last.
+        minTranslate: () => swiper.maxTranslate(),
+        maxTranslate: () => swiper.minTranslate(),
+        width: () => swiper.width
+    }, (direction) => goTo(currentRef.current + direction, true)) : null, [swiper, goTo])
+    const wheelRef = useRef<{ idle: number; tailUntil: number }>({ idle: 0, tailUntil: 0 })
+    const feedWheel = useCallback((dx: number) => {
+        if (!driver || overlayRef.current) return
+        const now = performance.now()
+        if (now < wheelRef.current.tailUntil) return
+        driver.move(-dx)
+        window.clearTimeout(wheelRef.current.idle)
+        wheelRef.current.idle = window.setTimeout(() => {
+            driver.end()
+            wheelRef.current.tailUntil = performance.now() + WHEEL_TAIL_MS
+        }, WHEEL_IDLE_MS)
+    }, [driver])
+    // Sideways two-finger swipes over the pages (not over a frame): take them before the browser turns
+    // them into Back / Forward.
+    useEffect(() => {
+        const pager = pagerRef.current
+        if (!pager) return
+        const onWheel = (event: WheelEvent) => {
+            if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return
+            event.preventDefault()
+            feedWheel(event.deltaX)
+        }
+        pager.addEventListener('wheel', onWheel, { passive: false })
+        return () => pager.removeEventListener('wheel', onWheel)
+    }, [feedWheel])
+    const touchRef = useRef<number | null>(null)
 
     useEffect(() => {
         const onMessage = (event: MessageEvent) => {
@@ -530,10 +546,16 @@ export function TurnPages(props: {
             const trusted = frame.dataset.trusted === 'reply' || event.origin === hubOrigin
             // A report frame takes the wheel and the keys while the pointer or focus is in it; it passes on
             // sideways swipes and ← → so they flip pages as they do outside the frame. Only the open page counts.
-            if (data.type === 'haqi-report-wheel' || data.type === 'haqi-report-key') {
+            if (data.type === 'haqi-report-wheel' || data.type === 'haqi-report-key' || data.type === 'haqi-report-touch') {
                 if (section.dataset.turnIndex !== String(currentRef.current)) return
-                if (data.type === 'haqi-report-wheel') step(swipeRef.current.feed(Number(data.dx) || 0, Number(data.dy) || 0, performance.now()))
-                else step(data.key === 'ArrowLeft' ? -1 : data.key === 'ArrowRight' ? 1 : 0)
+                if (data.type === 'haqi-report-wheel') feedWheel(Number(data.dx) || 0)
+                else if (data.type === 'haqi-report-touch') {
+                    // Screen coordinates: the frame moves with the strip, so its own coordinates would feed back.
+                    const x = Number(data.x)
+                    if (data.phase === 'start' && Number.isFinite(x)) { touchRef.current = x; driver?.begin() }
+                    else if (data.phase === 'move' && Number.isFinite(x) && touchRef.current !== null) { driver?.move(x - touchRef.current); touchRef.current = x }
+                    else if (data.phase === 'end') { touchRef.current = null; driver?.end() }
+                } else step(data.key === 'ArrowLeft' ? -1 : data.key === 'ArrowRight' ? 1 : 0)
                 return
             }
             if (data.type === 'haqi-report-toc' && Array.isArray(data.items)) {
@@ -565,7 +587,7 @@ export function TurnPages(props: {
         }
         window.addEventListener('message', onMessage)
         return () => window.removeEventListener('message', onMessage)
-    }, [hubOrigin, step])
+    }, [hubOrigin, step, feedWheel, driver])
 
     const currentId = turns[current]?.id ?? ''
     const pageNotes = notesByTurn[currentId]
@@ -619,31 +641,39 @@ export function TurnPages(props: {
                 reportHref={currentReport ? hubUrl(`/share/r/${encodeURIComponent(currentReport.token)}`) : undefined}
                 contents={pageToc && pageToc.length > 0 ? { part: part + 1, total: pageToc.length, onOpen: () => setTocOpen(true) } : undefined}
             />
-            <div
-                ref={pagerRef}
-                onScroll={onScroll}
-                // The reader taking over (finger, trackpad) ends a programmatic flip; so does the scroll settling.
-                onPointerDown={() => { flipTargetRef.current = null }}
-                onWheel={() => { flipTargetRef.current = null }}
-                onScrollEnd={() => { flipTargetRef.current = null; onScroll() }}
-                className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
-            >
-                {turns.map((turn, index) => (
-                    <section
-                        key={turn.id}
-                        data-turn-index={index}
-                        data-turn-id={turn.id}
-                        aria-label={t('turnPages.pageLabel', { n: index + 1 })}
-                        // overscroll-y only: contain on both axes kept sideways swipes from reaching the pager,
-                        // so a finger could not flip pages on phones.
-                        onScroll={(event) => { if (index === current) setReadTop(event.currentTarget.scrollTop) }}
-                        className="relative h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-y-contain"
-                    >
-                        {Math.abs(index - current) <= 1 || (notesByTurn[turn.id]?.count ?? 0) > 0 || (notesByTurn[turn.id]?.picked ?? 0) > 0
-                            ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} picked={pickedByTurn[turn.id]} onPick={(pick) => setPickedByTurn((prev) => ({ ...prev, [turn.id]: pick }))} onOpenProcess={() => setProcessIndex(index)} hubUrl={hubUrl} />
-                            : null}
-                    </section>
-                ))}
+            <div ref={pagerRef} className="flex min-h-0 flex-1">
+                <Swiper
+                    className="h-full w-full"
+                    style={{ '--swiper-wrapper-transition-timing-function': 'cubic-bezier(0.2, 0.8, 0.2, 1)' } as React.CSSProperties}
+                    initialSlide={Math.max(0, turns.length - 1)}
+                    speed={FLIP_MS}
+                    threshold={0}
+                    touchAngle={35}
+                    resistanceRatio={0.6}
+                    longSwipesRatio={0.3}
+                    // A mouse selects text; it does not drag pages (keys, buttons and the trackpad flip).
+                    simulateTouch={false}
+                    // Do not cancel touchstart: that would also stop a page from scrolling up and down.
+                    touchStartPreventDefault={false}
+                    onSwiper={setSwiper}
+                    onSlideChange={onSlideChange}
+                >
+                    {turns.map((turn, index) => (
+                        <SwiperSlide key={turn.id} className="!h-full">
+                            <section
+                                data-turn-index={index}
+                                data-turn-id={turn.id}
+                                aria-label={t('turnPages.pageLabel', { n: index + 1 })}
+                                onScroll={(event) => { if (index === current) setReadTop(event.currentTarget.scrollTop) }}
+                                className="relative h-full w-full overflow-y-auto overscroll-y-contain"
+                            >
+                                {Math.abs(index - current) <= 1 || (notesByTurn[turn.id]?.count ?? 0) > 0 || (notesByTurn[turn.id]?.picked ?? 0) > 0
+                                    ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} picked={pickedByTurn[turn.id]} onPick={(pick) => setPickedByTurn((prev) => ({ ...prev, [turn.id]: pick }))} onOpenProcess={() => setProcessIndex(index)} hubUrl={hubUrl} />
+                                    : null}
+                            </section>
+                        </SwiperSlide>
+                    ))}
+                </Swiper>
             </div>
 
             {hasNotes && pageNotes ? (
