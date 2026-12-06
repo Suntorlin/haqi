@@ -453,12 +453,19 @@ export function TurnPages(props: {
     const sendRef = useRef(props.onSendNotes)
     sendRef.current = props.onSendNotes
 
+    // The page a programmatic flip is heading to. While it glides, scroll events still report the page
+    // it is passing over; ignoring them keeps the counter on the target (it used to read 12 → 11 → 12 → 11)
+    // and lets a second ← count from the target, so two quick presses flip two pages.
+    const flipTargetRef = useRef<number | null>(null)
     const goTo = useCallback((index: number, smooth: boolean) => {
         const pager = pagerRef.current
         if (!pager) return
         const next = Math.max(0, Math.min(turns.length - 1, index))
         setCurrent(next)
-        pager.scrollTo({ left: next * pager.clientWidth, behavior: smooth ? 'smooth' : 'auto' })
+        const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+        const glide = smooth && !reduceMotion
+        flipTargetRef.current = glide ? next : null
+        pager.scrollTo({ left: next * pager.clientWidth, behavior: glide ? 'smooth' : 'auto' })
     }, [turns.length])
 
     // Flip by step from the page the reader is on; key and wheel listeners read it through a ref.
@@ -500,6 +507,12 @@ export function TurnPages(props: {
     const onScroll = useCallback(() => {
         const pager = pagerRef.current
         if (!pager || pager.clientWidth === 0) return
+        const target = flipTargetRef.current
+        if (target !== null) {
+            // Still gliding to the page we already show as current.
+            if (Math.abs(pager.scrollLeft - target * pager.clientWidth) > 2) return
+            flipTargetRef.current = null
+        }
         const index = Math.round(pager.scrollLeft / pager.clientWidth)
         if (index !== current) setCurrent(index)
         if (readyRef.current && index === 0 && props.hasMore && !props.isLoadingMore) void props.onLoadMoreTurns()
@@ -606,15 +619,25 @@ export function TurnPages(props: {
                 reportHref={currentReport ? hubUrl(`/share/r/${encodeURIComponent(currentReport.token)}`) : undefined}
                 contents={pageToc && pageToc.length > 0 ? { part: part + 1, total: pageToc.length, onOpen: () => setTocOpen(true) } : undefined}
             />
-            <div ref={pagerRef} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
+            <div
+                ref={pagerRef}
+                onScroll={onScroll}
+                // The reader taking over (finger, trackpad) ends a programmatic flip; so does the scroll settling.
+                onPointerDown={() => { flipTargetRef.current = null }}
+                onWheel={() => { flipTargetRef.current = null }}
+                onScrollEnd={() => { flipTargetRef.current = null; onScroll() }}
+                className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
+            >
                 {turns.map((turn, index) => (
                     <section
                         key={turn.id}
                         data-turn-index={index}
                         data-turn-id={turn.id}
                         aria-label={t('turnPages.pageLabel', { n: index + 1 })}
+                        // overscroll-y only: contain on both axes kept sideways swipes from reaching the pager,
+                        // so a finger could not flip pages on phones.
                         onScroll={(event) => { if (index === current) setReadTop(event.currentTarget.scrollTop) }}
-                        className="relative h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-contain"
+                        className="relative h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-y-contain"
                     >
                         {Math.abs(index - current) <= 1 || (notesByTurn[turn.id]?.count ?? 0) > 0 || (notesByTurn[turn.id]?.picked ?? 0) > 0
                             ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} picked={pickedByTurn[turn.id]} onPick={(pick) => setPickedByTurn((prev) => ({ ...prev, [turn.id]: pick }))} onOpenProcess={() => setProcessIndex(index)} hubUrl={hubUrl} />
