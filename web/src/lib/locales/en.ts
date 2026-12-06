@@ -1129,6 +1129,8 @@ export default {
   'turnPages.replyPlain': 'The layout service is not answering; showing the plain reply.',
   'turnPages.noReply': 'No reply in this turn.',
   'turnPages.empty': 'No conversation yet',
+  'turnPages.previous': 'Previous turn',
+  'turnPages.next': 'Next turn',
   'turnPages.pageLabel': 'Turn {n}',
   'turnPages.seconds': '{n} s',
   'turnPages.minutes': '{n} min',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { currentPart, dotWindow, isTurnRunning, reportTokensOf, splitQuestion } from './TurnPages'
+import { createSwipeTracker, currentPart, dotWindow, flipForKey, isTurnRunning, reportTokensOf, splitQuestion } from './TurnPages'
 import type { ConversationTurn } from '@/types/api'
 
 describe('reportTokensOf', () => {
@@ -55,5 +55,44 @@ describe('currentPart', () => {
         expect(currentPart(items, 50)).toBe(-1)
         expect(currentPart(items, 700)).toBe(1)
         expect(currentPart(items, 5000)).toBe(2)
+    })
+})
+
+describe('createSwipeTracker', () => {
+    it('flips once per sideways swipe, in the swipe direction', () => {
+        const swipe = createSwipeTracker()
+        expect(swipe.feed(15, 0, 0)).toBe(0)
+        expect(swipe.feed(15, 0, 10)).toBe(0)
+        expect(swipe.feed(15, 0, 20)).toBe(1)
+        // the momentum of the same swipe does not flip again
+        expect(swipe.feed(80, 0, 40)).toBe(0)
+        expect(swipe.feed(80, 0, 200)).toBe(0)
+        // a new swipe after a quiet pause flips again
+        expect(swipe.feed(-60, 0, 600)).toBe(-1)
+    })
+
+    it('ignores vertical scrolling', () => {
+        const swipe = createSwipeTracker()
+        expect(swipe.feed(30, 100, 0)).toBe(0)
+        expect(swipe.feed(30, 100, 10)).toBe(0)
+        expect(swipe.feed(0, -300, 20)).toBe(0)
+    })
+})
+
+describe('flipForKey', () => {
+    const key = (k: string, mods: Partial<{ altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) =>
+        ({ key: k, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...mods })
+
+    it('maps ← and → to the previous and the next page', () => {
+        expect(flipForKey(key('ArrowLeft'), false)).toBe(-1)
+        expect(flipForKey(key('ArrowRight'), false)).toBe(1)
+        expect(flipForKey(key('ArrowUp'), false)).toBe(0)
+    })
+
+    it('leaves the keys alone while typing or with a modifier', () => {
+        expect(flipForKey(key('ArrowLeft'), true)).toBe(0)
+        expect(flipForKey(key('ArrowRight', { metaKey: true }), false)).toBe(0)
+        expect(flipForKey(key('ArrowLeft', { altKey: true }), false)).toBe(0)
+        expect(flipForKey(key('ArrowRight', { shiftKey: true }), false)).toBe(0)
     })
 })

@@ -244,7 +244,11 @@ var doc=document.querySelector('.doc');if(!doc)return;
 // the app sizes its frame to the page and takes quotes into its composer
 function toApp(msg){try{parent.postMessage(msg,'*')}catch(e){}}
 if(EMBED){var postH=function(){toApp({type:'haqi-report-height',h:Math.ceil(document.documentElement.scrollHeight)})};
-  if(window.ResizeObserver)new ResizeObserver(postH).observe(document.body);window.addEventListener('load',postH);postH()}
+  if(window.ResizeObserver)new ResizeObserver(postH).observe(document.body);window.addEventListener('load',postH);postH();
+  // the frame holds the wheel and the keys: pass sideways swipes and arrow keys to the app, which flips pages
+  var sideScroll=function(el,dx){for(;el&&el!==document.body&&el.nodeType===1;el=el.parentElement){if(el.scrollWidth>el.clientWidth+1){var ox=getComputedStyle(el).overflowX;if((ox==='auto'||ox==='scroll')&&(dx<0?el.scrollLeft>0:el.scrollLeft+el.clientWidth<el.scrollWidth-1))return true}}return false};
+  window.addEventListener('wheel',function(e){if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&!sideScroll(e.target,e.deltaX))toApp({type:'haqi-report-wheel',dx:e.deltaX,dy:e.deltaY})},{passive:true});
+  document.addEventListener('keydown',function(e){if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;var t=e.target;if(t&&t.closest&&t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]'))return;toApp({type:'haqi-report-key',key:e.key})})}
 var KEY='haqi-report-notes:'+location.pathname;
 var S={comments:[],decs:{},dnotes:{}};
 try{var o=JSON.parse(localStorage.getItem(KEY)||'{}');if(o&&typeof o==='object'){S.comments=o.comments||[];S.decs=o.decs||{};S.dnotes=o.dnotes||{}}}catch(e){}
