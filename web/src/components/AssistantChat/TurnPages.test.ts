@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { dotWindow, reportTokensOf, splitQuestion } from './TurnPages'
+import { dotWindow, isTurnRunning, reportTokensOf, splitQuestion } from './TurnPages'
+import type { ConversationTurn } from '@/types/api'
 
 describe('reportTokensOf', () => {
     it('finds every report a reply names, once each, in order', () => {
@@ -33,5 +34,17 @@ describe('dotWindow', () => {
         expect(dotWindow(40, 20)).toEqual({ start: 16, end: 25 })
         expect(dotWindow(40, 0)).toEqual({ start: 0, end: 9 })
         expect(dotWindow(40, 39)).toEqual({ start: 31, end: 40 })
+    })
+})
+
+describe('isTurnRunning', () => {
+    const turn = { status: 'open' } as ConversationTurn
+    it('is not running when the agent is idle, even if the last turn is open', () => {
+        expect(isTurnRunning(turn, 4, 5, false)).toBe(false)
+    })
+    it('is running only for the last open turn while the agent works', () => {
+        expect(isTurnRunning(turn, 4, 5, true)).toBe(true)
+        expect(isTurnRunning(turn, 3, 5, true)).toBe(false)
+        expect(isTurnRunning({ status: 'closed' } as ConversationTurn, 4, 5, true)).toBe(false)
     })
 })

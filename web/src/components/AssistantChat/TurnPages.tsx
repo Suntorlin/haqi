@@ -34,6 +34,14 @@ export function splitQuestion(text: string | null | undefined): { text: string; 
     return { text: kept.join('\n').trim(), files: lines.length - kept.length }
 }
 
+/**
+ * A turn stays "open" until the next question arrives, so the last turn of every idle session is open.
+ * It is running only while it is the last turn and the agent is working.
+ */
+export function isTurnRunning(turn: ConversationTurn, index: number, total: number, thinking: boolean): boolean {
+    return thinking && turn.status === 'open' && index === total - 1
+}
+
 /** Which turn dots to draw: all of them, or a window of MAX_DOTS around the current turn. */
 export function dotWindow(total: number, current: number): { start: number; end: number } {
     if (total <= MAX_DOTS) return { start: 0, end: total }
@@ -122,14 +130,14 @@ function ReplyFrame(props: { markdown: string }) {
     )
 }
 
-function TurnPage(props: { turn: ConversationTurn }) {
+function TurnPage(props: { turn: ConversationTurn; running: boolean }) {
     const { t, locale } = useTranslation()
     const { turn } = props
     const tokens = useMemo(() => reportTokensOf(turn.assistantPreview), [turn.assistantPreview])
     // The last link a reply names is the report it delivers; earlier ones are usually links it quotes back.
     const [picked, setPicked] = useState(Math.max(0, tokens.length - 1))
     useEffect(() => setPicked(Math.max(0, tokens.length - 1)), [tokens.length])
-    const running = turn.status === 'open'
+    const running = props.running
     const token = tokens[picked]
     const question = useMemo(() => splitQuestion(turn.userPreview), [turn.userPreview])
     const meta = [
@@ -176,7 +184,7 @@ function TurnPage(props: { turn: ConversationTurn }) {
 }
 
 /** One dot per turn; the current turn is a wider pill. Tapping the row opens the turn list. */
-function TurnDots(props: { turns: ConversationTurn[]; current: number; onOpen: () => void }) {
+function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking: boolean; onOpen: () => void }) {
     const { t } = useTranslation()
     const { start, end } = dotWindow(props.turns.length, props.current)
     return (
@@ -196,7 +204,7 @@ function TurnDots(props: { turns: ConversationTurn[]; current: number; onOpen: (
                             className={cn(
                                 'h-1.5 rounded-full transition-[width,background-color] duration-200',
                                 index === props.current ? 'w-4 bg-[var(--social-fg)]' : 'w-1.5 bg-[var(--social-border)]',
-                                turn.status === 'open' && index !== props.current && 'animate-pulse bg-[var(--social-badge)]',
+                                isTurnRunning(turn, index, props.turns.length, props.thinking) && index !== props.current && 'animate-pulse bg-[var(--social-badge)]',
                                 edge && 'scale-75'
                             )}
                         />
@@ -220,6 +228,8 @@ export function TurnPages(props: {
     onLoadMoreTurns: () => Promise<void> | void
     listOpen: boolean
     onListOpenChange: (open: boolean) => void
+    /** The agent is working now: only then is the last turn still being written. */
+    thinking: boolean
     /** Sends the notes and picks of one report as one message. Resolves false when it was not sent. */
     onSendNotes: (text: string) => Promise<boolean> | boolean
 }) {
@@ -320,7 +330,7 @@ export function TurnPages(props: {
 
     return (
         <div className="flex min-h-0 flex-1 flex-col">
-            <TurnDots turns={turns} current={current} onOpen={() => props.onListOpenChange(true)} />
+            <TurnDots turns={turns} current={current} thinking={props.thinking} onOpen={() => props.onListOpenChange(true)} />
             <div ref={pagerRef} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
                 {turns.map((turn, index) => (
                     <section
@@ -329,7 +339,7 @@ export function TurnPages(props: {
                         aria-label={t('turnPages.pageLabel', { n: index + 1 })}
                         className="h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-contain"
                     >
-                        {Math.abs(index - current) <= 1 ? <TurnPage turn={turn} /> : null}
+                        {Math.abs(index - current) <= 1 ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} /> : null}
                     </section>
                 ))}
             </div>
@@ -405,7 +415,7 @@ export function TurnPages(props: {
                                 description={[
                                     t('turnPages.position', { n: index + 1 }),
                                     clock(turn.createdAt, locale),
-                                    turn.status === 'open' ? t('turnPages.running') : reportTokensOf(turn.assistantPreview).length > 0 ? t('turnPages.hasReport') : t('turnPages.replyOnly')
+                                    isTurnRunning(turn, index, turns.length, props.thinking) ? t('turnPages.running') : reportTokensOf(turn.assistantPreview).length > 0 ? t('turnPages.hasReport') : t('turnPages.replyOnly')
                                 ].join(' · ')}
                                 onSelect={() => {
                                     props.onListOpenChange(false)

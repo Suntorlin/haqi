@@ -1524,6 +1524,7 @@ export function SessionChat(props: {
                                 onLoadMoreTurns={props.onLoadMoreTurns}
                                 listOpen={turnListOpen}
                                 onListOpenChange={setTurnListOpen}
+                                thinking={Boolean(props.session.thinking)}
                                 onSendNotes={(text) => props.onSend(text)}
                             />
                         ) : props.viewMode === 'brief' ? (
