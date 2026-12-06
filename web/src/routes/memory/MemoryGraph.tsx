@@ -1,6 +1,6 @@
 import '@xyflow/react/dist/base.css'
 import './memoryGraph.css'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
     Background,
     BackgroundVariant,
@@ -58,9 +58,10 @@ function MemoryNode(props: NodeProps<MemoryFlowNode>) {
             <Handle type="target" position={Position.Right} id="r" className={HIDDEN_HANDLE} />
             <Handle type="source" position={Position.Left} id="l" className={HIDDEN_HANDLE} />
             <div
-                style={{ width: NODE_W, height: NODE_H }}
+                data-lead="icon"
+                style={{ width: NODE_W, '--cap-h': `${NODE_H}px` } as CSSProperties}
                 className={cn(
-                    'flex items-center gap-2 rounded-full border px-3 text-footnote transition-opacity',
+                    'capsule flex items-center border text-footnote transition-opacity',
                     principle && 'border-[var(--social-primary)] bg-[var(--social-primary)] font-semibold text-[var(--social-primary-fg)]',
                     memory.level === 'experience' && !pending && 'border-[var(--social-fg-subtle)] bg-[var(--social-surface)] text-[var(--social-fg)]',
                     memory.level === 'fact' && !pending && 'border-[var(--social-muted)] bg-[var(--social-muted)] text-[var(--social-fg-muted)]',

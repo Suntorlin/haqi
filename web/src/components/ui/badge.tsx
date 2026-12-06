@@ -1,9 +1,10 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
+import { capsuleEnds } from './capsule'
 
 const badgeVariants = cva(
-    'inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-caption font-semibold leading-none',
+    'capsule [--cap-h:1.5rem] [--cap-icon:0.75rem] inline-flex shrink-0 items-center whitespace-nowrap text-caption font-semibold leading-none',
     {
         variants: {
             variant: {
@@ -29,11 +30,11 @@ export interface BadgeProps
     live?: boolean
 }
 
-/** Status pill: soft tint, no border. Use for state (running, pending, failed), never for actions. */
+/** Status pill: soft tint, no border. A 24px capsule; the dot sits at the centre of the round end. Use for state (running, pending, failed), never for actions. */
 export function Badge({ className, variant, dot, live, children, ...props }: BadgeProps) {
     return (
-        <span className={cn(badgeVariants({ variant }), className)} {...props}>
-            {dot ? <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full bg-current', live && 'animate-pulse')} /> : null}
+        <span className={cn(badgeVariants({ variant }), dot && '[--cap-icon:0.375rem]', className)} {...(dot ? { 'data-lead': 'icon' as const } : capsuleEnds(children))} {...props}>
+            {dot ? <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full bg-current', live && 'animate-pulse')} /> : null}
             {children}
         </span>
     )

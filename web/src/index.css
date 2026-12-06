@@ -170,6 +170,61 @@
     --social-bar-bg: rgba(9, 9, 11, 0.86);
 }
 
+/*
+ * Capsule geometry (DESIGN.md 2.5b), after the Dynamic Island: content nests concentric with the
+ * half-circle ends. An end icon is inset (h - icon) / 2, the same as top and bottom, so it sits at
+ * the centre of the end circle. End text is inset 0.4375h (dense: 0.3125h). The gap is 0.1875h (dense: 0.125h).
+ * Components set --cap-h / --cap-icon and mark icon ends with data-lead / data-trail="icon"
+ * (capsuleEnds() in components/ui/capsule.ts). In the components layer, so a utility still wins.
+ */
+@layer components {
+    .capsule {
+        --cap-h: 2rem;
+        --cap-icon: 1rem;
+        --cap-text: 0.4375;
+        --cap-inset-text: calc(var(--cap-h) * var(--cap-text));
+        --cap-inset-icon: calc((var(--cap-h) - var(--cap-icon)) / 2);
+        --cap-gap: calc(var(--cap-h) * var(--cap-gap-ratio, 0.1875));
+        height: var(--cap-h);
+        padding-inline: calc(var(--cap-inset-text) - var(--cap-border, 0px));
+        column-gap: var(--cap-gap);
+        border-radius: 9999px;
+    }
+
+    @supports (width: round(1.5px, 1px)) {
+        .capsule {
+            --cap-inset-text: round(calc(var(--cap-h) * var(--cap-text)), 1px);
+            --cap-inset-icon: round(calc((var(--cap-h) - var(--cap-icon)) / 2), 1px);
+            --cap-gap: round(calc(var(--cap-h) * var(--cap-gap-ratio, 0.1875)), 1px);
+        }
+    }
+
+    /* Dense (borderless toolbar chips): tighter text inset and gap; icon ends stay concentric. */
+    /* Insets are measured from the outer edge; a 1px border already takes 1px of them. */
+    .capsule.border {
+        --cap-border: 1px;
+    }
+
+    .capsule-dense {
+        --cap-text: 0.3125;
+        --cap-gap-ratio: 0.125;
+    }
+
+    .capsule[data-lead='icon'] {
+        padding-inline-start: calc(var(--cap-inset-icon) - var(--cap-border, 0px));
+    }
+
+    .capsule[data-trail='icon'] {
+        padding-inline-end: calc(var(--cap-inset-icon) - var(--cap-border, 0px));
+    }
+
+    .capsule > svg {
+        width: var(--cap-icon);
+        height: var(--cap-icon);
+        flex-shrink: 0;
+    }
+}
+
 html {
     font-size: calc(100% * var(--app-font-scale, 1));
 }
@@ -632,6 +687,50 @@ html.social-app {
     animation: fade-in 0.2s ease-out;
 }
 
+/*
+ * Exit: Radix dialogs wait for the closing animation, so sheets, panels and their scrims leave the way
+ * they came instead of vanishing. Shorter than the entry, as on iOS.
+ */
+@keyframes sheet-down {
+    from {
+        transform: translateY(0);
+    }
+    to {
+        transform: translateY(100%);
+    }
+}
+
+@keyframes panel-out {
+    from {
+        transform: translateX(0);
+    }
+    to {
+        transform: translateX(100%);
+    }
+}
+
+@keyframes fade-out {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
+.animate-sheet-up[data-state='closed'] {
+    animation: sheet-down 0.2s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.animate-panel-in[data-state='closed'] {
+    animation: panel-out 0.2s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.animate-fade-in[data-state='closed'],
+.animate-menu-pop[data-state='closed'] {
+    animation: fade-out 0.15s ease-in forwards;
+}
+
 .social-pressable {
     -webkit-tap-highlight-color: transparent;
     transition: background-color 0.15s ease, transform 0.15s ease;
@@ -711,6 +810,10 @@ html.social-app {
         animation: sheet-up 0.28s cubic-bezier(0.32, 0.72, 0, 1);
     }
 
+    html.social-app .app-dialog-content[data-state='closed'] {
+        animation: sheet-down 0.2s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+    }
+
     html.social-app .app-dialog-content::before {
         content: '';
         position: absolute;
@@ -721,5 +824,17 @@ html.social-app {
         margin-left: -18px;
         border-radius: 999px;
         background: var(--social-border);
+    }
+}
+
+/* Reduced motion: no travel or fades; state changes land at once (Radix still sees the exit end). Spinners keep turning. */
+@media (prefers-reduced-motion: reduce) {
+    *:not(.animate-spin),
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }

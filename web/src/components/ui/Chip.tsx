@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 import { FitText } from './FitText'
+import { capsuleEnds } from './capsule'
 
 export interface ChipProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
     /** Filled when chosen (filters, single-choice groups). */
@@ -9,7 +10,7 @@ export interface ChipProps extends React.ButtonHTMLAttributes<HTMLButtonElement>
     size?: 'default' | 'sm'
 }
 
-/** Pill shortcut / filter / choice. 32px tall; keep rows scrollable or wrapping with 8px gaps. */
+/** Pill shortcut / filter / choice. 32px tall; keep rows scrollable or wrapping with 8px gaps. A capsule: an icon at an end nests concentric with it. */
 export const Chip = React.forwardRef<HTMLButtonElement, ChipProps>(
     ({ className, selected, size = 'default', type = 'button', children, ...props }, ref) => {
         const text = chipText(children)
@@ -18,11 +19,12 @@ export const Chip = React.forwardRef<HTMLButtonElement, ChipProps>(
                 ref={ref}
                 type={type}
                 aria-pressed={selected}
+                {...(text !== null ? {} : capsuleEnds(children))}
                 className={cn(
-                    'inline-flex max-w-full items-center rounded-full border transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 [-webkit-tap-highlight-color:transparent]',
+                    'capsule inline-flex max-w-full items-center border transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 [-webkit-tap-highlight-color:transparent]',
                     size === 'sm'
-                        ? "relative h-6 gap-1 px-2.5 text-caption after:absolute after:-inset-2.5 after:content-['']"
-                        : 'h-8 px-3.5 text-footnote',
+                        ? "relative [--cap-h:1.5rem] [--cap-icon:0.75rem] text-caption after:absolute after:-inset-2.5 after:content-['']"
+                        : '[--cap-h:2rem] text-footnote',
                     selected
                         ? 'border-[var(--social-primary)] bg-[var(--social-primary)] font-semibold text-[var(--social-primary-fg)]'
                         : 'border-[var(--social-border)] text-[var(--social-fg)] hover:bg-[var(--social-hover)]',
