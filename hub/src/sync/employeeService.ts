@@ -170,6 +170,8 @@ export class EmployeeService {
     private readonly nightlyDone = new Map<string, string>()
     /** The day each employee's main session was last asked to sort its inbox. */
     private readonly curationDone = new Map<string, string>()
+    /** The day each employee's weekly review was last considered (an idle week leaves no row to compare with). */
+    private readonly reviewChecked = new Map<string, string>()
     /** Pending MEMORY.md rewrites, one timer per employee. */
     private readonly viewTimers = new Map<string, ReturnType<typeof setTimeout>>()
     private sweeping = false
@@ -991,11 +993,23 @@ export class EmployeeService {
      * The weekly review: the metrics of the last 7 days, a report file in the employee home, and a row the user
      * scores 1-5. The file is best effort (offline machine: no file); the row always lands.
      */
-    async generateWeeklyReview(namespace: string, employeeId: string): Promise<StoredEmployeeReview> {
+    /** What the employee did in a period: sessions it started (clones, task sessions) and the tasks they served. */
+    private workIn(namespace: string, employeeId: string, since: number, until: number): { sessions: number; tasks: number } {
+        const rows = this.store.employees.sessions(namespace, employeeId, 500).filter((row) => row.createdAt >= since && row.createdAt <= until)
+        const tasks = new Set(rows.map((row) => row.spawnedBy).filter((by): by is string => Boolean(by?.startsWith('task:'))))
+        return { sessions: rows.length, tasks: tasks.size }
+    }
+
+    async generateWeeklyReview(namespace: string, employeeId: string, options: { force?: boolean } = {}): Promise<StoredEmployeeReview | null> {
         const employee = this.get(namespace, employeeId)
         const until = this.now()
         const since = until - WEEK_MS
         const metrics = this.metrics(namespace, employeeId, since, until)
+        const work = this.workIn(namespace, employeeId, since, until)
+        // A week without any work gets no review and no push: an all-zero report nobody scores is noise.
+        const idle = work.sessions === 0 && metrics.scheduledRuns.total === 0 && metrics.issues.opened === 0
+            && metrics.issues.closed === 0 && metrics.corrections.count === 0 && metrics.decisions.answered === 0
+        if (idle && !options.force) return null
         const day = dayInZone(until, employee.timezone)
         const reportPath = `reviews/${day}.md`
         const open = this.store.employees.issues(namespace, employeeId, 'open')
@@ -1004,6 +1018,7 @@ export class EmployeeService {
             `# ${employee.name} 的周报 ${day}`,
             '',
             '## 本周指标（自动统计）',
+            `- 工作量：开了 ${work.sessions} 个会话，涉及 ${work.tasks} 个任务`,
             `- 定时任务：${metrics.scheduledRuns.total} 次运行，成功 ${metrics.scheduledRuns.succeeded}，失败 ${metrics.scheduledRuns.failed}${Object.keys(metrics.scheduledRuns.failures).length > 0 ? `（${Object.entries(metrics.scheduledRuns.failures).map(([why, n]) => `${why} ${n}`).join('、')}）` : ''}`,
             `- 评审循环：${metrics.reviews.loops} 个，通过 ${metrics.reviews.accepted}/${metrics.reviews.closed}${metrics.reviews.avgRounds !== null ? `，平均 ${metrics.reviews.avgRounds.toFixed(1)} 轮` : ''}`,
             `- 任务决策：${metrics.decisions.answered} 个，按先例自主 ${metrics.decisions.byPrecedent}，找用户 ${metrics.decisions.byUser}`,
@@ -1033,7 +1048,7 @@ export class EmployeeService {
         this.host.changed(namespace, employeeId)
         await this.host.alert(namespace, {
             title: `员工 ${employee.name} 的周报好了，等你打分`,
-            body: `定时任务 ${metrics.scheduledRuns.succeeded}/${metrics.scheduledRuns.total} 成功，纠正 ${metrics.corrections.count} 次`,
+            body: `本周 ${work.sessions} 个会话、${work.tasks} 个任务，遗留问题关闭 ${metrics.issues.closed} 条，纠正 ${metrics.corrections.count} 次`,
             url: `/employees/${employeeId}`
         }).catch(() => {})
         return review
@@ -1095,6 +1110,10 @@ export class EmployeeService {
         if (hourInZone(now, employee.timezone) < WEEKLY_REVIEW_HOUR) return
         const latest = this.store.employees.reviews(employee.namespace, employee.id, 1)[0]
         if (latest && now - latest.createdAt < WEEK_MS - 24 * 60 * 60 * 1000) return
+        // An idle week writes no row either, so this runs again every sweep of the evening: once per day is enough.
+        const today = dayInZone(now, employee.timezone)
+        if (this.reviewChecked.get(employee.id) === today) return
+        this.reviewChecked.set(employee.id, today)
         await this.generateWeeklyReview(employee.namespace, employee.id)
     }
 

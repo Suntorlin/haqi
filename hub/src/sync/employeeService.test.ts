@@ -348,8 +348,13 @@ describe('EmployeeService', () => {
     it('a 2-point week writes the lesson back: a pinned memory, and the next state package repeats it', async () => {
         const h = harness()
         const employee = await makeEmployee(h)
-        const review = await h.service.generateWeeklyReview('default', employee.id)
+        // A week without work writes no review and pushes nothing; the web's button still makes one.
+        expect(await h.service.generateWeeklyReview('default', employee.id)).toBeNull()
+        expect(h.alerts).toHaveLength(0)
+        await h.service.spawnClone('default', employee.id, { text: '查一件事', spawnedBy: null })
+        const review = (await h.service.generateWeeklyReview('default', employee.id))!
         expect(review.metrics).toContain('scheduledRuns')
+        expect(h.alerts.at(-1)).toContain('周报')
         expect(h.files.get(`machine-1:${employee.homePath}/${review.reportPath}`)?.content).toContain('本周指标')
 
         const scored = await h.service.scoreReview('default', employee.id, review.id, { score: 2, comment: '报告没有结论先行' })
@@ -361,7 +366,7 @@ describe('EmployeeService', () => {
         expect(pack).toContain('报告没有结论先行')
 
         // A 2-point score without a comment is refused: the lesson is the point.
-        const second = await h.service.generateWeeklyReview('default', employee.id)
+        const second = (await h.service.generateWeeklyReview('default', employee.id, { force: true }))!
         await expect(h.service.scoreReview('default', employee.id, second.id, { score: 1 })).rejects.toThrow('评语')
         // A high score drafts a skill into skills/_proposed/ instead.
         const high = await h.service.scoreReview('default', employee.id, second.id, { score: 5, comment: '周报很清楚' })
