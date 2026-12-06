@@ -47,6 +47,12 @@ describe('isTurnRunning', () => {
         expect(isTurnRunning(turn, 3, 5, true)).toBe(false)
         expect(isTurnRunning({ status: 'closed' } as ConversationTurn, 4, 5, true)).toBe(false)
     })
+    it('counts a just-sent turn without a reply as running before the agent reports thinking', () => {
+        const fresh = { status: 'open', assistantPreview: null, createdAt: 1_000_000 } as ConversationTurn
+        expect(isTurnRunning(fresh, 4, 5, false, 1_000_000 + 5_000)).toBe(true)
+        expect(isTurnRunning(fresh, 4, 5, false, 1_000_000 + 10 * 60_000)).toBe(false)
+        expect(isTurnRunning({ ...fresh, assistantPreview: '好了' }, 4, 5, false, 1_000_000 + 5_000)).toBe(false)
+    })
 })
 
 describe('currentPart', () => {

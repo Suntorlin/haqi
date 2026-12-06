@@ -43,8 +43,14 @@ export function splitQuestion(text: string | null | undefined): { text: string; 
  * A turn stays "open" until the next question arrives, so the last turn of every idle session is open.
  * It is running only while it is the last turn and the agent is working.
  */
-export function isTurnRunning(turn: ConversationTurn, index: number, total: number, thinking: boolean): boolean {
-    return thinking && turn.status === 'open' && index === total - 1
+/** How long a new turn without any reply counts as starting: the agent may need a moment to wake and think. */
+const STARTING_MS = 2 * 60_000
+
+export function isTurnRunning(turn: ConversationTurn, index: number, total: number, thinking: boolean, now: number = Date.now()): boolean {
+    if (turn.status !== 'open' || index !== total - 1) return false
+    if (thinking) return true
+    // Just sent: the session has not reported thinking yet. Show it as running, not as "这一轮没有回复".
+    return !turn.assistantPreview && now - turn.createdAt < STARTING_MS
 }
 
 /** Sideways wheel travel (px) that flips one page. */

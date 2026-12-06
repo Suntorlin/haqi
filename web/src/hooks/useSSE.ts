@@ -265,6 +265,9 @@ export function useSSE(options: {
                 // what arrived in between, so read the target once more.
                 if (payload.sessionId) {
                     void fetchLatestMessages(api, payload.sessionId, { silent: true, afterInFlight: true })
+                    // Its turns too: a turn may have ended while another session was open, and no
+                    // further message would refresh 简报 or 一问一页.
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.turns(payload.sessionId) })
                 }
                 if (payload.groupId) {
                     void queryClient.invalidateQueries({ queryKey: queryKeys.groupMessages(payload.groupId) })
@@ -598,6 +601,16 @@ export function useSSE(options: {
             }
 
             if (event.type === 'session-added' || event.type === 'session-updated' || event.type === 'session-removed') {
+                // A turn starts or ends when the session starts or stops thinking. Message events reach only the
+                // open session, so without this the turns of another session keep the moment a turn began
+                // ("用时 0 秒", no reply) until they go stale.
+                if (event.type === 'session-updated') {
+                    const thinking = hasRecordShape(event.data) && typeof event.data.thinking === 'boolean' ? event.data.thinking : undefined
+                    const before = queryClient.getQueryData<SessionResponse>(queryKeys.session(event.sessionId))?.session.thinking
+                    if (thinking !== undefined && thinking !== before && queryClient.getQueryData(queryKeys.turns(event.sessionId)) !== undefined) {
+                        invalidateThrottled(queryKeys.turns(event.sessionId))
+                    }
+                }
                 if (event.type === 'session-removed') {
                     removeSessionSummary(event.sessionId)
                     void queryClient.removeQueries({ queryKey: queryKeys.session(event.sessionId) })
