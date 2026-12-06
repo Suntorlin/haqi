@@ -702,12 +702,10 @@ export function TurnPages(props: {
             </BottomSheet>
 
             <BottomSheet open={props.listOpen} onOpenChange={props.onListOpenChange} title={t('turnPages.list')}>
-                <div className="px-5 pb-2 text-caption text-[var(--social-fg-muted)]">
-                    {t('turnPages.summary', { turns: turns.length, reports: reportCount })}
-                </div>
+                {/* The counts sit in the filters themselves: one row, no separate summary line. */}
                 <div className="flex gap-2 overflow-x-auto px-4 pb-3">
-                    <Chip selected={!onlyReports} onClick={() => setOnlyReports(false)}>{t('turnPages.filter.all')}</Chip>
-                    <Chip selected={onlyReports} onClick={() => setOnlyReports(true)}>{t('turnPages.filter.reports')}</Chip>
+                    <Chip selected={!onlyReports} onClick={() => setOnlyReports(false)}>{t('turnPages.filter.all', { n: turns.length })}</Chip>
+                    <Chip selected={onlyReports} onClick={() => setOnlyReports(true)}>{t('turnPages.filter.reports', { n: reportCount })}</Chip>
                 </div>
                 <div className="px-4 pb-4">
                     <div className="overflow-hidden rounded-2xl border border-[var(--social-border)]">
