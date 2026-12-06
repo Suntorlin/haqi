@@ -187,6 +187,7 @@ export class MemoryService {
             ...(patch.projects ? { projects: Array.from(new Set(patch.projects.map((p) => p.trim()).filter(Boolean))) } : {})
         }
         await writeSettings(this.options.paths().settingsFile, settings)
+        this.invalidateSnapshot()
         const next = await this.getSettings()
         return { mode: next.mode, projects: next.projects }
     }
@@ -412,8 +413,29 @@ export class MemoryService {
         return this.store.memories.delete(id, namespace)
     }
 
-    /** Everything the memory page shows, in one payload. */
-    async snapshot(namespace: string): Promise<{
+    private readonly snapshotCache = new Map<string, { at: number; value: Awaited<ReturnType<MemoryService['computeSnapshot']>> }>()
+    private static readonly SNAPSHOT_CACHE_TTL_MS = 15_000
+
+    private invalidateSnapshot(namespace?: string): void {
+        if (namespace) {
+            this.snapshotCache.delete(namespace)
+        } else {
+            this.snapshotCache.clear()
+        }
+    }
+
+    /** Everything the memory page shows, in one payload (short-lived in-memory cache invalidated on mutations). */
+    async snapshot(namespace: string): Promise<Awaited<ReturnType<MemoryService['computeSnapshot']>>> {
+        const cached = this.snapshotCache.get(namespace)
+        if (cached && Date.now() - cached.at < MemoryService.SNAPSHOT_CACHE_TTL_MS) {
+            return cached.value
+        }
+        const value = await this.computeSnapshot(namespace)
+        this.snapshotCache.set(namespace, { at: Date.now(), value })
+        return value
+    }
+
+    private async computeSnapshot(namespace: string): Promise<{
         memories: StoredMemory[]
         links: StoredMemoryLink[]
         recent: StoredMemoryEvent[]
@@ -428,12 +450,7 @@ export class MemoryService {
         for (const memory of memories) {
             if (memory.status === 'candidate') trial[memory.id] = mentions.get(memory.id) ?? { recent: 0, lastAt: memory.createdAt }
         }
-        const today = this.store.memories.eventsSince(namespace, startOfToday())
-        const month = this.store.memories.eventsSince(namespace, Date.now() - 30 * 24 * 3600 * 1000)
-        const skippedReasons: Record<string, number> = {}
-        for (const event of today) {
-            if (event.action === 'skipped' || event.action === 'rejected') skippedReasons[event.reason ?? '其他'] = (skippedReasons[event.reason ?? '其他'] ?? 0) + 1
-        }
+        const stats = this.store.memories.snapshotStats(namespace, startOfToday(), Date.now() - 30 * 24 * 3600 * 1000)
         const settings = await this.getSettings()
         const knownProjects = this.knownProjects(namespace, [...settings.projects, ...memories.map((m) => m.scope).filter(Boolean)])
         return {
@@ -442,14 +459,7 @@ export class MemoryService {
             recent: this.store.memories.events(namespace, 80),
             trial,
             merges: this.undoableMerges(namespace),
-            stats: {
-                addedToday: today.filter((e) => e.action === 'added' || e.action === 'pending' || e.action === 'candidate').length,
-                skippedToday: today.filter((e) => e.action === 'skipped' || e.action === 'rejected').length,
-                skippedReasons,
-                judged: month.filter((e) => e.jev !== null).length,
-                corrected: month.filter((e) => e.action === 'edited' || e.action === 'dismissed').length,
-                costTodayUsd: today.reduce((sum, e) => sum + e.costUsd, 0)
-            },
+            stats,
             settings: { mode: settings.mode, projects: settings.projects, jevReady: Boolean(resolveJevApiKey(settings.jevApiKey)), knownProjects }
         }
     }
@@ -457,9 +467,8 @@ export class MemoryService {
     /** Every project the user has sessions in (busiest first), plus enabled or already-used ones. */
     private knownProjects(namespace: string, extra: string[]): KnownProject[] {
         const stats = new Map<string, { path: string | null; sessions: number }>()
-        for (const session of this.store.sessions.getSessionsByNamespace(namespace)) {
-            const path = (session.metadata as { path?: unknown } | null)?.path
-            if (typeof path !== 'string' || path.startsWith('/tmp/') || path.startsWith('/private/')) continue
+        for (const path of this.store.sessions.listSessionPathsByNamespace(namespace)) {
+            if (path.startsWith('/tmp/') || path.startsWith('/private/')) continue
             const name = projectNameFor(path)
             if (!name) continue
             const entry = stats.get(name) ?? { path, sessions: 0 }
@@ -1035,10 +1044,12 @@ export class MemoryService {
 
     private quietLog(namespace: string, memoryId: string, action: string, text: string, reason: string | null): void {
         this.store.memories.addEvent({ namespace, memoryId, action, text, reason, source: 'system', sourceLabel: '整理', sourceRef: null, hash: null, sessionId: null, jev: null, costUsd: 0, latencyMs: 0 })
+        this.invalidateSnapshot(namespace)
     }
 
     private log(event: Parameters<Store['memories']['addEvent']>[0]): void {
         this.store.memories.addEvent(event)
+        this.invalidateSnapshot(event.namespace)
         this.options.onChange(event.namespace)
     }
 }

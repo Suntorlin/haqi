@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -17,9 +17,23 @@ import {
     useSearch,
 } from '@tanstack/react-router'
 import { App } from '@/App'
-import { MemoryPage } from '@/routes/memory'
-import { SessionChat } from '@/components/SessionChat'
 import { SessionFeed, SessionList, formatRelativeTime, type NewSessionPreset } from '@/components/SessionList'
+import {
+    loadDebugDiffPage,
+    loadEmployeeDetailPage,
+    loadFilePage,
+    loadFilesPage,
+    loadGroupDetailPage,
+    loadMemoryPage,
+    loadNewSession,
+    loadNewTaskForm,
+    loadPreviewPage,
+    loadReviewLoopDetailPage,
+    loadReviewLoopsIndexPage,
+    loadScheduledDetailPage,
+    loadSessionChat,
+    loadSettingsPage
+} from '@/lib/route-preload'
 import { PinnedStoriesStrip } from '@/components/mobile/PinnedStoriesStrip'
 import { MobilePageHeader, MobileTabBar } from '@/components/mobile/MobileTabBar'
 import { ChevronRightIcon, FolderIcon, MoreHorizontalIcon, PlusCircleIcon, RecentIcon, SearchIcon, TagIcon } from '@/components/mobile/icons'
@@ -32,7 +46,6 @@ import { FitText } from '@/components/ui/FitText'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import { applySessionTagOrder, loadHiddenSessionTags, loadSessionTagOrder, moveSessionTag, persistHiddenSessionTags, persistSessionTagOrder } from '@/components/sessionTagOrder'
 import { SessionTagManagerDialog } from '@/components/SessionTagManagerDialog'
-import { NewSession } from '@/components/NewSession'
 import {
     loadLastSessionConfig,
     loadPreferredAgent,
@@ -83,7 +96,6 @@ import { IconButton } from '@/components/ui/IconButton'
 import { TextField } from '@/components/ui/TextField'
 import type { GroupDetail, SessionSummary, TaskStatus, TaskView } from '@/types/api'
 import { Badge, DotBadge } from '@/components/ui/badge'
-import { NewTaskForm } from '@/components/tasks/NewTaskForm'
 import { TaskActionMenu } from '@/components/tasks/TaskActionMenu'
 import { safeCopyToClipboard } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
@@ -94,24 +106,30 @@ import { getUserTags, isSessionPinned, isSessionSnoozed } from '@/lib/session-pi
 import { useMinuteClock } from '@/hooks/useMinuteClock'
 import { useSessionPin, useSessionSnooze } from '@/hooks/mutations/useSessionPin'
 import { useArchiveSession } from '@/hooks/mutations/useArchiveSession'
-import FilesPage from '@/routes/sessions/files'
-import FilePage from '@/routes/sessions/file'
 import { SessionDockLayout } from '@/components/SessionDockLayout'
-import PreviewPage from '@/routes/sessions/preview'
-import SettingsPage from '@/routes/settings'
-import DebugDiffPage from '@/routes/debug/diff'
-import GroupDetailPage from '@/routes/groups/detail'
 import { GroupInfoPanelContext } from '@/routes/groups/group-info'
-import ReviewLoopsIndexPage from '@/routes/review-loops/index'
-import ReviewLoopDetailPage from '@/routes/review-loops/detail'
 import ScheduledListPage from '@/routes/scheduled/index'
-import ScheduledDetailPage from '@/routes/scheduled/detail'
 import EmployeesListPage from '@/routes/employees/index'
-import EmployeeDetailPage from '@/routes/employees/detail'
 import { useGroups } from '@/hooks/queries/useGroups'
 import { useReviewLoops } from '@/hooks/queries/useReviewLoops'
 import type { ReviewLoop } from '@/types/api'
 import { ReviewLoopStatusBadge, CreateLoopModal, type CreateLoopData } from '@/components/ReviewLoop'
+
+const SessionChat = lazy(() => loadSessionChat().then((m) => ({ default: m.SessionChat })))
+const NewSession = lazy(() => loadNewSession().then((m) => ({ default: m.NewSession })))
+const NewTaskForm = lazy(() => loadNewTaskForm().then((m) => ({ default: m.NewTaskForm })))
+
+const MemoryPage = lazyRouteComponent(loadMemoryPage, 'MemoryPage')
+const SettingsPage = lazyRouteComponent(loadSettingsPage)
+const ScheduledDetailPage = lazyRouteComponent(loadScheduledDetailPage)
+const EmployeeDetailPage = lazyRouteComponent(loadEmployeeDetailPage)
+const GroupDetailPage = lazyRouteComponent(loadGroupDetailPage)
+const FilesPage = lazyRouteComponent(loadFilesPage)
+const FilePage = lazyRouteComponent(loadFilePage)
+const PreviewPage = lazyRouteComponent(loadPreviewPage)
+const DebugDiffPage = lazyRouteComponent(loadDebugDiffPage)
+const ReviewLoopsIndexPage = lazyRouteComponent(loadReviewLoopsIndexPage)
+const ReviewLoopDetailPage = lazyRouteComponent(loadReviewLoopDetailPage)
 
 type NewSessionSearch = {
     directory?: string
@@ -883,38 +901,40 @@ function SessionPage() {
     }
 
     return (
-        <SessionChat
-            api={api}
-            session={session}
-            messages={messages}
-            messagesWarning={messagesWarning}
-            hasMoreMessages={messagesHasMore}
-            isLoadingMessages={messagesLoading}
-            isLoadingMoreMessages={messagesLoadingMore}
-            turns={turns}
-            turnsWarning={turnsWarning}
-            hasMoreTurns={turnsHasMore}
-            isLoadingTurns={turnsLoading}
-            isLoadingMoreTurns={turnsLoadingMore}
-            isSending={isSending}
-            pendingCount={pendingCount}
-            newestMessageSeq={newestSeq}
-            messagesVersion={messagesVersion}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            onBack={goBack}
-            onRefresh={refreshSelectedSession}
-            onLoadMore={loadMoreMessages}
-            onLoadMoreTurns={loadMoreTurns}
-            onSend={sendMessage}
-            onFlushPending={flushPending}
-            onAtBottomChange={setAtBottom}
-            onRetryMessage={retryMessage}
-            autocompleteSuggestions={getAutocompleteSuggestions}
-            onToggleSidebar={sessionsLayout?.toggleSidebarFromHeader}
-            sidebarVisible={sessionsLayout?.showDesktopSidebar ?? false}
-            density={density}
-        />
+        <Suspense fallback={null}>
+            <SessionChat
+                api={api}
+                session={session}
+                messages={messages}
+                messagesWarning={messagesWarning}
+                hasMoreMessages={messagesHasMore}
+                isLoadingMessages={messagesLoading}
+                isLoadingMoreMessages={messagesLoadingMore}
+                turns={turns}
+                turnsWarning={turnsWarning}
+                hasMoreTurns={turnsHasMore}
+                isLoadingTurns={turnsLoading}
+                isLoadingMoreTurns={turnsLoadingMore}
+                isSending={isSending}
+                pendingCount={pendingCount}
+                newestMessageSeq={newestSeq}
+                messagesVersion={messagesVersion}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                onBack={goBack}
+                onRefresh={refreshSelectedSession}
+                onLoadMore={loadMoreMessages}
+                onLoadMoreTurns={loadMoreTurns}
+                onSend={sendMessage}
+                onFlushPending={flushPending}
+                onAtBottomChange={setAtBottom}
+                onRetryMessage={retryMessage}
+                autocompleteSuggestions={getAutocompleteSuggestions}
+                onToggleSidebar={sessionsLayout?.toggleSidebarFromHeader}
+                sidebarVisible={sessionsLayout?.showDesktopSidebar ?? false}
+                density={density}
+            />
+        </Suspense>
     )
 }
 
@@ -986,16 +1006,18 @@ function NewSessionPage() {
                     </div>
                 ) : null}
 
-                <NewSession
-                    api={api}
-                    machines={machines}
-                    isLoading={machinesLoading}
-                    initialDirectory={search.directory}
-                    initialMachineId={search.machineId}
-                    formId={formId}
-                    onCancel={handleCancel}
-                    onSuccess={handleSuccess}
-                />
+                <Suspense fallback={null}>
+                    <NewSession
+                        api={api}
+                        machines={machines}
+                        isLoading={machinesLoading}
+                        initialDirectory={search.directory}
+                        initialMachineId={search.machineId}
+                        formId={formId}
+                        onCancel={handleCancel}
+                        onSuccess={handleSuccess}
+                    />
+                </Suspense>
             </div>
         </div>
     )
@@ -1257,14 +1279,16 @@ function GroupsLayout() {
                         <DialogTitle>{t('tasks.new')}</DialogTitle>
                     </DialogHeader>
                     <div className="mt-4">
-                        <NewTaskForm
-                            api={api}
-                            onCreate={async (input) => {
-                                const task = await createTask(input)
-                                setShowCreateModal(false)
-                                navigate({ to: '/groups/$groupId', params: { groupId: task.id } })
-                            }}
-                        />
+                        <Suspense fallback={null}>
+                            <NewTaskForm
+                                api={api}
+                                onCreate={async (input) => {
+                                    const task = await createTask(input)
+                                    setShowCreateModal(false)
+                                    navigate({ to: '/groups/$groupId', params: { groupId: task.id } })
+                                }}
+                            />
+                        </Suspense>
                     </div>
                 </DialogContent>
             </Dialog>
