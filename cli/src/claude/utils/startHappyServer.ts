@@ -18,6 +18,8 @@ import { isLowSignalTitle, normalizeTitleCandidate } from "@/utils/titlePolicy";
 import { configuration } from "@/configuration";
 import { requestHubJson } from "@/api/hubHttp";
 import { localMediaLinks, replaceMarkdownSection } from "@/mcp/reportMarkdown";
+import { checkAiTone, formatAiToneNotice } from "@/agent/utils/aiTone";
+import { isWritingRulesEnabled } from "@/agent/utils/haqiAgentInstructions";
 import {
     changeTitleInputSchema,
     scheduledRunDoneInputSchema,
@@ -122,6 +124,12 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
         return { markdown: next, uploaded }
     }
+    /** Scans what the reader gets for AI tone; empty when clean or when the writing rules are off. */
+    const aiToneNotice = (texts: Array<string | undefined>, reportId?: string): string => {
+        if (!isWritingRulesEnabled()) return '';
+        const text = texts.filter((part): part is string => typeof part === 'string' && part.length > 0).join('\n');
+        return text ? formatAiToneNotice(checkAiTone(text), reportId) : '';
+    };
     // section: replace one "## " part of the stored markdown instead of sending the whole report again.
     const replaceSection = async (reportId: string, section: string, markdown: string): Promise<string> => {
         const payload = await requestHubJson(`/api/reports/${encodeURIComponent(reportId)}`, { method: 'GET' })
@@ -288,7 +296,8 @@ export async function startHappyServer(client: ApiSessionClient) {
                 await requestHubJson(`/api/reports/${encodeURIComponent(reportId)}`, { method: 'PATCH', body: JSON.stringify({ markdown: media.markdown }) });
             }
             const summary = `Report created: ${reportId ?? ''}\n${reportLine(payload)}${media.uploaded ? `\nUploaded ${media.uploaded} local file(s) into the text.` : ''}`
-                + handoffLine(payload) + reportKitWarning(pageHtml) + (pageHtml ? '' : reportLayoutHints(media.markdown));
+                + handoffLine(payload) + reportKitWarning(pageHtml) + (pageHtml ? '' : reportLayoutHints(media.markdown))
+                + aiToneNotice([args.title, args.markdown, pageHtml], reportId ?? undefined);
             return buildReportResult(summary);
         } catch (error) {
             return buildToolError('Failed to create report', error);
@@ -452,7 +461,9 @@ export async function startHappyServer(client: ApiSessionClient) {
                     handoff: toHandoffBody(args.handoff)
                 })
             });
-            return buildReportResult(`Report updated: ${args.report_id}${args.section ? ` (part "${args.section}")` : ''}\n${reportLine(payload)}${media.uploaded ? `\nUploaded ${media.uploaded} local file(s) into the text.` : ''}${handoffLine(payload)}${reportKitWarning(pageHtml)}${pageHtml ? '' : reportLayoutHints(markdown)}`);
+            return buildReportResult(`Report updated: ${args.report_id}${args.section ? ` (part "${args.section}")` : ''}\n${reportLine(payload)}${media.uploaded ? `\nUploaded ${media.uploaded} local file(s) into the text.` : ''}${handoffLine(payload)}${reportKitWarning(pageHtml)}${pageHtml ? '' : reportLayoutHints(markdown)}`
+                // Only what this call wrote: with section, the one part, not the whole stored report.
+                + aiToneNotice([args.title, args.markdown, pageHtml || undefined], args.report_id));
         } catch (error) {
             return buildToolError(`Failed to update report ${args.report_id}`, error);
         }

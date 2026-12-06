@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -66,7 +66,8 @@ describe('haqiAgentInstructions', () => {
 
         const prompt = buildPromptWithHaqiAgentInstructions('BASE PROMPT', startDir)
 
-        expect(prompt).toBe('BASE PROMPT')
+        expect(prompt.startsWith('BASE PROMPT')).toBe(true)
+        expect(prompt).not.toContain('<haqi-memory')
         expect(existsSync(join(hapiHome, 'MEMORY.md'))).toBe(false)
     })
 
@@ -127,5 +128,34 @@ describe('haqiAgentInstructions', () => {
 
         expect(prompt).toBe('BASE PROMPT')
         expect(existsSync(join(hapiHome, 'MEMORY.md'))).toBe(false)
+    })
+
+    it('adds the short writing rules by default and writes the full guide under HAPI_HOME', () => {
+        const startDir = join(tempRoot, 'workspace')
+        const hapiHome = join(tempRoot, 'hapi-home')
+        mkdirSync(startDir, { recursive: true })
+        process.env.HAPI_HOME = hapiHome
+
+        const prompt = buildPromptWithHaqiAgentInstructions('BASE PROMPT', startDir)
+        const guidePath = join(hapiHome, 'writing', 'ai-tone-guide.md')
+
+        expect(prompt).toContain('<writing-rules>')
+        expect(prompt).toContain(guidePath)
+        expect(existsSync(guidePath)).toBe(true)
+        expect(readFileSync(guidePath, 'utf-8')).toContain('# AI 腔指南')
+    })
+
+    it('leaves the writing rules out when settings turn them off', () => {
+        const startDir = join(tempRoot, 'workspace')
+        const hapiHome = join(tempRoot, 'hapi-home')
+        mkdirSync(startDir, { recursive: true })
+        mkdirSync(hapiHome, { recursive: true })
+        process.env.HAPI_HOME = hapiHome
+        writeFileSync(join(hapiHome, 'settings.json'), JSON.stringify({ writingRulesEnabled: false }))
+
+        const prompt = buildPromptWithHaqiAgentInstructions('BASE PROMPT', startDir)
+
+        expect(prompt).toBe('BASE PROMPT')
+        expect(existsSync(join(hapiHome, 'writing'))).toBe(false)
     })
 })

@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { trimIdent } from '@/utils/trimIdent'
 import { logger } from '@/ui/logger'
+import { buildAiToneRules, ensureAiToneGuideFile } from './aiTone'
 
 const WORKSPACE_INSTRUCTIONS_FILE = 'HAQI-Agent.md'
 const GLOBAL_MEMORY_FILE = 'MEMORY.md'
@@ -10,6 +11,7 @@ const GLOBAL_SETTINGS_FILE = 'settings.json'
 const DEFAULT_MEMORY_INJECTION_ENABLED = false
 const DEFAULT_PURE_CONTEXT_MODE = false
 const DEFAULT_CODEX_REPORT_PROMPT_ENABLED = false
+const DEFAULT_WRITING_RULES_ENABLED = true
 const MAX_FILE_BYTES = 64 * 1024
 const DEFAULT_MEMORY_TEMPLATE = trimIdent(`
     # MEMORY.md
@@ -67,6 +69,7 @@ type GlobalPromptSettings = {
     memoryInjectionEnabled: boolean
     pureContextMode: boolean
     codexReportPromptEnabled: boolean
+    writingRulesEnabled: boolean
 }
 
 function readGlobalPromptSettings(): GlobalPromptSettings {
@@ -76,7 +79,8 @@ function readGlobalPromptSettings(): GlobalPromptSettings {
             return {
                 memoryInjectionEnabled: DEFAULT_MEMORY_INJECTION_ENABLED,
                 pureContextMode: DEFAULT_PURE_CONTEXT_MODE,
-                codexReportPromptEnabled: DEFAULT_CODEX_REPORT_PROMPT_ENABLED
+                codexReportPromptEnabled: DEFAULT_CODEX_REPORT_PROMPT_ENABLED,
+                writingRulesEnabled: DEFAULT_WRITING_RULES_ENABLED
             }
         }
         const raw = readFileSync(filepath, 'utf-8').trim()
@@ -84,13 +88,15 @@ function readGlobalPromptSettings(): GlobalPromptSettings {
             return {
                 memoryInjectionEnabled: DEFAULT_MEMORY_INJECTION_ENABLED,
                 pureContextMode: DEFAULT_PURE_CONTEXT_MODE,
-                codexReportPromptEnabled: DEFAULT_CODEX_REPORT_PROMPT_ENABLED
+                codexReportPromptEnabled: DEFAULT_CODEX_REPORT_PROMPT_ENABLED,
+                writingRulesEnabled: DEFAULT_WRITING_RULES_ENABLED
             }
         }
         const parsed = JSON.parse(raw) as {
             memoryInjectionEnabled?: unknown
             pureContextMode?: unknown
             codexReportPromptEnabled?: unknown
+            writingRulesEnabled?: unknown
         }
         const memoryInjectionEnabled = typeof parsed.memoryInjectionEnabled === 'boolean'
             ? parsed.memoryInjectionEnabled
@@ -101,23 +107,44 @@ function readGlobalPromptSettings(): GlobalPromptSettings {
         const codexReportPromptEnabled = typeof parsed.codexReportPromptEnabled === 'boolean'
             ? parsed.codexReportPromptEnabled
             : DEFAULT_CODEX_REPORT_PROMPT_ENABLED
+        const writingRulesEnabled = typeof parsed.writingRulesEnabled === 'boolean'
+            ? parsed.writingRulesEnabled
+            : DEFAULT_WRITING_RULES_ENABLED
         return {
             memoryInjectionEnabled,
             pureContextMode,
-            codexReportPromptEnabled
+            codexReportPromptEnabled,
+            writingRulesEnabled
         }
     } catch (error) {
         logger.debug('[haqi-agent-instructions] failed to load global settings', error)
         return {
             memoryInjectionEnabled: DEFAULT_MEMORY_INJECTION_ENABLED,
             pureContextMode: DEFAULT_PURE_CONTEXT_MODE,
-            codexReportPromptEnabled: DEFAULT_CODEX_REPORT_PROMPT_ENABLED
+            codexReportPromptEnabled: DEFAULT_CODEX_REPORT_PROMPT_ENABLED,
+            writingRulesEnabled: DEFAULT_WRITING_RULES_ENABLED
         }
     }
 }
 
 export function isPureContextModeEnabled(): boolean {
     return readGlobalPromptSettings().pureContextMode
+}
+
+/** Whether report tools scan for AI tone; follows the same switch as the writing rules in the prompt. */
+export function isWritingRulesEnabled(): boolean {
+    const settings = readGlobalPromptSettings()
+    return settings.writingRulesEnabled && !settings.pureContextMode
+}
+
+/**
+ * The short writing rules every session carries (about 400 characters). The full guide is written under
+ * HAPI_HOME and read only before long-form writing. Off with `writingRulesEnabled: false` in settings.json.
+ */
+function loadWritingRules(enabled: boolean): string | null {
+    if (!enabled) return null
+    const guidePath = ensureAiToneGuideFile(resolveHapiHomeDir())
+    return guidePath ? buildAiToneRules(guidePath) : null
 }
 
 export function isCodexReportPromptEnabledInSettings(): boolean {
@@ -273,11 +300,16 @@ export function buildPromptWithHaqiAgentInstructions(basePrompt: string, startDi
 
     const instructions = loadHaqiAgentInstructions(startDir)
     const globalMemory = promptSettings.memoryInjectionEnabled ? loadGlobalMemory() : null
-    if (!instructions && !globalMemory && !employeeIdentity) {
+    const writingRules = loadWritingRules(promptSettings.writingRulesEnabled)
+    if (!instructions && !globalMemory && !employeeIdentity && !writingRules) {
         return basePrompt
     }
 
     const blocks: string[] = [basePrompt]
+
+    if (writingRules) {
+        blocks.push(writingRules)
+    }
 
     if (employeeIdentity) {
         blocks.push(employeeIdentity)
