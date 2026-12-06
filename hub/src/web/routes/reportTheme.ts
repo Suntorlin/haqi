@@ -211,6 +211,16 @@ html.embed .doc{padding:0;margin:0;border-radius:0;box-shadow:none;background:no
 html.embed .doc>.meta{display:none}
 html.embed .bar,html.embed #drawer,html.embed .cbtn,html.embed td.cbtd{display:none!important}
 html.embed .tw{margin-right:0;padding-right:0}
+/* contents on a phone and in the app: a folding list under the title */
+.mtoc{display:none;background:var(--soft);border-radius:16px;margin:12px 0 16px}
+.mtoc>summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center;padding:0 16px;font-size:13px;color:var(--fg2)}
+.mtoc>summary::-webkit-details-marker{display:none}
+.mtoc>summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .2s}
+.mtoc[open]>summary::after{transform:rotate(-135deg)}
+.mtoc .mtoc-b{padding:0 16px 4px}
+.mtoc a{display:block;min-height:44px;line-height:44px;color:var(--fg);text-decoration:none;font-size:15px;border-top:1px solid var(--line2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.embed .mtoc{display:block}
+@media (max-width:900px){.mtoc{display:block}}
 @media print{body{background:#fff}.doc{box-shadow:none;padding:0}nav.toc,.bar,.cbtn,#selbtn{display:none!important}}
 `
 
@@ -231,14 +241,15 @@ var KEY='haqi-report-notes:'+location.pathname;
 var S={comments:[],decs:{},dnotes:{}};
 try{var o=JSON.parse(localStorage.getItem(KEY)||'{}');if(o&&typeof o==='object'){S.comments=o.comments||[];S.decs=o.decs||{};S.dnotes=o.dnotes||{}}}catch(e){}
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function save(){persist();render()}
+function save(){persist();render();if(EMBED)notifyApp()}
+function notifyApp(){toApp({type:'haqi-report-notes',count:S.comments.length,picked:Object.keys(S.decs).length,decisions:$$('.dec',doc).length,text:exportText()})}
 function $(s){return document.querySelector(s)}function $$(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function mk(tag,attrs,html){var el=document.createElement(tag);for(var k in attrs)el.setAttribute(k,attrs[k]);if(html)el.innerHTML=html;return el}
 function toast(t){var el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(function(){el.classList.remove('on')},1800)}
 
 // chrome: selection button, composer, drawer, bar, toast
-document.body.appendChild(mk('button',{id:'selbtn',type:'button'},EMBED?'引用所选':'批注所选'));
+document.body.appendChild(mk('button',{id:'selbtn',type:'button'},'批注所选'));
 document.body.appendChild(mk('div',{id:'mask'}));
 document.body.appendChild(mk('div',{id:'composer',role:'dialog','aria-label':'写批注'},'<div class="lbl" id="c-where"></div><div class="qt" id="c-quote"></div><textarea id="c-text" placeholder="写下意见、问题或要改成什么（⌘/Ctrl + Enter 保存）"></textarea><div class="row"><button class="btn dan" id="c-del" type="button">删除</button><span style="flex:1"></span><button class="btn sec" id="c-cancel" type="button">取消</button><button class="btn pri" id="c-save" type="button">保存</button></div>'));
 document.body.appendChild(mk('aside',{id:'drawer'},'<header>全部批注与选择<button class="btn dan" id="dclear" type="button">清空</button><button class="btn sec x" id="dx" type="button">关闭</button></header><div id="dlist"></div>'));
@@ -249,6 +260,17 @@ document.body.appendChild(mk('div',{'class':'toast',id:'toast'}));
 var h2s=$$('h2',doc);
 h2s.forEach(function(h,i){if(!h.id)h.id='s'+(i+1)});
 var toc=document.querySelector('nav.toc');
+if(h2s.length>=3){
+  var mtoc=mk('details',{'class':'mtoc'});mtoc.innerHTML='<summary>目录 · '+h2s.length+' 节</summary>';
+  var mtb=mk('div',{'class':'mtoc-b'});
+  h2s.forEach(function(h){var a=mk('a',{href:'#'+h.id});a.textContent=h.textContent;
+    // in the app the page does not scroll itself: ask the app to scroll to the part
+    a.addEventListener('click',function(e){if(EMBED){e.preventDefault();toApp({type:'haqi-report-scroll',top:Math.round(h.getBoundingClientRect().top+window.scrollY)});mtoc.open=false}});
+    mtb.appendChild(a)});
+  mtoc.appendChild(mtb);
+  var h1=doc.querySelector('h1'),after=h1&&h1.nextElementSibling&&h1.nextElementSibling.classList.contains('meta')?h1.nextElementSibling:h1;
+  doc.insertBefore(mtoc,after?after.nextSibling:doc.firstChild);
+}
 if(!toc&&h2s.length>=3&&doc.parentElement.classList.contains('layout')){
   toc=mk('nav',{'class':'toc'});
   h2s.forEach(function(h){var a=mk('a',{href:'#'+h.id});a.textContent=h.textContent;toc.appendChild(a)});
@@ -323,7 +345,7 @@ $$('h2,h3,h4,p,li,tbody tr,figure,pre,blockquote,.dec,.callout,.tile,.card,.bar-
 
 // touch: no + beside each block. Tap a block, then 批注 or 复制 in the pill under it.
 var TOUCH=EMBED||!!(window.matchMedia&&matchMedia('(hover: none)').matches),tapped=null;
-var tapbar=mk('div',{id:'tapbar'},(EMBED?'<button type="button" data-a="quote">引用</button>':'<button type="button" data-a="note">批注</button>')+'<button type="button" data-a="copy">复制</button>');document.body.appendChild(tapbar);
+var tapbar=mk('div',{id:'tapbar'},'<button type="button" data-a="note">批注</button>'+'<button type="button" data-a="copy">复制</button>');document.body.appendChild(tapbar);
 function copyText(t){function fb(){var ta=mk('textarea');ta.style.cssText='position:fixed;left:-9999px;top:0';ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).catch(fb);else fb()}
 function untap(){if(tapped)tapped.classList.remove('tap');tapped=null;tapbar.style.display='none'}
@@ -339,8 +361,8 @@ if(TOUCH){
     if(el===tapped)untap();else tapOn(el)});
   document.addEventListener('click',function(e){if(tapped&&!e.target.closest('.doc,#tapbar'))untap()});
   tapbar.addEventListener('click',function(e){var a=e.target.closest('button');if(!a||!tapped)return;var el=tapped;untap();
-    if(a.dataset.a==='quote')toApp({type:'haqi-report-quote',text:'「'+plain(el).replace(/\s+/g,' ').slice(0,120)+'」'});else if(a.dataset.a==='note')openComposer(el.dataset.cid,'');else{copyText(plain(el));toast('已复制这一段')}});
-  try{if(!localStorage.getItem('haqi-report-taphint')){localStorage.setItem('haqi-report-taphint','1');setTimeout(function(){toast(EMBED?'点任意一段，可以引用到输入框':'点任意一段，就能批注或复制')},1200)}}catch(e){}
+    if(a.dataset.a==='note')openComposer(el.dataset.cid,'');else{copyText(plain(el));toast('已复制这一段')}});
+  try{if(!localStorage.getItem('haqi-report-taphint')){localStorage.setItem('haqi-report-taphint','1');setTimeout(function(){toast('点任意一段，就能批注或复制')},1200)}}catch(e){}
 }
 
 // selection note
@@ -357,12 +379,13 @@ function onSel(){
 document.addEventListener('mouseup',function(){setTimeout(onSel,0)});
 document.addEventListener('touchend',function(){setTimeout(onSel,250)});
 selbtn.addEventListener('mousedown',function(e){e.preventDefault()});
-selbtn.addEventListener('click',function(){if(selCtx){if(EMBED)toApp({type:'haqi-report-quote',text:'「'+selCtx.quote+'」'});else openComposer(selCtx.cid,selCtx.quote)}selbtn.style.display='none';window.getSelection().removeAllRanges()});
+selbtn.addEventListener('click',function(){if(selCtx)openComposer(selCtx.cid,selCtx.quote);selbtn.style.display='none';window.getSelection().removeAllRanges()});
 
 // composer
 var editing=null;
 function byCid(cid){return document.querySelector('[data-cid="'+cid+'"]')}
 function openComposer(cid,quote,existing){
+  if(EMBED){var at=byCid(cid);toApp({type:'haqi-report-note-request',cid:cid,label:at?at.dataset.label:'',quote:quote||'',text:existing?existing.text:'',id:existing?existing.id:null});return}
   var el=byCid(cid);editing={cid:cid,quote:quote,id:existing?existing.id:null};
   $('#c-where').textContent=el?el.dataset.label:'';
   $('#c-quote').style.display=quote?'block':'none';$('#c-quote').textContent=quote?'「'+quote+'」':'';
@@ -385,7 +408,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')closeCompose
 var decs=$$('.dec',doc);
 decs.forEach(function(d){
   var k=d.dataset.dec;
-  $$('.seg',d).forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation();if(S.decs[k]===b.dataset.opt)delete S.decs[k];else{S.decs[k]=b.dataset.opt;if(EMBED)toApp({type:'haqi-report-quote',text:'「'+k+'」选：'+b.dataset.opt})}save()})});
+  $$('.seg',d).forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation();if(S.decs[k]===b.dataset.opt)delete S.decs[k];else S.decs[k]=b.dataset.opt;save()})});
   var inp=d.querySelector('.dnote');if(!inp)return;
   if(S.dnotes[k])inp.value=S.dnotes[k];
   inp.addEventListener('input',function(){if(inp.value.trim())S.dnotes[k]=inp.value;else delete S.dnotes[k];persist()});
@@ -426,7 +449,7 @@ function renderDrawer(){
 }
 $('#open').onclick=function(){$('#drawer').classList.add('on')};$('#dx').onclick=function(){$('#drawer').classList.remove('on')};
 function exportText(){
-  var h1=document.querySelector('h1'),cs=sorted(),lines=['《'+(h1?h1.textContent.trim():document.title)+'》批注',location.href,''];
+  var h1=document.querySelector('h1'),cs=sorted(),lines=['《'+(h1?h1.textContent.trim():document.title)+'》批注',(/^https?:/.test(location.protocol)?location.origin+location.pathname:''),''];
   lines.push('一、批注（'+cs.length+' 条）');
   cs.forEach(function(c,i){lines.push((i+1)+'. 【'+c.label+'】'+(c.quote?'引文「'+c.quote+'」：':'')+c.text)});
   if(!cs.length)lines.push('（无）');
@@ -461,5 +484,16 @@ $('#send').onclick=function(){
 };
 $('#dclear').onclick=function(){$('#clear').onclick()};
 $('#clear').onclick=function(){if(confirm('清空本页所有批注和选择？')){S={comments:[],decs:{},dnotes:{}};$$('.dnote').forEach(function(i){i.value=''});save();toast('已清空')}};
+if(EMBED){
+  window.addEventListener('message',function(e){if(e.source!==parent)return;var d=e.data||{};
+    if(d.type==='haqi-report-note-save'&&d.text){
+      if(d.id){S.comments.forEach(function(c){if(c.id===d.id)c.text=d.text})}
+      else{var el=byCid(d.cid);S.comments.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:d.cid,label:el?el.dataset.label:'',quote:d.quote||'',text:d.text,ts:Date.now()})}
+      save()}
+    else if(d.type==='haqi-report-note-delete'){S.comments=S.comments.filter(function(c){return c.id!==d.id});save()}
+    else if(d.type==='haqi-report-notes-clear'){S={comments:[],decs:{},dnotes:{}};$$('.dnote').forEach(function(i){i.value=''});save()}
+  });
+  setTimeout(notifyApp,0);
+}
 render();
 })();`

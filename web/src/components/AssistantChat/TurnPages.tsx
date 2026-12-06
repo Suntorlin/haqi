@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { BottomSheet, SheetOption } from '@/components/mobile/BottomSheet'
+import { DIALOG_INPUT_CLASS } from '@/components/RenameSessionDialog'
+import { AutoTextarea } from '@/components/ui/AutoTextarea'
+import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/Spinner'
 import { Chip } from '@/components/ui/Chip'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -44,6 +47,15 @@ function clock(ms: number, locale: string): string {
 }
 
 type T = (key: string, params?: Record<string, string | number>) => string
+
+/** A note the reader is writing on a report block; the frame that asked gets the answer. */
+type NoteDraft = { source: Window; cid: string; label: string; quote: string; text: string; id: string | null }
+/** What a report frame holds: its notes and picked decisions, and all of them as one message. */
+type FrameNotes = { source: Window; count: number; picked: number; decisions: number; text: string }
+
+function post(target: Window, message: Record<string, unknown>) {
+    try { target.postMessage(message, '*') } catch { /* the frame is gone */ }
+}
 
 function duration(ms: number, t: T): string {
     const seconds = Math.max(0, Math.round(ms / 1000))
@@ -208,8 +220,8 @@ export function TurnPages(props: {
     onLoadMoreTurns: () => Promise<void> | void
     listOpen: boolean
     onListOpenChange: (open: boolean) => void
-    /** A block or a decision the reader picks in a report, as text for the composer. */
-    onQuote: (text: string) => void
+    /** Sends the notes and picks of one report as one message. Resolves false when it was not sent. */
+    onSendNotes: (text: string) => Promise<boolean> | boolean
 }) {
     const { t, locale } = useTranslation()
     const { turns } = props
@@ -217,6 +229,9 @@ export function TurnPages(props: {
     const [current, setCurrent] = useState(Math.max(0, turns.length - 1))
     const [onlyReports, setOnlyReports] = useState(false)
     const lastCountRef = useRef(turns.length)
+    const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null)
+    const [notesByTurn, setNotesByTurn] = useState<Record<number, FrameNotes>>({})
+    const [sending, setSending] = useState(false)
 
     const goTo = useCallback((index: number, smooth: boolean) => {
         const pager = pagerRef.current
@@ -246,12 +261,49 @@ export function TurnPages(props: {
 
     useEffect(() => {
         const onMessage = (event: MessageEvent) => {
-            const data = event.data as { type?: string; text?: string } | null
-            if (data?.type === 'haqi-report-quote' && typeof data.text === 'string' && data.text.trim()) props.onQuote(data.text.trim())
+            const data = event.data as Record<string, unknown> | null
+            if (!data || typeof data.type !== 'string' || !event.source) return
+            const frame = Array.from(document.querySelectorAll('iframe')).find((f) => f.contentWindow === event.source)
+            const section = frame?.closest<HTMLElement>('[data-turn-index]')
+            if (!frame || !section) return
+            const source = event.source as Window
+            if (data.type === 'haqi-report-scroll' && typeof data.top === 'number') {
+                // The report is one tall frame; its contents ask the page around it to scroll.
+                const top = section.scrollTop + frame.getBoundingClientRect().top - section.getBoundingClientRect().top + data.top - 8
+                section.scrollTo({ top, behavior: 'smooth' })
+            } else if (data.type === 'haqi-report-note-request') {
+                setNoteDraft({
+                    source,
+                    cid: String(data.cid ?? ''),
+                    label: String(data.label ?? ''),
+                    quote: String(data.quote ?? ''),
+                    text: String(data.text ?? ''),
+                    id: typeof data.id === 'string' ? data.id : null
+                })
+            } else if (data.type === 'haqi-report-notes') {
+                const index = Number(section.dataset.turnIndex)
+                setNotesByTurn((prev) => ({
+                    ...prev,
+                    [index]: { source, count: Number(data.count) || 0, picked: Number(data.picked) || 0, decisions: Number(data.decisions) || 0, text: String(data.text ?? '') }
+                }))
+            }
         }
         window.addEventListener('message', onMessage)
         return () => window.removeEventListener('message', onMessage)
-    }, [props])
+    }, [])
+
+    const pageNotes = notesByTurn[current]
+    const hasNotes = Boolean(pageNotes && (pageNotes.count > 0 || pageNotes.picked > 0))
+    const sendNotes = async () => {
+        if (!pageNotes || sending) return
+        setSending(true)
+        try {
+            const sent = await Promise.resolve(props.onSendNotes(pageNotes.text))
+            if (sent) post(pageNotes.source, { type: 'haqi-report-notes-clear' })
+        } finally {
+            setSending(false)
+        }
+    }
 
     if (props.isLoading && turns.length === 0) {
         return <div className="flex flex-1 items-center justify-center"><Spinner size="md" label={null} /></div>
@@ -273,6 +325,7 @@ export function TurnPages(props: {
                 {turns.map((turn, index) => (
                     <section
                         key={turn.id}
+                        data-turn-index={index}
                         aria-label={t('turnPages.pageLabel', { n: index + 1 })}
                         className="h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-contain"
                     >
@@ -280,6 +333,59 @@ export function TurnPages(props: {
                     </section>
                 ))}
             </div>
+
+            {hasNotes && pageNotes ? (
+                <div className="flex shrink-0 items-center gap-2 border-t border-[var(--social-divider)] px-4 py-2">
+                    <span className="min-w-0 flex-1 text-footnote text-[var(--social-fg-muted)]">
+                        {pageNotes.decisions > 0
+                            ? t('turnPages.notesWithPicks', { count: pageNotes.count, picked: pageNotes.picked, decisions: pageNotes.decisions })
+                            : t('turnPages.notes', { count: pageNotes.count })}
+                    </span>
+                    <Button variant="ghost" size="sm" onClick={() => post(pageNotes.source, { type: 'haqi-report-notes-clear' })}>
+                        {t('turnPages.notesClear')}
+                    </Button>
+                    <Button size="sm" disabled={sending} onClick={() => void sendNotes()}>
+                        {t('turnPages.notesSend')}
+                    </Button>
+                </div>
+            ) : null}
+
+            <BottomSheet open={noteDraft !== null} onOpenChange={(open) => { if (!open) setNoteDraft(null) }} title={t('turnPages.noteTitle')}>
+                {noteDraft ? (
+                    <div className="px-4 pb-4">
+                        {noteDraft.label ? <div className="pb-2 text-caption text-[var(--social-fg-muted)]">{noteDraft.label}</div> : null}
+                        {noteDraft.quote ? (
+                            <div className="mb-3 rounded-xl bg-[var(--social-muted)] px-3 py-2 text-footnote text-[var(--social-fg)]">「{noteDraft.quote}」</div>
+                        ) : null}
+                        <AutoTextarea
+                            autoFocus
+                            minRows={3}
+                            value={noteDraft.text}
+                            placeholder={t('turnPages.notePlaceholder')}
+                            onChange={(event) => setNoteDraft({ ...noteDraft, text: event.target.value })}
+                            className={DIALOG_INPUT_CLASS}
+                        />
+                        <div className="mt-3 flex items-center gap-2">
+                            {noteDraft.id ? (
+                                <Button variant="ghost" onClick={() => { post(noteDraft.source, { type: 'haqi-report-note-delete', id: noteDraft.id }); setNoteDraft(null) }}>
+                                    {t('turnPages.noteDelete')}
+                                </Button>
+                            ) : null}
+                            <span className="flex-1" />
+                            <Button variant="secondary" onClick={() => setNoteDraft(null)}>{t('button.cancel')}</Button>
+                            <Button
+                                disabled={!noteDraft.text.trim()}
+                                onClick={() => {
+                                    post(noteDraft.source, { type: 'haqi-report-note-save', cid: noteDraft.cid, quote: noteDraft.quote, text: noteDraft.text.trim(), id: noteDraft.id })
+                                    setNoteDraft(null)
+                                }}
+                            >
+                                {t('button.save')}
+                            </Button>
+                        </div>
+                    </div>
+                ) : null}
+            </BottomSheet>
 
             <BottomSheet open={props.listOpen} onOpenChange={props.onListOpenChange} title={t('turnPages.list')}>
                 <div className="px-5 pb-2 text-caption text-[var(--social-fg-muted)]">
