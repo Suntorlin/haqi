@@ -11,6 +11,8 @@ export interface Settings {
     pureContextMode?: boolean
     experimentalClaudeLoginShell?: boolean
     codexReportPromptEnabled?: boolean
+    /** Short anti-AI-tone writing rules in every session prompt, plus the scan on report_create / report_update. On unless set to false. */
+    writingRulesEnabled?: boolean
     previewEnabled?: boolean
     /** System switch: every session starts (and resumes) with every permission granted. On unless set to false. */
     alwaysYolo?: boolean
