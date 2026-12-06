@@ -224,6 +224,7 @@ export function answerHandedPrompt(taskId: string, question: string, label: stri
     return `${WORK_MARKER} 任务 ${taskId}：「${question}」用户选了：${label}。HAQI 已按这个开了一轮返工，返工会话去做；你不用动手，也不用再开返工。`
 }
 
-export function answerPrompt(taskId: string, question: string, label: string, by: 'user' | 'precedent'): string {
-    return `${WORK_MARKER} 任务 ${taskId}：「${question}」${by === 'user' ? '用户选了' : '按用户以前的同类选择'}：${label}。按这个继续。`
+export function answerPrompt(taskId: string, question: string, label: string, by: 'user' | 'precedent' | 'employee'): string {
+    const who = by === 'user' ? '用户选了' : by === 'employee' ? '员工主会话定了' : '按用户以前的同类选择'
+    return `${WORK_MARKER} 任务 ${taskId}：「${question}」${who}：${label}。按这个继续。`
 }

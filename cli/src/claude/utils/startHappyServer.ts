@@ -54,6 +54,7 @@ import {
     taskPlanSubmitInputSchema,
     subtaskDoneInputSchema,
     taskDecisionAskInputSchema,
+    taskDecisionAnswerInputSchema,
     taskIntegratedInputSchema,
     taskReviewSubmitInputSchema,
     TASK_RUN_TOOL_DESCRIPTIONS,
@@ -552,6 +553,9 @@ export async function startHappyServer(client: ApiSessionClient) {
     taskRunTool('task_decision_ask', 'Ask the User to Decide', taskDecisionAskInputSchema, (a) => taskPath(a, 'decisions'), (a) => ({
         question: a.question, context: a.context, options: a.options, recommended: a.recommended, sessionId: client.sessionId
     }));
+    taskRunTool('task_decision_answer', 'Decide for the Employee', taskDecisionAnswerInputSchema, (a) => taskPath(a, `decisions/${encodeURIComponent(a.decision_id)}/employee`), (a) => ({
+        label: a.label, reason: a.reason, sessionId: client.sessionId
+    }));
     taskRunTool('task_integrated', 'Branches Merged', taskIntegratedInputSchema, (a) => taskPath(a, 'integrated'), (a) => ({
         branch: a.branch, worktreePath: a.worktree_path, summary: a.summary
     }));
@@ -841,6 +845,7 @@ export async function startHappyServer(client: ApiSessionClient) {
             'task_plan_submit',
             'subtask_done',
             'task_decision_ask',
+            'task_decision_answer',
             'task_integrated',
             'task_review_submit',
             'review_loop_worker_submit',

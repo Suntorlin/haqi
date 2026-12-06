@@ -192,6 +192,7 @@ export function createTaskRoutes(getSyncEngine: () => SyncEngine | null): Hono<W
         await runs.answerDecision(ns, id, c.req.param('decisionId') ?? '', parsed.data.label)
         return { task: getSyncEngine()!.getTaskService().get(ns, id) }
     })
+    runRoute('/tasks/:id/decisions/:decisionId/employee', (runs, ns, id, body, c) => runs.answerDecisionAsEmployee(ns, id, c.req.param('decisionId') ?? '', body))
     runRoute('/tasks/:id/decisions/:decisionId/ask', async (runs, ns, id, body, c) => {
         const parsed = askBackSchema.safeParse(body)
         if (!parsed.success) throw new TaskError('Invalid body: text is required')

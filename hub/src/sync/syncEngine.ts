@@ -696,7 +696,16 @@ export class SyncEngine {
                     const share = this.store.reports.createShare({ reportId: report.id, namespace, createdBy: 'system:task' })
                     return { shareUrl: this.reportShareBase ? `${this.reportShareBase}/share/r/${encodeURIComponent(share.token)}` : null }
                 },
-                wakeEmployee: async (namespace, employeeId, text) => await this.employeeService.wake(namespace, employeeId, { source: 'task-deliver', text })
+                wakeEmployee: async (namespace, employeeId, text, source) => await this.employeeService.wake(namespace, employeeId, { source: source ?? 'task-deliver', text }),
+                noticeEmployee: async (namespace, employeeId, text) => await this.employeeService.notice(namespace, employeeId, text),
+                employeeMain: (namespace, employeeId) => {
+                    try {
+                        const employee = this.employeeService.get(namespace, employeeId)
+                        return { sessionId: employee.mainSessionId, name: employee.name }
+                    } catch {
+                        return null
+                    }
+                }
             },
             timeline: (namespace, taskId, text, extra) => {
                 void this.groupService.addTimelineMessage({ groupId: taskId, namespace, type: 'system', source: 'system:task', payload: { text, ...extra } })

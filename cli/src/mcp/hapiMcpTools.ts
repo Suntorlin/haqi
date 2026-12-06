@@ -335,7 +335,15 @@ export const taskReviewSubmitInputSchema: z.ZodTypeAny = z.object({
     suggestions: z.array(z.string().min(1).max(500)).max(10).optional().describe('Your own ideas outside the acceptance list; they never fail the review')
 })
 
+export const taskDecisionAnswerInputSchema: z.ZodTypeAny = z.object({
+    task_id: z.string().min(1).max(40),
+    decision_id: z.string().min(1).max(20).describe('The decision id from the HAQI message, for example d2'),
+    label: z.string().min(1).max(80).describe('The exact label of one option'),
+    reason: z.string().max(300).optional().describe('Why, in one sentence')
+})
+
 export const TASK_RUN_TOOL_DESCRIPTIONS = {
+    task_decision_answer: 'Answer a decision on a task of your employee. Only the main session of the employee who owns the task can use this tool. Use the task_id, the decision_id and the exact label of one option from the HAQI message. Write the reason in one sentence. Do not answer when the decision pushes, deploys, spends money or sends something outside. Do not answer when you are not sure. Then HAQI asks the user after 10 minutes.',
     task_plan_submit: 'Submit how a confirmed HAQI task splits into subtasks. Each subtask goes to an executor session in its own git worktree. Do not change code yourself.',
     subtask_done: 'Tell HAQI your subtask is done, with a summary and evidence. Commit to your branch first. Do not push.',
     task_decision_ask: 'Ask the user to decide something the work needs (a disagreement, out of scope, an unclear criterion, anything that pushes, deploys, spends or sends). Give 2 to 4 options with gains and costs. Go on with the parts that do not depend on it; the answer comes back to this session.',
@@ -487,6 +495,7 @@ export const HAPI_MCP_TOOL_DEFINITIONS: HapiMcpToolDefinition[] = [
     { name: 'task_plan_submit', title: 'Submit Task Plan', description: TASK_RUN_TOOL_DESCRIPTIONS.task_plan_submit, inputSchema: taskPlanSubmitInputSchema },
     { name: 'subtask_done', title: 'Subtask Done', description: TASK_RUN_TOOL_DESCRIPTIONS.subtask_done, inputSchema: subtaskDoneInputSchema },
     { name: 'task_decision_ask', title: 'Ask the User to Decide', description: TASK_RUN_TOOL_DESCRIPTIONS.task_decision_ask, inputSchema: taskDecisionAskInputSchema },
+    { name: 'task_decision_answer', title: 'Decide for the Employee', description: TASK_RUN_TOOL_DESCRIPTIONS.task_decision_answer, inputSchema: taskDecisionAnswerInputSchema },
     { name: 'task_integrated', title: 'Branches Merged', description: TASK_RUN_TOOL_DESCRIPTIONS.task_integrated, inputSchema: taskIntegratedInputSchema },
     { name: 'task_review_submit', title: 'Submit Task Review', description: TASK_RUN_TOOL_DESCRIPTIONS.task_review_submit, inputSchema: taskReviewSubmitInputSchema },
     { name: 'scheduled_run_done', title: 'Scheduled Run Done', description: SCHEDULE_TOOL_DESCRIPTIONS.scheduled_run_done, inputSchema: scheduledRunDoneInputSchema },

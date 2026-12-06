@@ -155,6 +155,7 @@ export default {
   'taskRun.decided': 'Decided',
   'taskRun.byPrecedent': 'By your earlier choice',
   'taskRun.byYou': 'You decided',
+  'taskRun.byEmployee': 'The employee decided',
   'taskRun.fullReport': 'Open the full report',
   'taskRun.reportCard': "The lead's report",
   'taskRun.openShare': 'Open in the browser',

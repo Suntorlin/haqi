@@ -851,6 +851,21 @@ export class EmployeeService {
         return { compactions }
     }
 
+    /**
+     * A progress line for the main session (a task split, a failed review). A live main session gets it as a message;
+     * a stopped one is not woken, the line waits in its run log for the next state package.
+     */
+    async notice(namespace: string, employeeId: string, text: string): Promise<void> {
+        const employee = this.get(namespace, employeeId)
+        const mainId = employee.mainSessionId
+        if (!mainId) return
+        if (this.host.session(namespace, mainId)?.active) {
+            await this.host.send(mainId, text, { source: 'employee-notice' })
+            return
+        }
+        await this.appendRunLog(namespace, employee, mainId, 'note', text)
+    }
+
     /** A scheduled run spawned under this employee: open its run log with the goal line. */
     async noteRunStart(namespace: string, employeeId: string, sessionId: string, text: string): Promise<void> {
         const employee = this.get(namespace, employeeId)

@@ -566,7 +566,7 @@ export function RunReport(props: {
                         {answered.map((d) => (
                             <div key={d.id} className="flex min-h-[52px] items-center gap-3 px-4 py-3">
                                 <span className="min-w-0 flex-1 text-body text-[var(--social-fg)]">{d.question} → {d.answer!.label}</span>
-                                <span className="shrink-0 text-footnote text-[var(--social-fg-subtle)]">{d.answer!.by === 'precedent' ? t('taskRun.byPrecedent') : t('taskRun.byYou')}</span>
+                                <span className="shrink-0 text-footnote text-[var(--social-fg-subtle)]">{d.answer!.by === 'precedent' ? t('taskRun.byPrecedent') : d.answer!.by === 'employee' ? t('taskRun.byEmployee') : t('taskRun.byYou')}</span>
                             </div>
                         ))}
                     </div>
