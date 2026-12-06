@@ -361,13 +361,18 @@ export function seedMessageWindowFromSession(fromSessionId: string, toSessionId:
     setState(toSessionId, next)
 }
 
+// Sessions that asked for another fetch while one was in flight. That fetch may have read the hub
+// before a live-event gap closed, so it runs again once, silently, when the current one ends.
+const refetchAfterInFlight = new Set<string>()
+
 export async function fetchLatestMessages(
     api: ApiClient,
     sessionId: string,
-    options?: { silent?: boolean }
+    options?: { silent?: boolean; afterInFlight?: boolean }
 ): Promise<void> {
     const initial = getState(sessionId)
     if (initial.isLoading || initial.inFlight) {
+        if (options?.afterInFlight) refetchAfterInFlight.add(sessionId)
         return
     }
     // If we already have cached messages for this session, revalidate in the background
@@ -422,6 +427,9 @@ export async function fetchLatestMessages(
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to load messages'
         updateState(sessionId, (prev) => buildState(prev, { isLoading: false, inFlight: false, warning: message }))
+    }
+    if (refetchAfterInFlight.delete(sessionId)) {
+        await fetchLatestMessages(api, sessionId, { silent: true })
     }
 }
 

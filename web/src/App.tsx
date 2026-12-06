@@ -210,6 +210,11 @@ function AppInner() {
             // Initial mount queries (sessions, session detail, messages) are already in-flight;
             // avoid firing a duplicate burst the moment the SSE stream opens.
             if (!needsFullRefreshRef.current) {
+                // The first message read can finish before the stream opens; read the open chat once more
+                // so nothing that arrived in between is lost.
+                if (selectedSessionId && api) {
+                    void fetchLatestMessages(api, selectedSessionId, { silent: true, afterInFlight: true })
+                }
                 endSync()
                 return
             }

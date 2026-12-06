@@ -486,4 +486,20 @@ describe('MemoryService decisions and tags', () => {
         await service.maintain('default')
         expect(store.memories.get(old.id, 'default')?.tags).toEqual(['agent'])
     })
+    it('drops the cached snapshot on a pin-only edit and after a housekeeping pass', async () => {
+        const store = new Store(':memory:')
+        const service = new MemoryService(store, { paths: () => ({ dataDir: dir, settingsFile: join(dir, 'settings-cache.json') }), onChange: () => {}, fetchFn: fakeJev([]) })
+        const made = await service.propose({ namespace: 'default', text: '构建前先清 dist 目录', said: true, source: 'propose', sourceLabel: null, sessionId: null, project: 'haqi' })
+        const id = made.memoryId!
+        expect((await service.snapshot('default')).memories.find((m) => m.id === id)?.pinned).toBe(false)
+
+        service.edit('default', id, { pinned: true })
+        expect((await service.snapshot('default')).memories.find((m) => m.id === id)?.pinned).toBe(true)
+
+        // A write that bypasses the service shows up after the next pass, not 15 s later.
+        store.memories.update(id, 'default', { text: '构建前先清空 dist 目录' })
+        await service.maintain('default')
+        expect((await service.snapshot('default')).memories.find((m) => m.id === id)?.text).toBe('构建前先清空 dist 目录')
+        ;(store as unknown as { db: Database }).db.close()
+    })
 })
