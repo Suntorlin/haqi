@@ -4,7 +4,7 @@ import type { ApiClient } from '@/api/client'
 import { dedupeAndSortMessages, TurnDetailThread } from '@/components/AssistantChat/BriefTurnList'
 import { BottomSheet, SheetOption } from '@/components/mobile/BottomSheet'
 import { SubPageHeader } from '@/components/mobile/SubPageHeader'
-import { ChevronLeftIcon, QueueListIcon } from '@/components/mobile/icons'
+import { ChevronLeftIcon, FileIcon, QueueListIcon } from '@/components/mobile/icons'
 import { DIALOG_INPUT_CLASS } from '@/components/RenameSessionDialog'
 import { AutoTextarea } from '@/components/ui/AutoTextarea'
 import { Button } from '@/components/ui/button'
@@ -707,25 +707,43 @@ export function TurnPages(props: {
                     <Chip selected={!onlyReports} onClick={() => setOnlyReports(false)}>{t('turnPages.filter.all', { n: turns.length })}</Chip>
                     <Chip selected={onlyReports} onClick={() => setOnlyReports(true)}>{t('turnPages.filter.reports', { n: reportCount })}</Chip>
                 </div>
-                <div className="px-4 pb-4">
-                    <div className="overflow-hidden rounded-2xl border border-[var(--social-border)]">
-                        {listed.map(({ turn, index }) => (
-                            <SheetOption
+                {/* One line per turn: number, question, report mark, time. The current turn has a fill, not a check. */}
+                <div className="px-2 pb-4">
+                    {listed.map(({ turn, index }) => {
+                        const running = isTurnRunning(turn, index, turns.length, props.thinking)
+                        const hasReport = turnReportTokens(turn).length > 0
+                        const question = splitQuestion(turn.userPreview).text || t('turnPages.noQuestion')
+                        return (
+                            <button
                                 key={turn.id}
-                                selected={index === current}
-                                label={<FitText kind="title" lines={2} text={splitQuestion(turn.userPreview).text || t('turnPages.noQuestion')} />}
-                                description={[
-                                    t('turnPages.position', { n: index + 1 }),
-                                    clock(turn.createdAt, locale),
-                                    isTurnRunning(turn, index, turns.length, props.thinking) ? t('turnPages.running') : turnReportTokens(turn).length > 0 ? t('turnPages.hasReport') : t('turnPages.replyOnly')
-                                ].join(' · ')}
-                                onSelect={() => {
+                                type="button"
+                                aria-current={index === current ? 'true' : undefined}
+                                title={question}
+                                onClick={() => {
                                     props.onListOpenChange(false)
                                     goTo(index, false)
                                 }}
-                            />
-                        ))}
-                    </div>
+                                className={cn(
+                                    'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-[var(--social-hover)]',
+                                    index === current && 'bg-[var(--social-muted)] hover:bg-[var(--social-muted)]'
+                                )}
+                            >
+                                <span className="w-6 shrink-0 text-right text-caption tabular-nums text-[var(--social-fg-subtle)]">{index + 1}</span>
+                                <FitText
+                                    kind="title"
+                                    lines={1}
+                                    text={question}
+                                    className={cn('min-w-0 flex-1 text-footnote text-[var(--social-fg)]', index === current && 'font-semibold')}
+                                />
+                                {running ? (
+                                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--social-success)]" role="img" aria-label={t('turnPages.running')} />
+                                ) : hasReport ? (
+                                    <span className="shrink-0 text-[var(--social-fg-muted)]" role="img" aria-label={t('turnPages.hasReport')}><FileIcon className="h-3.5 w-3.5" /></span>
+                                ) : null}
+                                <span className="shrink-0 text-caption tabular-nums text-[var(--social-fg-subtle)]">{clock(turn.createdAt, locale)}</span>
+                            </button>
+                        )
+                    })}
                 </div>
             </BottomSheet>
         </div>
