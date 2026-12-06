@@ -14,7 +14,7 @@ import type {
 import { queryKeys } from '@/lib/query-keys'
 import type { ApiClient } from '@/api/client'
 import { ApiError } from '@/api/client'
-import { clearMessageWindow, ingestIncomingMessages } from '@/lib/message-window-store'
+import { clearMessageWindow, fetchLatestMessages, ingestIncomingMessages } from '@/lib/message-window-store'
 import { removeCachedSessionDetail } from '@/lib/session-detail-cache'
 
 type SSESubscription = {
@@ -259,8 +259,15 @@ export function useSSE(options: {
 
         const sendUpdate = (attempt: number) => {
             void api.updateEventSubscription(payload).then(() => {
-                if (!cancelled) {
-                    appliedSubKeyRef.current = targetKey
+                if (cancelled) return
+                appliedSubKeyRef.current = targetKey
+                // Live events for the new target start only now. A read made before this point can miss
+                // what arrived in between, so read the target once more.
+                if (payload.sessionId) {
+                    void fetchLatestMessages(api, payload.sessionId, { silent: true, afterInFlight: true })
+                }
+                if (payload.groupId) {
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.groupMessages(payload.groupId) })
                 }
             }).catch((error) => {
                 if (cancelled) return
@@ -290,7 +297,7 @@ export function useSSE(options: {
                 retryTimer = null
             }
         }
-    }, [options.enabled, subscriptionId, subscriptionKey])
+    }, [options.enabled, subscriptionId, subscriptionKey, queryClient])
 
     useEffect(() => {
         if (!options.enabled) {

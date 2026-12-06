@@ -293,7 +293,7 @@ export class MemoryService {
             this.store.memories.addTags(input.namespace, matched.id, tags)
             this.log({ ...base, memoryId: matched.id, action: 'reinforced', text, reason: null, jev, ...jevMeta })
             const promoted = !lifted && matched.status === 'candidate' && this.promoteIfDue(input.namespace, matched.id)
-            if (promoted || lifted) this.options.onChange(input.namespace)
+            if (promoted || lifted) this.changed(input.namespace)
             const tail = lifted ? '，你说过，交给你审批' : promoted ? '，被提到够多次，交给你审批' : ''
             return { action: 'reinforced', memoryId: matched.id, message: `和已有的一条是同一件事，已加强（被提到 ${matched.support + 1} 次${tail}）。` }
         }
@@ -371,6 +371,8 @@ export class MemoryService {
             overridden: Object.keys(overridden).length > 0 ? overridden : null,
             bumpVersion: text !== current.text
         })
+        // A pin-only edit writes no event, so drop the snapshot here too.
+        this.invalidateSnapshot(namespace)
         if (updated && (text !== current.text || level !== current.level || scope !== current.scope)) {
             this.log({
                 namespace, memoryId: id, action: 'edited', text, reason: `从 ${LEVEL_LABEL[current.level]} · ${current.scope || '全局'} 改成 ${LEVEL_LABEL[level]} · ${scope || '全局'}`,
@@ -417,6 +419,12 @@ export class MemoryService {
 
     private readonly snapshotCache = new Map<string, { at: number; value: Awaited<ReturnType<MemoryService['computeSnapshot']>> }>()
     private static readonly SNAPSHOT_CACHE_TTL_MS = 15_000
+
+    /** Every change the page should see drops the cached snapshot first, so the refetch it triggers is fresh. */
+    private changed(namespace: string): void {
+        this.invalidateSnapshot(namespace)
+        this.options.onChange(namespace)
+    }
 
     private invalidateSnapshot(namespace?: string): void {
         if (namespace) {
@@ -684,10 +692,12 @@ export class MemoryService {
                     result.offered += 1
                 }
             }
-            if (Object.entries(result).some(([key, value]) => key !== 'costUsd' && value > 0)) this.options.onChange(namespace)
+            if (Object.entries(result).some(([key, value]) => key !== 'costUsd' && value > 0)) this.changed(namespace)
             await this.notifyIfDue(namespace)
             return result
         } finally {
+            // The pass also backfills tags and moves memories between levels without an event.
+            this.invalidateSnapshot(namespace)
             this.maintaining = false
         }
     }
@@ -954,7 +964,7 @@ export class MemoryService {
         if (!group) return null
         const apiKey = resolveJevApiKey((await this.getSettings()).jevApiKey)
         const merged = await this.combine(namespace, group, { apiKey, by: 'user', reason: `你把 ${group.length} 条合成了一条`, text: text?.trim() || undefined })
-        this.options.onChange(namespace)
+        this.changed(namespace)
         return { memory: merged.memory, eventId: merged.eventId }
     }
 
@@ -993,7 +1003,7 @@ export class MemoryService {
             this.quietLog(namespace, id, 'archived', current.text, '你归档了')
             archived += 1
         }
-        if (archived > 0) this.options.onChange(namespace)
+        if (archived > 0) this.changed(namespace)
         return archived
     }
 
@@ -1056,8 +1066,7 @@ export class MemoryService {
 
     private log(event: Parameters<Store['memories']['addEvent']>[0]): void {
         this.store.memories.addEvent(event)
-        this.invalidateSnapshot(event.namespace)
-        this.options.onChange(event.namespace)
+        this.changed(event.namespace)
     }
 }
 
