@@ -6,11 +6,11 @@ import type { ConversationTurn } from '@/types/api'
 describe('reportTokensOf', () => {
     it('finds every report a reply names, once each, in order', () => {
         const reply = [
-            '原型：https://mate.suntorai.com/share/r/hL5c2jyXJvCdWVg04-7ggRkzKcwDxCyF',
-            '说明：https://mate.suntorai.com/share/r/b0E64O-k7VJfjGX4zflK59aYvTzI09PV',
-            '再说一次原型 https://mate.suntorai.com/share/r/hL5c2jyXJvCdWVg04-7ggRkzKcwDxCyF'
+            '原型：https://haqi.example.com/share/r/protoTokenAAAAAAAAAAAAAAAAAAAAAA',
+            '说明：https://haqi.example.com/share/r/notesTokenBBBBBBBBBBBBBBBBBBBBBB',
+            '再说一次原型 https://haqi.example.com/share/r/protoTokenAAAAAAAAAAAAAAAAAAAAAA'
         ].join('\n')
-        expect(reportTokensOf(reply)).toEqual(['hL5c2jyXJvCdWVg04-7ggRkzKcwDxCyF', 'b0E64O-k7VJfjGX4zflK59aYvTzI09PV'])
+        expect(reportTokensOf(reply)).toEqual(['protoTokenAAAAAAAAAAAAAAAAAAAAAA', 'notesTokenBBBBBBBBBBBBBBBBBBBBBB'])
     })
 
     it('returns nothing for a reply without a report', () => {
@@ -107,17 +107,17 @@ describe('shownReport', () => {
 })
 
 describe('turnReportTokens', () => {
-    const reply = '性能报告：https://mate.suntorai.com/share/r/zOf3uOLuBQhzyGO2SObrkxPpOq6KqEy9'
+    const reply = '性能报告：https://haqi.example.com/share/r/perfTokenCCCCCCCCCCCCCCCCCCCCCCC'
 
     it('shows no report when the reply only names an older one again', () => {
         expect(turnReportTokens({ assistantPreview: reply, reportTokens: [] })).toEqual([])
     })
 
     it('keeps the reports the turn made', () => {
-        expect(turnReportTokens({ assistantPreview: reply, reportTokens: ['zOf3uOLuBQhzyGO2SObrkxPpOq6KqEy9'] })).toEqual(['zOf3uOLuBQhzyGO2SObrkxPpOq6KqEy9'])
+        expect(turnReportTokens({ assistantPreview: reply, reportTokens: ['perfTokenCCCCCCCCCCCCCCCCCCCCCCC'] })).toEqual(['perfTokenCCCCCCCCCCCCCCCCCCCCCCC'])
     })
 
     it('falls back to every named report for a turn from an older hub', () => {
-        expect(turnReportTokens({ assistantPreview: reply })).toEqual(['zOf3uOLuBQhzyGO2SObrkxPpOq6KqEy9'])
+        expect(turnReportTokens({ assistantPreview: reply })).toEqual(['perfTokenCCCCCCCCCCCCCCCCCCCCCCC'])
     })
 })
