@@ -76,7 +76,11 @@ export function createTaskRoutes(getSyncEngine: () => SyncEngine | null): Hono<W
         const tasks = withTasks(c)
         if (tasks instanceof Response) return tasks
         const tag = c.req.query('tag')?.trim().toLowerCase() || undefined
-        return c.json({ tasks: tasks.list(c.get('namespace'), tag) })
+        const view = c.req.query('view')
+        const list = view === 'summary'
+            ? tasks.listSummary(c.get('namespace'), tag)
+            : tasks.list(c.get('namespace'), tag)
+        return c.json({ tasks: list })
     })
 
     app.post('/tasks', async (c) => {

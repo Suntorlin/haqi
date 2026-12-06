@@ -1196,7 +1196,20 @@ export class ApiClient {
     }
 
     async getTasks(): Promise<TasksResponse> {
-        return await this.request<TasksResponse>('/api/tasks')
+        return await this.request<TasksResponse>('/api/tasks?view=summary')
+    }
+
+    async updateEventSubscription(payload: {
+        subscriptionId: string
+        all?: boolean
+        sessionId?: string | null
+        machineId?: string | null
+        groupId?: string | null
+    }): Promise<{ ok: boolean }> {
+        return await this.request<{ ok: boolean }>('/api/events/subscription', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        })
     }
 
     async getTask(taskId: string): Promise<TaskView> {

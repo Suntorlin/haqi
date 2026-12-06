@@ -344,6 +344,20 @@ export function getSessionIdsForEmployee(db: Database, namespace: string, employ
     return rows.map((row) => row.id)
 }
 
+/** Paths of every session in a namespace, without loading or parsing the rest of the row blobs. */
+export function listSessionPathsByNamespace(db: Database, namespace: string): string[] {
+    const rows = db.prepare(
+        "SELECT json_extract(metadata, '$.path') AS path FROM sessions WHERE namespace = ? AND metadata IS NOT NULL ORDER BY updated_at DESC"
+    ).all(namespace) as Array<{ path: unknown }>
+    const paths: string[] = []
+    for (const row of rows) {
+        if (typeof row.path === 'string' && row.path.length > 0) {
+            paths.push(row.path)
+        }
+    }
+    return paths
+}
+
 export function deleteSession(db: Database, id: string, namespace: string): boolean {
     const result = db.prepare(
         'DELETE FROM sessions WHERE id = ? AND namespace = ?'

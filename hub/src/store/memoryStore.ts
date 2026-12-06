@@ -20,6 +20,7 @@ import {
     listMemoryVectors,
     listMergeEvents,
     listUserTurns,
+    memorySnapshotStats,
     mentionStats,
     removeMemoryLink,
     setMemoryChecked,
@@ -27,6 +28,7 @@ import {
     setMemoryVector,
     updateMemory,
     type MemoryPatch,
+    type MemorySnapshotStats,
     type NewMemory,
     type NewMemoryEvent,
     type StoredVector,
@@ -52,6 +54,7 @@ export class MemoryStore {
     merges(namespace: string): StoredMemoryEvent[] { return listMergeEvents(this.db, namespace) }
     events(namespace: string, limit: number): StoredMemoryEvent[] { return listMemoryEvents(this.db, namespace, limit) }
     eventsSince(namespace: string, since: number): StoredMemoryEvent[] { return listMemoryEventsSince(this.db, namespace, since) }
+    snapshotStats(namespace: string, todaySince: number, monthSince: number): MemorySnapshotStats { return memorySnapshotStats(this.db, namespace, todaySince, monthSince) }
     hasEventHash(namespace: string, hash: string): boolean { return hasMemoryEventWithHash(this.db, namespace, hash) }
     mentions(namespace: string, since: number): Map<string, { recent: number; lastAt: number }> { return mentionStats(this.db, namespace, since) }
     approved(namespace: string): Set<string> { return approvedMemoryIds(this.db, namespace) }

@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import { useSessions } from '@/hooks/queries/useSessions'
 import { usePlatform } from '@/hooks/usePlatform'
@@ -6,6 +7,7 @@ import { CountBadge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/IconButton'
 import { ChatsIcon, EmployeesIcon, GroupsIcon, MeIcon, MemoryIcon, ScheduledIcon } from '@/components/mobile/icons'
 import { useAppContext } from '@/lib/app-context'
+import { preloadTab } from '@/lib/route-preload'
 import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import { FitLine } from '@/components/ui/FitText'
@@ -42,6 +44,8 @@ function NavBadge(props: { count?: number }) {
 /** Instagram-style icon-only bottom tab bar for the mobile top-level pages. */
 export function MobileTabBar(props: { active: MobileTab; sessionsBadge?: number }) {
     const navigate = useNavigate()
+    const { api } = useAppContext()
+    const queryClient = useQueryClient()
     const { haptic } = usePlatform()
     const tabs = useNavTabs(props.sessionsBadge)
 
@@ -54,6 +58,9 @@ export function MobileTabBar(props: { active: MobileTab; sessionsBadge?: number 
                         <IconButton
                             key={tab.key}
                             label={tab.label}
+                            onPointerDown={() => {
+                                if (!isActive) preloadTab(tab.key, api, queryClient)
+                            }}
                             onClick={() => {
                                 if (isActive) return
                                 haptic.selection()
@@ -93,17 +100,45 @@ export function DesktopNavRail() {
     const navigate = useNavigate()
     const pathname = useLocation({ select: (location) => location.pathname })
     const { api } = useAppContext()
+    const queryClient = useQueryClient()
     const { sessions } = useSessions(api)
-    const pendingSessions = sessions.filter((session) => session.active && session.pendingRequestsCount > 0).length
+    const pendingSessions = useMemo(
+        () => sessions.filter((session) => session.active && session.pendingRequestsCount > 0).length,
+        [sessions]
+    )
     const tabs = useNavTabs(pendingSessions)
     const active = getActiveTab(pathname)
+    const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const cancelHover = () => {
+        if (hoverTimerRef.current) {
+            clearTimeout(hoverTimerRef.current)
+            hoverTimerRef.current = null
+        }
+    }
+    useEffect(() => cancelHover, [])
 
     const renderTab = (tab: NavTab) => {
         const isActive = tab.key === active
+        const warmNow = () => {
+            cancelHover()
+            if (!isActive) preloadTab(tab.key, api, queryClient)
+        }
+        const warmOnHover = () => {
+            cancelHover()
+            if (isActive) return
+            hoverTimerRef.current = setTimeout(() => {
+                hoverTimerRef.current = null
+                preloadTab(tab.key, api, queryClient)
+            }, 80)
+        }
         return (
             <IconButton
                 key={tab.key}
                 label={tab.label}
+                onMouseEnter={warmOnHover}
+                onMouseLeave={cancelHover}
+                onFocus={warmNow}
+                onPointerDown={warmNow}
                 onClick={() => navigate({ to: TAB_ROUTES[tab.key] })}
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(

@@ -11,6 +11,18 @@ import { queryClient } from './lib/query-client'
 import { createAppRouter } from './router'
 import { I18nProvider } from './lib/i18n-context'
 import { installIOSViewportFit } from './lib/ios-viewport'
+import { hydratePersistedQueries, installQueryPersistence } from './lib/query-cache-persist'
+import { readBootCachedToken } from './hooks/useAuth'
+import { ApiClient } from './api/client'
+import { queryKeys } from './lib/query-keys'
+import {
+    loadEmployeeDetailPage,
+    loadGroupDetailPage,
+    loadMemoryPage,
+    loadScheduledDetailPage,
+    loadSessionChat,
+    loadSettingsPage
+} from './lib/route-preload'
 
 function isSafariEngine(): boolean {
     const ua = window.navigator.userAgent
@@ -88,11 +100,45 @@ window.addEventListener('vite:preloadError', (event) => {
     }
 })
 
+function resolveBootBaseUrl(): string {
+    try {
+        const stored = localStorage.getItem('hapi_hub_url')
+        if (stored) return new URL(stored).origin
+    } catch {
+        // Ignore storage errors
+    }
+    return window.location.origin
+}
+
+function kickOffBootPrefetch(baseUrl: string): void {
+    const token = readBootCachedToken(baseUrl)
+    if (!token) return
+    const api = new ApiClient(token, { baseUrl })
+    void queryClient.prefetchQuery({ queryKey: queryKeys.sessions, queryFn: () => api.getSessions() })
+    void queryClient.prefetchQuery({ queryKey: queryKeys.employees, queryFn: () => api.getEmployees() })
+    void queryClient.prefetchQuery({ queryKey: queryKeys.tasks, queryFn: () => api.getTasks() })
+
+    const path = window.location.pathname
+    if (path.startsWith('/groups')) {
+        void queryClient.prefetchQuery({ queryKey: queryKeys.groups, queryFn: () => api.getGroups() })
+    } else if (path.startsWith('/memory')) {
+        void queryClient.prefetchQuery({ queryKey: queryKeys.memories, queryFn: () => api.getMemories() })
+    } else if (path.startsWith('/scheduled')) {
+        void queryClient.prefetchQuery({ queryKey: queryKeys.schedules, queryFn: () => api.getSchedules() })
+    }
+}
+
 async function bootstrap() {
     initializeFontScale()
     if (!isTelegramEnvironment()) {
         installIOSViewportFit()
     }
+
+    // Hydrate cached snapshots synchronously so frame 0 renders real content without a loading spinner.
+    const bootBaseUrl = resolveBootBaseUrl()
+    hydratePersistedQueries(queryClient, bootBaseUrl)
+    installQueryPersistence(queryClient, resolveBootBaseUrl)
+    kickOffBootPrefetch(bootBaseUrl)
 
     // Only load Telegram SDK in Telegram environment (with 3s timeout)
     const isTelegram = isTelegramEnvironment()
@@ -101,8 +147,8 @@ async function bootstrap() {
     }
 
     if (isSafariEngine()) {
-        // Hard disable SW on Safari/WebKit to avoid auto-refresh loops.
-        await disableServiceWorkerForSafari()
+        // Hard disable SW on Safari/WebKit in background so it never blocks first render.
+        void disableServiceWorkerForSafari()
     } else {
         const updateSW = registerSW({
             onNeedRefresh() {
@@ -151,6 +197,16 @@ async function bootstrap() {
             </I18nProvider>
         </React.StrictMode>
     )
+
+    // Warm primary lazy route chunks right after first paint so clicking any tab or session never suspends.
+    setTimeout(() => {
+        void loadSessionChat()
+        void loadGroupDetailPage()
+        void loadEmployeeDetailPage()
+        void loadMemoryPage()
+        void loadScheduledDetailPage()
+        void loadSettingsPage()
+    }, 200)
 }
 
 bootstrap()
