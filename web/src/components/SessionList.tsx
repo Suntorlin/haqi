@@ -16,7 +16,7 @@ import { DndContext, MouseSensor, TouchSensor, useSensor, useSensors } from '@dn
 import type { DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Virtuoso } from 'react-virtuoso'
+import { Virtuoso, type StateSnapshot, type VirtuosoHandle } from 'react-virtuoso'
 import type { SessionSummary, TaskView } from '@/types/api'
 import type { ApiClient } from '@/api/client'
 import { useLongPress } from '@/hooks/useLongPress'
@@ -1304,6 +1304,12 @@ function useSnoozedCollapsed(
 }
 
 /**
+ * The phone feed unmounts whenever a session opens. Where it was (scroll offset, measured row heights)
+ * and whether the offline section was open live here, so Back returns to the same place.
+ */
+const feedMemory: { snapshot: StateSnapshot | null; offlineCollapsed: boolean } = { snapshot: null, offlineCollapsed: true }
+
+/**
  * Mobile chat-app style list: one flat, recency-sorted feed (like WeChat "Chats").
  * Sessions waiting for approval are pinned on top.
  */
@@ -1321,7 +1327,13 @@ export function SessionFeed(props: {
 }) {
     const { t } = useTranslation()
     const { api, availableTags = [] } = props
-    const [offlineCollapsed, setOfflineCollapsed] = useState(true)
+    const [offlineCollapsed, setOfflineCollapsed] = useState(() => feedMemory.offlineCollapsed)
+    useEffect(() => {
+        feedMemory.offlineCollapsed = offlineCollapsed
+    }, [offlineCollapsed])
+    const virtuosoRef = useRef<VirtuosoHandle>(null)
+    const [restoreFrom] = useState(() => feedMemory.snapshot ?? undefined)
+    const rememberPlace = () => virtuosoRef.current?.getState((snapshot) => { feedMemory.snapshot = snapshot })
     const snoozedSessions = useSnoozedSessions(props.snoozedSessions)
     const [snoozedCollapsed, setSnoozedCollapsed] = useSnoozedCollapsed(snoozedSessions, props.selectedSessionId)
     const byRecency = (a: SessionSummary, b: SessionSummary) => {
@@ -1356,11 +1368,13 @@ export function SessionFeed(props: {
     return (
         <div className="flex h-full min-h-0 w-full flex-col">
             <Virtuoso
+                ref={virtuosoRef}
                 data={rows}
                 style={{ height: '100%' }}
                 defaultItemHeight={68}
                 increaseViewportBy={480}
-                initialItemCount={Math.min(rows.length, 20)}
+                {...(restoreFrom ? { restoreStateFrom: restoreFrom } : { initialItemCount: Math.min(rows.length, 20) })}
+                isScrolling={(scrolling) => { if (!scrolling) rememberPlace() }}
                 context={listHeaderContext}
                 components={{
                     Scroller: SessionListScroller,
@@ -1391,7 +1405,10 @@ export function SessionFeed(props: {
                 ) : (
                     <SessionItem
                         session={row.session}
-                        onSelect={props.onSelect}
+                        onSelect={(sessionId) => {
+                            rememberPlace()
+                            props.onSelect(sessionId)
+                        }}
                         showPath={false}
                         api={api}
                         availableTags={availableTags}
