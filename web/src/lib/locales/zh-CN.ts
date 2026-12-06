@@ -159,6 +159,7 @@ export default {
   'taskRun.decided': '定下来的',
   'taskRun.byPrecedent': '按你以前的选择',
   'taskRun.byYou': '你定的',
+  'taskRun.byEmployee': '员工主会话定的',
   'taskRun.fullReport': '看完整报告',
   'taskRun.reportCard': '负责人的报告',
   'taskRun.openShare': '在浏览器里打开',

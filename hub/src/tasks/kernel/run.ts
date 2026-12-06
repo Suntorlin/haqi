@@ -230,7 +230,7 @@ export function readRun(events: StoredTaskEvent[]): TaskRun | null {
             }
             case RUN_EVENT.decisionAnswered: {
                 const d = decisions.get(String(p.id))
-                if (d) d.answer = { label: String(p.label), by: p.by === 'precedent' ? 'precedent' : 'user', memoryId: (p.memoryId as string | null) ?? null, at: event.createdAt }
+                if (d) d.answer = { label: String(p.label), by: p.by === 'precedent' || p.by === 'employee' ? p.by : 'user', memoryId: (p.memoryId as string | null) ?? null, at: event.createdAt }
                 break
             }
             case RUN_EVENT.signal:

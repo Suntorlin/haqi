@@ -39,7 +39,8 @@ function setup(dir: string) {
     const reports: string[] = []
     const stopped: string[] = []
     const approved: string[] = []
-    const wakes: Array<{ employeeId: string; text: string }> = []
+    const wakes: Array<{ employeeId: string; text: string; source?: string }> = []
+    const notices: Array<{ employeeId: string; text: string }> = []
     const lines: Array<{ text: string; report?: string }> = []
     let next = 1
     // Off by default: a stopped session stays stopped unless a test turns this on.
@@ -92,7 +93,9 @@ function setup(dir: string) {
             push: async (_ns, notice) => { pushes.push(notice.title) },
             createReport: (_ns, input) => { reports.push(input.markdown); return { shareUrl: 'https://example.test/share/r/x' } },
             approve: async (sessionId, requestId) => { approved.push(`${sessionId}:${requestId}`); sessions.get(sessionId)!.requests = sessions.get(sessionId)!.requests.filter((r) => r.id !== requestId) },
-            wakeEmployee: async (_ns, employeeId, text) => { wakes.push({ employeeId, text }) }
+            wakeEmployee: async (_ns, employeeId, text, source) => { wakes.push({ employeeId, text, source }) },
+            noticeEmployee: async (_ns, employeeId, text) => { notices.push({ employeeId, text }) },
+            employeeMain: (_ns, employeeId) => employeeId === 'emp1' ? { sessionId: 'emp-main', name: '小鱼' } : null
         }
     })
     addSession('work', '/repo')
@@ -101,7 +104,7 @@ function setup(dir: string) {
         for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0))
     }
     return {
-        store, service, runs: service.runs!, sessions, addSession, spawned, sent, pushes, reports, stopped, approved, wakes, lines, settle,
+        store, service, runs: service.runs!, sessions, addSession, spawned, sent, pushes, reports, stopped, approved, wakes, notices, lines, settle,
         setResumable: (on: boolean) => { resumable = on },
         setPlainFolder: (on: boolean) => { plainFolder = on },
         failSpawn: (message: string | null) => { spawnError = message }
@@ -292,6 +295,36 @@ describe('task run after the guide step', () => {
         await t.settle()
         expect(t.wakes).toHaveLength(2)
         expect(t.wakes[1]!.text).toContain('验收通过')
+    })
+
+    it('an employee task asks the employee main session first; only that session may answer, and its answer is no precedent', async () => {
+        const t = setup(dir)
+        t.addSession('emp-main', '/repo/员工-小鱼')
+        t.sessions.get('emp-main')!.employeeId = 'emp1'
+        const task = await t.service.create('default', { text: '跨仓库修日志格式', fromSessionId: 'emp-main' })
+        await t.settle()
+        t.service.submitDraft('default', task.id, { ...DRAFT, repoPath: '/repo' })
+        await t.service.confirm('default', task.id, { criteria: DRAFT.criteria.map((_c, i) => ({ id: `c${i + 1}`, kept: true })), answers: {} })
+        await t.settle()
+        await t.runs.submitPlan('default', task.id, { subtasks: [{ id: 'all', title: '全部', brief: '做完', criteria: ['c1', 'c2', 'c3'] }] })
+        await t.settle()
+        expect(t.notices.at(-1)?.text).toContain('拆成了 1 个子任务')
+        const worker = t.service.get('default', task.id)!.run!.subtasks[0]!.sessionId!
+        const pushesBefore = t.pushes.length
+
+        const asked = await t.runs.askDecision('default', task.id, { question: '日志用哪种格式', options: [{ label: 'JSON' }, { label: '纯文本' }], sessionId: worker })
+        expect(asked.message).toContain("employee's main session first")
+        expect(t.pushes.length).toBe(pushesBefore)
+        expect(t.wakes.at(-1)).toMatchObject({ employeeId: 'emp1', source: 'task-decision' })
+        expect(t.wakes.at(-1)!.text).toContain('task_decision_answer')
+        const decision = t.service.get('default', task.id)!.run!.decisions[0]!
+
+        await expect(t.runs.answerDecisionAsEmployee('default', task.id, decision.id, { label: 'JSON', sessionId: worker })).rejects.toThrow(TaskError)
+        await t.runs.answerDecisionAsEmployee('default', task.id, decision.id, { label: 'JSON', reason: '其他服务都用 JSON', sessionId: 'emp-main' })
+        expect(t.service.get('default', task.id)!.run!.decisions[0]!.answer).toMatchObject({ label: 'JSON', by: 'employee' })
+        expect(t.sent.at(-1)).toEqual({ sessionId: worker, text: `[HAQI_TASK_WORK] 任务 ${task.id}：「日志用哪种格式」员工主会话定了：JSON。按这个继续。` })
+        expect(t.lines.some((line) => line.text.includes('员工「小鱼」定了'))).toBe(true)
+        expect(t.store.memories.list('default').some((m) => m.source === 'decision')).toBe(false)
     })
 
     it('asks the user mid-way, writes the answer as an experience, and answers the same question by precedent next time', async () => {
