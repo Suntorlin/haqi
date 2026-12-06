@@ -269,7 +269,7 @@ async function fetchTurnChangesSummaryByPaging(
     return null
 }
 
-function dedupeAndSortMessages(messages: DecryptedMessage[]): DecryptedMessage[] {
+export function dedupeAndSortMessages(messages: DecryptedMessage[]): DecryptedMessage[] {
     const dedupedById = new Map<string, DecryptedMessage>()
     for (const message of messages) {
         dedupedById.set(message.id, message)
@@ -382,7 +382,7 @@ function LivePreviewCarousel(props: {
     )
 }
 
-function TurnDetailThread(props: {
+export function TurnDetailThread(props: {
     api: ApiClient
     session: Session
     messages: DecryptedMessage[]

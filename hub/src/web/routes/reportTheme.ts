@@ -211,6 +211,10 @@ html.embed .doc{padding:0;margin:0;border-radius:0;box-shadow:none;background:no
 html.embed .doc>.meta{display:none}
 html.embed .bar,html.embed #drawer,html.embed .cbtn,html.embed td.cbtd{display:none!important}
 html.embed .tw{margin-right:0;padding-right:0}
+/* after the last decision: how many are picked, take all suggested options, send */
+.decbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 24px;padding:12px 16px;border-radius:16px;background:var(--soft)}
+.decbar .dst{flex:1;min-width:120px;font-size:13px;color:var(--muted)}
+.decbar .btn{min-height:40px}
 /* contents on a phone: a sticky bar names the part you are reading; tap it for the list */
 .secbar{display:none;position:sticky;top:0;z-index:15;background:color-mix(in srgb,var(--card) 92%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line2)}
 .secbar>button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 16px;border:0;background:none;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;text-align:left}
@@ -243,7 +247,7 @@ var KEY='haqi-report-notes:'+location.pathname;
 var S={comments:[],decs:{},dnotes:{}};
 try{var o=JSON.parse(localStorage.getItem(KEY)||'{}');if(o&&typeof o==='object'){S.comments=o.comments||[];S.decs=o.decs||{};S.dnotes=o.dnotes||{}}}catch(e){}
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function save(){persist();render();if(EMBED)notifyApp()}
+function save(){persist();render();paintDecbar();if(EMBED)notifyApp()}
 function notifyApp(){toApp({type:'haqi-report-notes',count:S.comments.length,picked:Object.keys(S.decs).length,decisions:$$('.dec',doc).length,text:exportText()})}
 function $(s){return document.querySelector(s)}function $$(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -417,6 +421,20 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')closeCompose
 
 // decisions
 var decs=$$('.dec',doc);
+var decbar=null;
+if(decs.length){
+  decbar=mk('div',{'class':'decbar'},'<span class="dst"></span><button class="btn sec" type="button" data-a="rec">全部按推荐</button><button class="btn pri" type="button" data-a="send">确认发送</button>');
+  var lastDec=decs[decs.length-1];lastDec.parentNode.insertBefore(decbar,lastDec.nextSibling);
+  decbar.querySelector('[data-a="rec"]').addEventListener('click',function(){
+    decs.forEach(function(d){var r=d.querySelector('.seg.rec');if(r&&!S.decs[d.dataset.dec])S.decs[d.dataset.dec]=r.dataset.opt});save()});
+  decbar.querySelector('[data-a="send"]').addEventListener('click',function(){
+    if(!Object.keys(S.decs).length&&!S.comments.length){toast('还没有选');return}
+    if(EMBED){toApp({type:'haqi-report-send',text:exportText()});return}
+    var sb2=$('#send');if(sb2&&sb2.style.display!=='none')sb2.click();else $('#copy').click()});
+}
+function paintDecbar(){if(!decbar)return;var n=Object.keys(S.decs).length;
+  decbar.querySelector('.dst').textContent='待决已选 '+n+'/'+decs.length+(S.comments.length?' · 批注 '+S.comments.length+' 条':'');
+  decbar.querySelector('[data-a="send"]').textContent=EMBED||($('#send')&&$('#send').style.display!=='none')?'确认发送':'确认并复制'}
 decs.forEach(function(d){
   var k=d.dataset.dec;
   $$('.seg',d).forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation();if(S.decs[k]===b.dataset.opt)delete S.decs[k];else S.decs[k]=b.dataset.opt;save()})});
@@ -483,6 +501,7 @@ function freshJwt(){var keys=keysWith('hapi_access_token::');if(!keys.length)ret
 function postNotes(jwt,text){return fetch('/api/report-shares/'+encodeURIComponent(TOKEN)+'/notes',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+jwt},body:JSON.stringify({text:text})})}
 var canSend=!!TOKEN&&(!!cachedJwt()||keysWith('hapi_access_token::').length>0);
 if(canSend){$('#send').style.display='';$('#copy').className='btn sec'}
+paintDecbar();
 $('#send').onclick=function(){
   if(!S.comments.length&&!Object.keys(S.decs).length&&!Object.keys(S.dnotes).length){toast('还没有批注或选择');return}
   var btn=$('#send'),text=exportText();btn.disabled=true;btn.textContent='发送中…';

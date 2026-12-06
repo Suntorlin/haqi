@@ -6,6 +6,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { homedir } from "node:os";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { AddressInfo } from "node:net";
 import { logger } from "@/ui/logger";
@@ -14,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import { isLowSignalTitle, normalizeTitleCandidate } from "@/utils/titlePolicy";
 import { configuration } from "@/configuration";
 import { requestHubJson } from "@/api/hubHttp";
+import { localMediaLinks, replaceMarkdownSection } from "@/mcp/reportMarkdown";
 import {
     changeTitleInputSchema,
     scheduledRunDoneInputSchema,
@@ -64,6 +68,16 @@ import {
 
 type JsonObject = Record<string, unknown>;
 
+const MEDIA_TYPES: Record<string, string> = {
+    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+    mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4'
+}
+
+/** The media type of a local file by its extension, so a video plays in the report instead of being a download. */
+export function mediaTypeOf(path: string): string | undefined {
+    return MEDIA_TYPES[path.split('.').pop()?.toLowerCase() ?? '']
+}
+
 function summarizeJson(payload: unknown): string {
     return JSON.stringify(payload, null, 2);
 }
@@ -76,6 +90,38 @@ export async function startHappyServer(client: ApiSessionClient) {
         if (!path) return undefined;
         return await readFile(path, 'utf8');
     };
+
+    // Report tools answer in a few lines: echoing the whole report (markdown, every asset, every share) back
+    // into the agent's context cost tokens on every call and carried nothing the agent needs.
+    const buildReportResult = (summary: string) => ({ content: [{ type: 'text' as const, text: summary }], isError: false })
+    const reportLine = (payload: JsonObject): string => {
+        const report = payload.report as JsonObject | undefined
+        const assets = Array.isArray(report?.assets) ? report.assets.length : 0
+        const url = typeof report?.publicShareUrl === 'string' ? report.publicShareUrl : null
+        return `${url ? `Public share: ${url}` : ''}${assets ? `\nAssets: ${assets}` : ''}`
+    }
+    // ![caption](/abs/path.png) or (file:///...) or (~/...): upload the file and put asset://<id> in its place.
+    const uploadLocalMedia = async (reportId: string, markdown: string | undefined): Promise<{ markdown: string | undefined; uploaded: number }> => {
+        if (!markdown) return { markdown, uploaded: 0 }
+        let next = markdown
+        let uploaded = 0
+        for (const { whole, caption, path: rawPath } of localMediaLinks(markdown)) {
+            const sourcePath = rawPath.startsWith('file://') ? decodeURIComponent(rawPath.slice(7)) : rawPath.startsWith('~/') ? join(homedir(), rawPath.slice(2)) : rawPath
+            if (!existsSync(sourcePath)) continue
+            const payload = await requestHubJson(`/api/reports/${encodeURIComponent(reportId)}/assets`, {
+                method: 'POST',
+                body: JSON.stringify({ sourcePath, caption: caption || undefined, mimeType: mediaTypeOf(sourcePath) })
+            })
+            const ref = (payload.asset as JsonObject | undefined)?.markdownRef
+            if (typeof ref === 'string') { next = next.replace(whole, `![${caption}](${ref})`); uploaded += 1 }
+        }
+        return { markdown: next, uploaded }
+    }
+    // section: replace one "## " part of the stored markdown instead of sending the whole report again.
+    const replaceSection = async (reportId: string, section: string, markdown: string): Promise<string> => {
+        const payload = await requestHubJson(`/api/reports/${encodeURIComponent(reportId)}`, { method: 'GET' })
+        return replaceMarkdownSection(String((payload.report as JsonObject | undefined)?.markdown ?? ''), section, markdown)
+    }
 
     const buildToolResult = (payload: JsonObject, summary: string) => ({
         content: [
@@ -231,11 +277,14 @@ export async function startHappyServer(client: ApiSessionClient) {
                 })
             });
             const report = payload.report as JsonObject | undefined;
-            const shareUrl = typeof report?.publicShareUrl === 'string' ? report.publicShareUrl : null;
-            const summary = (shareUrl
-                ? `Report created. Public share: ${shareUrl}`
-                : 'Report created.') + handoffLine(payload) + reportKitWarning(pageHtml) + (pageHtml ? '' : reportLayoutHints(args.markdown));
-            return buildToolResult(payload, summary);
+            const reportId = typeof report?.id === 'string' ? report.id : null;
+            const media = reportId ? await uploadLocalMedia(reportId, args.markdown) : { markdown: args.markdown, uploaded: 0 };
+            if (reportId && media.uploaded > 0) {
+                await requestHubJson(`/api/reports/${encodeURIComponent(reportId)}`, { method: 'PATCH', body: JSON.stringify({ markdown: media.markdown }) });
+            }
+            const summary = `Report created: ${reportId ?? ''}\n${reportLine(payload)}${media.uploaded ? `\nUploaded ${media.uploaded} local file(s) into the text.` : ''}`
+                + handoffLine(payload) + reportKitWarning(pageHtml) + (pageHtml ? '' : reportLayoutHints(media.markdown));
+            return buildReportResult(summary);
         } catch (error) {
             return buildToolError('Failed to create report', error);
         }
@@ -366,7 +415,7 @@ export async function startHappyServer(client: ApiSessionClient) {
     });
 
     mcp.registerTool<any, any>('report_update', {
-        description: 'Update report title/status/markdown/metadata',
+        description: 'Update a report. To change one part, give section (its "## " heading) and markdown for that part only; do not send the whole report again. Local image paths in markdown are uploaded as in report_create. The result is a short line, not the report.',
         title: 'Update Report',
         inputSchema: reportUpdateInputSchema
     }, async (args: {
@@ -375,25 +424,30 @@ export async function startHappyServer(client: ApiSessionClient) {
         title?: string
         status?: string
         markdown?: string
+        section?: string
         html_path?: string
         metadata?: unknown
         handoff?: { folder?: string; summary?: string; short_title?: string }
     }) => {
         try {
             const pageHtml = args.html_path === '' ? '' : await readHtmlPage(args.html_path);
+            const media = await uploadLocalMedia(args.report_id, args.markdown);
+            const markdown = args.section && media.markdown !== undefined
+                ? await replaceSection(args.report_id, args.section, media.markdown)
+                : media.markdown;
             const payload = await requestHubJson(`/api/reports/${encodeURIComponent(args.report_id)}`, {
                 method: 'PATCH',
                 body: JSON.stringify({
                     taskId: args.task_id,
                     title: args.title,
                     status: args.status,
-                    markdown: args.markdown,
+                    markdown,
                     html: pageHtml,
                     metadata: args.metadata,
                     handoff: toHandoffBody(args.handoff)
                 })
             });
-            return buildToolResult(payload, `Report updated: ${args.report_id}${handoffLine(payload)}${reportKitWarning(pageHtml)}${pageHtml ? '' : reportLayoutHints(args.markdown)}`);
+            return buildReportResult(`Report updated: ${args.report_id}${args.section ? ` (part "${args.section}")` : ''}\n${reportLine(payload)}${media.uploaded ? `\nUploaded ${media.uploaded} local file(s) into the text.` : ''}${handoffLine(payload)}${reportKitWarning(pageHtml)}${pageHtml ? '' : reportLayoutHints(markdown)}`);
         } catch (error) {
             return buildToolError(`Failed to update report ${args.report_id}`, error);
         }
@@ -478,7 +532,8 @@ export async function startHappyServer(client: ApiSessionClient) {
                     caption: args.caption
                 })
             });
-            return buildToolResult(payload, `Asset added to report: ${args.report_id}`);
+            const asset = payload.asset as JsonObject | undefined;
+            return buildReportResult(`Asset added: ${String(asset?.markdownRef ?? '')} (${String(asset?.mimeType ?? '')})`);
         } catch (error) {
             return buildToolError(`Failed to add asset for report ${args.report_id}`, error);
         }
