@@ -1133,6 +1133,8 @@ export default {
   'turnPages.empty': '还没有对话',
   'turnPages.previous': '上一轮',
   'turnPages.next': '下一轮',
+  'turnPages.counter': '第 {n} / {total} 轮',
+  'turnPages.openTab': '在新标签页打开',
   'turnPages.pageLabel': '第 {n} 轮',
   'turnPages.seconds': '{n} 秒',
   'turnPages.minutes': '{n} 分钟',

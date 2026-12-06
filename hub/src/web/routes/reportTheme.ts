@@ -207,6 +207,10 @@ html.embed{--card:#fff}html.embed[data-theme=dark]{--card:#09090b}
 html.embed body{background:var(--card)}
 html.embed .layout,html.embed .layout.has-toc{display:block;max-width:none;padding:0 16px 24px}
 html.embed nav.toc{display:none}
+/* inside the app: the frame grows with the page, and like the app it shows no scrollbars; tables and code still scroll sideways */
+html.embed,html.embed *{scrollbar-width:none}
+html.embed ::-webkit-scrollbar{display:none;width:0;height:0}
+html.embed{overflow-y:hidden}
 html.embed .doc{padding:0;margin:0;border-radius:0;box-shadow:none;background:none}
 html.embed .doc>.meta{display:none}
 html.embed .bar,html.embed #drawer,html.embed .cbtn,html.embed td.cbtd{display:none!important}

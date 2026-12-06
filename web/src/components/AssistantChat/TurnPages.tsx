@@ -214,13 +214,26 @@ function TurnPage(props: { turn: ConversationTurn; running: boolean; onOpenProce
             {/* The question and one line of facts; the report under it is the page. */}
             <div className="px-4 pb-4 pt-3">
                 <FitText kind="title" lines={3} text={question.text || t('turnPages.noQuestion')} className="text-headline leading-relaxed text-[var(--social-fg)]" />
-                <button
-                    type="button"
-                    onClick={props.onOpenProcess}
-                    className="relative mt-1 text-left text-caption text-[var(--social-fg-muted)] after:absolute after:-inset-y-3 after:inset-x-0 after:content-['']"
-                >
-                    {meta} · {t('turnPages.process')} ›
-                </button>
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-caption text-[var(--social-fg-muted)]">
+                    <button
+                        type="button"
+                        onClick={props.onOpenProcess}
+                        className="relative text-left after:absolute after:-inset-y-3 after:inset-x-0 after:content-['']"
+                    >
+                        {meta} · {t('turnPages.process')} ›
+                    </button>
+                    {token && !running ? (
+                        // The full report page in a browser tab: wider text, contents on the side, notes.
+                        <a
+                            href={props.hubUrl(`/share/r/${encodeURIComponent(token)}`)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="hidden hover:text-[var(--social-fg)] [@media(pointer:fine)]:inline"
+                        >
+                            {t('turnPages.openTab')} ↗
+                        </a>
+                    ) : null}
+                </div>
                 {tokens.length > 1 && !running ? (
                     <div className="mt-3 flex gap-2 overflow-x-auto">
                         {tokens.map((tok, index) => (
@@ -322,7 +335,7 @@ function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking:
             aria-label={t('mobile.chat.turns')}
             className="flex h-11 items-center justify-center gap-2 px-2"
         >
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-1 [@media(pointer:fine)]:hidden">
                 {props.turns.slice(start, end).map((turn, offset) => {
                     const index = start + offset
                     const edge = props.turns.length > MAX_DOTS && ((offset === 0 && start > 0) || (offset === end - start - 1 && end < props.turns.length))
@@ -339,7 +352,11 @@ function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking:
                     )
                 })}
             </span>
-            <span className="text-caption text-[var(--social-fg-muted)]">{props.current + 1}/{props.turns.length}</span>
+            <span className="text-caption text-[var(--social-fg-muted)] [@media(pointer:fine)]:hidden">{props.current + 1}/{props.turns.length}</span>
+            {/* A computer gets words, not phone dots: 第 n / N 轮, a click opens the turn list. */}
+            <span className="hidden min-w-24 text-center text-footnote text-[var(--social-fg)] [@media(pointer:fine)]:inline">
+                {t('turnPages.counter', { n: props.current + 1, total: props.turns.length })} ▾
+            </span>
         </button>
         <button
             type="button"
