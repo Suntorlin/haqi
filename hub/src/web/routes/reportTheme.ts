@@ -164,6 +164,9 @@ tr.blk .cbtn{right:-34px}
 .tile.key>.cbtn{background:var(--pri-fg);color:var(--pri-bg)}
 #dclear{display:none}
 .blk.tap{background:var(--hover);box-shadow:0 0 0 2px var(--line)}
+/* The key tile keeps its dark fill on hover, tap and comment: the light hover fill made its light text unreadable. */
+.tile.key.blk:hover,.tile.key.blk.tap,.tile.key.blk.has-c{background:var(--pri-bg)}
+.tile.key.blk:hover{box-shadow:0 0 0 2px var(--line)}
 #tapbar{position:absolute;z-index:20;display:none;gap:4px;padding:4px;border-radius:999px;background:var(--pri-bg);box-shadow:0 8px 24px rgba(0,0,0,.2)}
 #tapbar button{font:inherit;font-size:15px;border:0;background:transparent;color:var(--pri-fg);border-radius:999px;min-height:36px;padding:0 14px;cursor:pointer}
 #tapbar button+button{opacity:.75}
