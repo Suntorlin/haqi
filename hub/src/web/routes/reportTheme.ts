@@ -38,7 +38,7 @@ nav.toc a{display:block;color:var(--muted);text-decoration:none;padding:4px 10px
 nav.toc a:hover,nav.toc a.on{background:var(--soft2);color:var(--fg)}
 nav.toc .cnt{float:right;background:var(--accent);color:#111114;border-radius:999px;padding:0 6px;font-size:12px}
 .doc{background:var(--card);border-radius:16px;box-shadow:var(--shadow);padding:40px 48px;min-width:0}
-h1{font-weight:600;font-size:20px;line-height:1.4;letter-spacing:0;margin:0 0 8px}
+h1{font-weight:600;font-size:20px;line-height:1.5;letter-spacing:0;margin:0 0 12px}
 h2{font-weight:600;font-size:16px;letter-spacing:0;margin:48px 0 8px;padding-top:8px;border-top:1px solid var(--line2)}
 h3{font-weight:600;font-size:16px;margin:28px 0 6px}
 h4,h5,h6{font-weight:600;font-size:15px;margin:20px 0 4px;color:var(--fg2)}
@@ -202,6 +202,8 @@ tr.nrow td{border-top:0;padding:0 0 6px}
 @media (hover:none) and (max-width:900px){.doc{padding:22px 16px 24px}.tw{margin-right:0;padding-right:0}}
 
 /* embedded in the app (?embed=1): no ground, card, contents or note bar; the app frames it */
+html.embed{--card:#fff}html.embed[data-theme=dark]{--card:#09090b}
+@media (prefers-color-scheme:dark){html.embed:not([data-theme=light]){--card:#09090b}}
 html.embed body{background:var(--card)}
 html.embed .layout,html.embed .layout.has-toc{display:block;max-width:none;padding:0 16px 24px}
 html.embed nav.toc{display:none}
@@ -218,7 +220,7 @@ html.embed .tw{margin-right:0;padding-right:0}
  * all of them on the clipboard as one message. In a sandboxed page storage throws, so the notes last until reload.
  */
 export const REPORT_JS = String.raw`(function(){
-var EMBED=/[?&]embed=1/.test(location.search),THEME=(location.search.match(/[?&]theme=(dark|light)/)||[])[1];
+var EMBED=/[?&]embed=1/.test(location.search)||document.documentElement.classList.contains('embed'),THEME=(location.search.match(/[?&]theme=(dark|light)/)||[])[1];
 if(EMBED)document.documentElement.classList.add('embed');if(THEME)document.documentElement.setAttribute('data-theme',THEME);
 var doc=document.querySelector('.doc');if(!doc)return;
 // the app sizes its frame to the page and takes quotes into its composer

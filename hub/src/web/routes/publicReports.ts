@@ -271,14 +271,15 @@ function statusPill(status: string): string {
     return `<span class="pill${tone ? ` ${tone}` : ''}">${escapeHtml(status)}</span>`
 }
 
-function pageShell(options: { title: string; body: string; script: boolean }): string {
+function pageShell(options: { title: string; body: string; script: boolean; embed?: boolean; theme?: 'dark' | 'light' | null }): string {
+    const attrs = options.embed ? ` class="embed"${options.theme ? ` data-theme="${options.theme}"` : ''}` : ''
     return `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN"${attrs}>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(options.title)} · HAQI</title>
-  <style>${REPORT_CSS}</style>
+${options.embed ? '  <base target="_blank" />\n' : ''}  <style>${REPORT_CSS}</style>
   <script>(function(q){if(/[?&]embed=1/.test(q))document.documentElement.classList.add('embed');var t=(q.match(/[?&]theme=(dark|light)/)||[])[1];if(t)document.documentElement.setAttribute('data-theme',t)})(location.search)</script>
 </head>
 <body>
@@ -361,6 +362,22 @@ export function createPublicReportsRoutes(options: {
     reportsStorageDir: string
 }): Hono {
     const app = new Hono()
+
+    // A reply that is not a report gets the report look too: the app posts the turn's final reply and shows
+    // the page in a sandboxed frame (opaque origin), so nothing in the markdown can reach the app.
+    app.post('/share/r/_kit/render', async (c) => {
+        const body = await c.req.json().catch(() => null) as { markdown?: unknown; theme?: unknown } | null
+        const markdown = typeof body?.markdown === 'string' ? body.markdown.slice(0, 400_000) : ''
+        const theme = body?.theme === 'dark' || body?.theme === 'light' ? body.theme : null
+        const content = renderMarkdown(markdown, () => ({ url: '', mimeType: null }))
+        return c.html(pageShell({
+            title: 'HAQI',
+            script: true,
+            embed: true,
+            theme,
+            body: `<div class="layout"><main class="doc">\n${content || '<p class="muted">（空）</p>'}\n</main></div>`
+        }), 200, { 'Cache-Control': 'no-store' })
+    })
 
     // The report look for a full HTML page: <link rel="stylesheet" href="/share/r/_kit/report.css"> and
     // <script src="/share/r/_kit/report.js" defer></script>, with the content in <div class="layout"><main class="doc">.
