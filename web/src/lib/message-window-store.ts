@@ -289,51 +289,13 @@ export function subscribeMessageWindow(sessionId: string, listener: () => void):
         current.delete(listener)
         if (current.size === 0) {
             listeners.delete(sessionId)
-            // After this commit's cleanups: the thread's release (releaseMessageWindow) runs after this
-            // unsubscribe and may keep the window for a quick switch back.
-            queueMicrotask(() => dropIfUnused(sessionId))
+            states.delete(sessionId)
+            clearPendingVisibilityCache(sessionId)
         }
     }
 }
 
-/** Windows kept after their thread unmounts, oldest first, so switching back shows them at once. */
-const RETAINED_LIMIT = 6
-const retained: string[] = []
-
-function dropIfUnused(sessionId: string): void {
-    if (listeners.has(sessionId) || retained.includes(sessionId)) return
-    states.delete(sessionId)
-    clearPendingVisibilityCache(sessionId)
-}
-
-/**
- * The thread for this session closed (switch to another session, back to the list). Keep its window
- * for the last few sessions instead of a skeleton and a refetch on return. Held at the bottom, so live
- * messages keep appending; the next fetchLatestMessages merges or starts over after a gap.
- */
-export function releaseMessageWindow(sessionId: string): void {
-    if (!states.has(sessionId)) return
-    flushPendingMessages(sessionId)
-    setAtBottom(sessionId, true)
-    const index = retained.indexOf(sessionId)
-    if (index >= 0) retained.splice(index, 1)
-    retained.push(sessionId)
-    while (retained.length > RETAINED_LIMIT) {
-        const evicted = retained.shift()
-        if (evicted) dropIfUnused(evicted)
-    }
-}
-
-/** Load a session's latest page before its thread opens (hover / press on its row). Kept like a released window. */
-export async function prefetchMessageWindow(api: ApiClient, sessionId: string): Promise<void> {
-    if (listeners.has(sessionId) || states.get(sessionId)?.messagesVersion) return
-    await fetchLatestMessages(api, sessionId)
-    if (!listeners.has(sessionId)) releaseMessageWindow(sessionId)
-}
-
 export function clearMessageWindow(sessionId: string): void {
-    const index = retained.indexOf(sessionId)
-    if (index >= 0) retained.splice(index, 1)
     clearPendingVisibilityCache(sessionId)
     if (!states.has(sessionId)) {
         return
