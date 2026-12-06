@@ -22,6 +22,7 @@ type Harness = {
     roles: string[]
     groupPosts: Array<{ groupId: string; line: Parameters<EmployeeHost['group']['post']>[2] }>
     groupMembers: Set<string>
+    alerts: string[]
     setOnline: (online: boolean) => void
     slowSpawn: (ms: number) => void
 }
@@ -42,6 +43,7 @@ function harness(): Harness {
     const groupPosts: Harness['groupPosts'] = []
     const groupMembers = new Set<string>()
     const sends: Array<{ sessionId: string; text: string; meta?: Record<string, unknown> }> = []
+    const alerts: string[] = []
     const key = (machineId: string, home: string, path: string) => `${machineId}:${home}/${path}`
     const host: EmployeeHost = {
         machineOnline: () => online,
@@ -103,7 +105,7 @@ function harness(): Harness {
         },
         maintain: async () => ({}),
         changed: () => {},
-        alert: async () => {},
+        alert: async (_namespace, alert) => { alerts.push(alert.title) },
         timezone: () => 'UTC'
     }
     const service = new EmployeeService(store, host)
@@ -118,6 +120,7 @@ function harness(): Harness {
         roles,
         groupPosts,
         groupMembers,
+        alerts,
         get spawns() { return state.spawns },
         setOnline: (value) => { online = value },
         slowSpawn: (ms) => { spawnDelay = ms }
@@ -493,5 +496,78 @@ describe('EmployeeService', () => {
 
         await h.service.log('default', clone.sessionId, 'done', '回归 120 条全过')
         expect(h.service.sessions('default', employee.id).find((view) => view.sessionId === clone.sessionId)?.result).toBe('回归 120 条全过')
+    })
+    it('sub sessions hand issues and lessons to the inbox; only the main session writes the capped lists', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const main = await h.service.wake('default', employee.id, { source: 'test' })
+        const clone = await h.service.spawnClone('default', employee.id, { text: '查一件事', spawnedBy: null })
+
+        const handed = await h.service.log('default', clone.sessionId, 'issue_open', 'preview 网关 429')
+        expect(handed.message).toContain('收件箱')
+        expect(h.store.employees.issues('default', employee.id, 'open')).toHaveLength(0)
+        await h.service.log('default', clone.sessionId, 'memory_add', '上线前先看 preview 网关的额度')
+        expect(h.store.employees.inbox('default', employee.id).map((item) => item.kind)).toEqual(['issue', 'memory'])
+        await expect(h.service.log('default', clone.sessionId, 'memory_drop', 'x')).rejects.toThrow('只有主会话')
+        await expect(h.service.log('default', clone.sessionId, 'issue_open', '长'.repeat(121))).rejects.toThrow('最多 120 字')
+
+        for (let i = 0; i < 10; i++) await h.service.log('default', main.sessionId, 'issue_open', `问题 ${i} 号`)
+        await expect(h.service.log('default', main.sessionId, 'issue_open', '第十一个问题')).rejects.toThrow('已满 10 条')
+        // A repeat of an open issue still lands on its row when the list is full.
+        expect((await h.service.log('default', main.sessionId, 'issue_open', '问题 3 号')).issue?.seenCount).toBe(2)
+        const first = h.store.employees.issues('default', employee.id, 'open').find((issue) => issue.text === '问题 0 号')!
+        expect((await h.service.log('default', main.sessionId, 'issue_close', first.id.slice(0, 8))).issue?.id).toBe(first.id)
+
+        const added = await h.service.log('default', main.sessionId, 'memory_add', '上线前先看 preview 网关的额度', 'principle')
+        expect(added.message).toContain('1/20')
+        const memory = h.store.memories.list('default').find((m) => m.employeeId === employee.id && m.status === 'active')!
+        expect(memory).toMatchObject({ level: 'principle', source: 'employee_curator' })
+        for (let i = 1; i < 20; i++) await h.service.log('default', main.sessionId, 'memory_add', `经验第 ${i} 条`)
+        await expect(h.service.log('default', main.sessionId, 'memory_add', '再多一条')).rejects.toThrow('员工记忆已满')
+        await h.service.log('default', main.sessionId, 'memory_drop', memory.id.slice(0, 8))
+        expect(h.store.memories.get(memory.id, 'default')?.status).toBe('archived')
+
+        const ids = h.store.employees.inbox('default', employee.id).map((item) => item.id.slice(0, 8)).join(',')
+        expect((await h.service.log('default', main.sessionId, 'inbox_done', ids)).message).toContain('还剩 0 条')
+    })
+
+    it('the state package shows ids and caps; MEMORY.md renders at most 10 issues; delivery asks the main session to sort', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const main = await h.service.wake('default', employee.id, { source: 'test' })
+        await h.service.log('default', main.sessionId, 'issue_open', '证书 12-31 到期')
+        const clone = await h.service.spawnClone('default', employee.id, { text: '查一件事', spawnedBy: null })
+        await h.service.log('default', clone.sessionId, 'issue_open', '官网图片缺 alt')
+        const pack = await h.service.buildStatePackage('default', h.store.employees.get(employee.id, 'default')!)
+        expect(pack).toContain('1/10 条')
+        expect(pack).toContain('收件箱（1 条')
+        expect(pack).toContain('0/20 条')
+
+        // Legacy rows past the cap stay in the table but MEMORY.md shows only ten.
+        for (let i = 0; i < 12; i++) h.store.employees.openIssue('default', employee.id, `旧问题第 ${i} 条，编号 ${i}`)
+        const view = await h.service.generateMemoryView('default', employee.id, 'test')
+        expect(view.content.match(/<!-- i:/g)).toHaveLength(10)
+
+        await h.service.wake('default', employee.id, { source: 'task-deliver', text: '[HAQI 任务交付] 做完了' })
+        expect(h.sends.at(-1)?.text).toContain('[HAQI 整理记忆]')
+    })
+
+    it('an issue nobody repeats for a week expires; an overdue issue is pushed once, not every day', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const main = await h.service.wake('default', employee.id, { source: 'test' })
+        const stale = (await h.service.log('default', main.sessionId, 'issue_open', '一周前的问题')).issue!
+        const overdue = (await h.service.log('default', main.sessionId, 'issue_open', '四天前的问题')).issue!
+        const db = (h.store as unknown as { db: { prepare: (sql: string) => { run: (...args: unknown[]) => unknown } } }).db
+        const day = 24 * 60 * 60 * 1000
+        db.prepare('UPDATE employee_issues SET first_seen = ?, last_seen = ? WHERE id = ?').run(Date.now() - 8 * day, Date.now() - 8 * day, stale.id)
+        db.prepare('UPDATE employee_issues SET first_seen = ?, last_seen = ? WHERE id = ?').run(Date.now() - 4 * day, Date.now() - day, overdue.id)
+
+        await h.service.sweep()
+        expect(h.store.employees.issue(stale.id, 'default')?.status).toBe('expired')
+        expect(h.alerts).toHaveLength(1)
+        db.prepare('UPDATE employee_issues SET escalated_at = ? WHERE id = ?').run(Date.now() - 2 * day, overdue.id)
+        await h.service.sweep()
+        expect(h.alerts).toHaveLength(1)
     })
 })

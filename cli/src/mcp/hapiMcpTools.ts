@@ -145,12 +145,21 @@ export const employeeWhoamiInputSchema: z.ZodTypeAny = z.object({})
 export const EMPLOYEE_WHOAMI_DESCRIPTION = 'Who you are as a digital employee: name, home folder, main session, open issues and the current state package. Only works in a session that belongs to an employee.'
 
 export const employeeLogInputSchema: z.ZodTypeAny = z.object({
-    kind: z.enum(['goal', 'done', 'decision', 'todo', 'issue_open', 'issue_close', 'note']).describe('What the line records; issue_open / issue_close also keep the issue list'),
-    text: z.string().min(1).max(2000).describe('One short line: the goal, decision, todo or issue'),
-    ref: z.string().min(1).max(500).optional().describe('Optional reference: a file, link or close note')
+    kind: z.enum(['goal', 'done', 'decision', 'todo', 'issue_open', 'issue_close', 'memory_add', 'memory_drop', 'inbox_done', 'note']).describe('What the line records. issue_open, issue_close, memory_add, memory_drop and inbox_done also change the issue list, the employee memory or the inbox.'),
+    text: z.string().min(1).max(2000).describe('One short line. For issue_close, memory_drop and inbox_done, put the first 8 characters of the id here.'),
+    ref: z.string().min(1).max(500).optional().describe('Optional reference: a file, a link or a close note. For memory_add: principle, experience or fact.')
 })
 
-export const EMPLOYEE_LOG_DESCRIPTION = 'Write one line into your run log as a digital employee: goal, done, decision, todo, note, or issue_open / issue_close for loose ends. The same open issue logged again only raises its count; it is never duplicated or re-alerted.'
+export const EMPLOYEE_LOG_DESCRIPTION = [
+    'Write one line into your run log as a digital employee. Use goal, done, decision, todo or note for the record.',
+    'Use issue_open for a loose end. Write one problem in each line, with 120 characters at most. Use memory_add for a lesson or a fact that the employee must keep. Write one rule or one fact, with 200 characters at most.',
+    'From the main session, issue_open and memory_add write the issue list and the employee memory directly. The issue list holds 10 issues at most. The employee memory holds 20 memories or 3000 characters at most. When a list is full, the tool refuses the new line. Then use issue_close or memory_drop to remove an old line first.',
+    'From a task session or a clone, issue_open and memory_add send the line to the inbox of the main session. The main session decides what to keep.',
+    'Use issue_close to close an issue. Put the first 8 characters of the issue id in text. Every session can close an issue.',
+    'Use memory_drop to archive a memory. Put the first 8 characters of the memory id in text. Only the main session can do this.',
+    'Use inbox_done after you sort the inbox. Put the first 8 characters of each inbox id in text, with commas between them. Only the main session can do this.',
+    'The same open issue logged again only raises its count. The tool does not make a second line for it.'
+].join(' ')
 
 export const employeeSpawnInputSchema: z.ZodTypeAny = z.object({
     task: z.string().min(1).max(20_000).describe('The one job the clone does, with everything it needs to know'),
