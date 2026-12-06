@@ -1124,6 +1124,7 @@ export default {
   'turnPages.noteTitle': '写批注',
   'turnPages.notePlaceholder': '写下意见、问题或要改成什么',
   'turnPages.noteDelete': '删除',
+  'turnPages.contents': '目录',
   'turnPages.noReply': '这一轮没有回复。',
   'turnPages.empty': '还没有对话',
   'turnPages.pageLabel': '第 {n} 轮',

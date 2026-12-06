@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { BottomSheet, SheetOption } from '@/components/mobile/BottomSheet'
+import { QueueListIcon } from '@/components/mobile/icons'
 import { DIALOG_INPUT_CLASS } from '@/components/RenameSessionDialog'
 import { AutoTextarea } from '@/components/ui/AutoTextarea'
 import { Button } from '@/components/ui/button'
@@ -60,6 +61,15 @@ type T = (key: string, params?: Record<string, string | number>) => string
 type NoteDraft = { source: Window; cid: string; label: string; quote: string; text: string; id: string | null }
 /** What a report frame holds: its notes and picked decisions, and all of them as one message. */
 type FrameNotes = { source: Window; count: number; picked: number; decisions: number; text: string }
+/** The parts of a report (its h2s) and where each starts inside the report frame. */
+type TocItem = { id: string; title: string; top: number }
+
+/** The part being read: the last one whose heading is at or above the reading line. */
+export function currentPart(items: TocItem[], readingLine: number): number {
+    let found = -1
+    items.forEach((item, index) => { if (item.top <= readingLine) found = index })
+    return found
+}
 
 function post(target: Window, message: Record<string, unknown>) {
     try { target.postMessage(message, '*') } catch { /* the frame is gone */ }
@@ -184,15 +194,17 @@ function TurnPage(props: { turn: ConversationTurn; running: boolean }) {
 }
 
 /** One dot per turn; the current turn is a wider pill. Tapping the row opens the turn list. */
-function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking: boolean; onOpen: () => void }) {
+function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking: boolean; onOpen: () => void; contents?: { part: number; total: number; onOpen: () => void } }) {
     const { t } = useTranslation()
     const { start, end } = dotWindow(props.turns.length, props.current)
     return (
+        <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center">
+        <span />
         <button
             type="button"
             onClick={props.onOpen}
             aria-label={t('mobile.chat.turns')}
-            className="flex h-11 w-full shrink-0 items-center justify-center gap-2"
+            className="flex h-11 items-center justify-center gap-2 px-2"
         >
             <span className="flex items-center gap-1">
                 {props.turns.slice(start, end).map((turn, offset) => {
@@ -213,6 +225,18 @@ function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking:
             </span>
             <span className="text-caption text-[var(--social-fg-muted)]">{props.current + 1}/{props.turns.length}</span>
         </button>
+        {props.contents ? (
+            <button
+                type="button"
+                onClick={props.contents.onOpen}
+                aria-label={t('turnPages.contents')}
+                className="flex h-11 items-center justify-self-end gap-1 px-4 text-caption text-[var(--social-fg-muted)]"
+            >
+                <QueueListIcon className="h-4 w-4" />
+                <span>{t('turnPages.contents')} {props.contents.part > 0 ? `${props.contents.part}/${props.contents.total}` : props.contents.total}</span>
+            </button>
+        ) : <span />}
+        </div>
     )
 }
 
@@ -242,6 +266,9 @@ export function TurnPages(props: {
     const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null)
     const [notesByTurn, setNotesByTurn] = useState<Record<number, FrameNotes>>({})
     const [sending, setSending] = useState(false)
+    const [tocByTurn, setTocByTurn] = useState<Record<number, TocItem[]>>({})
+    const [tocOpen, setTocOpen] = useState(false)
+    const [readTop, setReadTop] = useState(0)
 
     const goTo = useCallback((index: number, smooth: boolean) => {
         const pager = pagerRef.current
@@ -281,7 +308,13 @@ export function TurnPages(props: {
                 // The report is one tall frame; its contents ask the page around it to scroll.
                 const top = section.scrollTop + frame.getBoundingClientRect().top - section.getBoundingClientRect().top + data.top - 8
                 section.scrollTo({ top, behavior: 'smooth' })
+            } else if (data.type === 'haqi-report-toc' && Array.isArray(data.items)) {
+                const index = Number(section.dataset.turnIndex)
+                const items = (data.items as Array<Record<string, unknown>>).map((item) => ({ id: String(item.id ?? ''), title: String(item.title ?? ''), top: Number(item.top) || 0 }))
+                setTocByTurn((prev) => ({ ...prev, [index]: items }))
             } else if (data.type === 'haqi-report-note-request') {
+                // Tell the page the app writes the note; without this answer it opens its own box.
+                post(source, { type: 'haqi-report-note-ack' })
                 setNoteDraft({
                     source,
                     cid: String(data.cid ?? ''),
@@ -303,6 +336,16 @@ export function TurnPages(props: {
     }, [])
 
     const pageNotes = notesByTurn[current]
+    const pageToc = tocByTurn[current]
+    const currentSection = () => pagerRef.current?.querySelector<HTMLElement>(`[data-turn-index="${current}"]`) ?? null
+    const frameTop = () => currentSection()?.querySelector('iframe')?.offsetTop ?? 0
+    const part = pageToc ? currentPart(pageToc, readTop - frameTop() + 64) : -1
+    const goToPart = (item: TocItem) => {
+        const section = currentSection()
+        if (!section) return
+        setTocOpen(false)
+        section.scrollTo({ top: frameTop() + item.top - 8, behavior: 'smooth' })
+    }
     const hasNotes = Boolean(pageNotes && (pageNotes.count > 0 || pageNotes.picked > 0))
     const sendNotes = async () => {
         if (!pageNotes || sending) return
@@ -330,14 +373,21 @@ export function TurnPages(props: {
 
     return (
         <div className="flex min-h-0 flex-1 flex-col">
-            <TurnDots turns={turns} current={current} thinking={props.thinking} onOpen={() => props.onListOpenChange(true)} />
+            <TurnDots
+                turns={turns}
+                current={current}
+                thinking={props.thinking}
+                onOpen={() => props.onListOpenChange(true)}
+                contents={pageToc && pageToc.length > 0 ? { part: part + 1, total: pageToc.length, onOpen: () => setTocOpen(true) } : undefined}
+            />
             <div ref={pagerRef} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
                 {turns.map((turn, index) => (
                     <section
                         key={turn.id}
                         data-turn-index={index}
                         aria-label={t('turnPages.pageLabel', { n: index + 1 })}
-                        className="h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-contain"
+                        onScroll={(event) => { if (index === current) setReadTop(event.currentTarget.scrollTop) }}
+                        className="relative h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-contain"
                     >
                         {Math.abs(index - current) <= 1 ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} /> : null}
                     </section>
@@ -395,6 +445,21 @@ export function TurnPages(props: {
                         </div>
                     </div>
                 ) : null}
+            </BottomSheet>
+
+            <BottomSheet open={tocOpen && Boolean(pageToc)} onOpenChange={setTocOpen} title={t('turnPages.contents')}>
+                <div className="px-4 pb-4">
+                    <div className="overflow-hidden rounded-2xl border border-[var(--social-border)]">
+                        {(pageToc ?? []).map((item, index) => (
+                            <SheetOption
+                                key={item.id}
+                                selected={index === part}
+                                label={<FitText kind="title" lines={2} text={item.title} />}
+                                onSelect={() => goToPart(item)}
+                            />
+                        ))}
+                    </div>
+                </div>
             </BottomSheet>
 
             <BottomSheet open={props.listOpen} onOpenChange={props.onListOpenChange} title={t('turnPages.list')}>

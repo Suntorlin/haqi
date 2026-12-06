@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { dotWindow, isTurnRunning, reportTokensOf, splitQuestion } from './TurnPages'
+import { currentPart, dotWindow, isTurnRunning, reportTokensOf, splitQuestion } from './TurnPages'
 import type { ConversationTurn } from '@/types/api'
 
 describe('reportTokensOf', () => {
@@ -46,5 +46,14 @@ describe('isTurnRunning', () => {
         expect(isTurnRunning(turn, 4, 5, true)).toBe(true)
         expect(isTurnRunning(turn, 3, 5, true)).toBe(false)
         expect(isTurnRunning({ status: 'closed' } as ConversationTurn, 4, 5, true)).toBe(false)
+    })
+})
+
+describe('currentPart', () => {
+    const items = [{ id: 'a', title: 'A', top: 100 }, { id: 'b', title: 'B', top: 600 }, { id: 'c', title: 'C', top: 1200 }]
+    it('names no part above the first heading, then the last heading passed', () => {
+        expect(currentPart(items, 50)).toBe(-1)
+        expect(currentPart(items, 700)).toBe(1)
+        expect(currentPart(items, 5000)).toBe(2)
     })
 })
