@@ -126,20 +126,17 @@ export function useSendMessage(
                 setIsResolving(false)
             }
         }
-        try {
-            await mutation.mutateAsync({
-                sessionId: targetSessionId,
-                text,
-                localId,
-                createdAt,
-                attachments,
-            })
-            return true
-        } catch {
-            // The optimistic bubble is already in the thread, now marked failed with a Retry. Report it
-            // as taken so the composer clears; keeping the draft too made one tap send two copies.
-            return true
-        }
+        // Do not wait for the hub: the optimistic bubble is in the thread at once, so the composer clears
+        // and the thread scrolls in the same frame. A failure marks that bubble failed with a Retry
+        // (onError); keeping the draft too made one tap send two copies.
+        mutation.mutate({
+            sessionId: targetSessionId,
+            text,
+            localId,
+            createdAt,
+            attachments,
+        })
+        return true
     }
 
     const retryMessage = (localId: string) => {

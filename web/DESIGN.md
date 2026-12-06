@@ -107,7 +107,22 @@ Weights: **400** and **600** only (`font-semibold`). System font stack (SF / Pin
 
 - Spacing: multiples of 4; gaps between sibling controls >= 8.
 - Heights: touch min `--touch-min` 44; button 44 (sm 36, lg 48); chip 32 (hit area 44); badge 24; count badge 18; list row >= 52.
-- Motion: `--motion-fast` 150ms, `--motion-base` 200ms, `--motion-ease` `cubic-bezier(.2,0,0,1)`. Press feedback `active:scale-[.98]` on buttons. No decorative animation; `animate-pulse` only for live state. Exception: surfaces that travel across the screen take longer — bottom sheet `animate-sheet-up` 280ms, side panel `animate-panel-in` 260ms. Menus and popovers use `animate-menu-pop` (180ms).
+- Motion: `--motion-fast` 150ms, `--motion-base` 200ms, `--motion-ease` `cubic-bezier(.2,0,0,1)`. Press feedback `active:scale-[.98]` on buttons (`.97` on chips); every tappable control shows a press state, because `hover:` never fires on a phone. No decorative animation; `animate-pulse` only for live state. Exception: surfaces that travel across the screen take longer — bottom sheet `animate-sheet-up` 280ms, side panel `animate-panel-in` 260ms. Menus and popovers use `animate-menu-pop` (180ms).
+
+### 2.5b Capsule geometry (buttons, chips, tags, badges)
+
+Rule from the Dynamic Island and WWDC25 "concentricity": a capsule's ends are half circles of radius h/2, and what sits in an end nests concentric with that circle.
+
+| At the end | Inset | 44 / 36 / 32 / 28 / 24 |
+| --- | --- | --- |
+| Icon, spinner, dot (size s) | (h - s) / 2, same as top and bottom: the icon sits at the centre of the end circle | 16px icon: 14 / 10 / 8 / 6 / - |
+| Text | 0.4375h (dense toolbar chips 0.3125h) | 19 / 16 / 14 / 12 / 11 |
+| Gap icon to text | 0.1875h (dense 0.125h) | 8 / 7 / 6 / 5 / 5 |
+
+- Icon only: both ends are icon ends, so the capsule becomes a circle h x h.
+- Implementation: `.capsule` in `index.css` computes the insets from `--cap-h` and `--cap-icon` (rounded to whole pixels). `capsuleEnds(children)` (`components/ui/capsule.ts`) sets `data-lead` / `data-trail="icon"` from what is first and last. `Button`, `Chip`, `Badge`, `tagChipClass`, `SettingChip` / `ToggleChip` / `SwitchChip` already use it.
+- A new pill: add `capsule [--cap-h:…]` (and `[--cap-icon:…]` if the end glyph is not 16px); mark icon ends with `data-lead` / `data-trail`. Do not hand-tune `px-` / `pl-` / `pr-` / `gap-` on a capsule; a utility still overrides it, for a deliberate exception only.
+- Size a capsule with `--cap-h`, not `h-`: the insets follow the height.
 
 ### 2.6 Desktop page layout
 

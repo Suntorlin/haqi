@@ -183,6 +183,10 @@ export function DesignShowcase() {
                 </div>
             </Section>
 
+            <Section title="3b · 胶囊几何 Capsule" note="像灵动岛一样：端部图标与半圆端同心，内缩 (h − 图标) / 2；端部文字内缩 0.4375h；图标与文字间距 0.1875h。打开参考线可看到端部圆和图标中心重合。">
+                <CapsuleGeometryDemo />
+            </Section>
+
             <Section title="4 · 输入 TextField" note="44px 高、16px 字（小于 16px iOS 会自动放大页面）。field 是带边框的表单输入；pill 是无边框的地址栏 / 搜索栏，左右可放图标与按钮。">
                 <div className="grid gap-6 sm:grid-cols-2">
                     <Spec label="field · 默认 / 错误 / 禁用">
@@ -407,6 +411,60 @@ export function DesignShowcase() {
             <Section title="10 · 结果报告 Report kit" note="负责人实时报告的组件（components/report/）：决策卡、进度列表、验收清单、风险卡、底部对话与验收栏。业务页用真实数据接入；固定文案走 i18n（report.*）。">
                 <ReportKitSection />
             </Section>
+        </div>
+    )
+}
+
+/** End-circle guides: a ring at each half-circle end of every capsule, so concentric icons show. */
+const CAPSULE_GUIDE_CSS = `
+.capsule-guides .capsule {
+    background-image:
+        radial-gradient(circle at calc(var(--cap-h) / 2) 50%, transparent calc(var(--cap-h) / 2 - 1.5px), rgba(255, 48, 64, 0.55) calc(var(--cap-h) / 2 - 1px), transparent calc(var(--cap-h) / 2)),
+        radial-gradient(circle at calc(100% - var(--cap-h) / 2) 50%, transparent calc(var(--cap-h) / 2 - 1.5px), rgba(255, 48, 64, 0.55) calc(var(--cap-h) / 2 - 1px), transparent calc(var(--cap-h) / 2));
+}
+`
+
+function CapsuleGeometryDemo() {
+    const [guides, setGuides] = useState(true)
+    return (
+        <div className={guides ? 'capsule-guides' : undefined}>
+            <style>{CAPSULE_GUIDE_CSS}</style>
+            <div className="mb-4 flex items-center gap-3 text-footnote text-[var(--social-fg-muted)]">
+                <Switch checked={guides} onCheckedChange={setGuides} ariaLabel="参考线" />
+                参考线（红圈 = 半圆端）
+            </div>
+            <div className="grid gap-6 sm:grid-cols-2">
+                <Spec label="Button · lg 48 / 默认 44 / sm 36 / xs 28">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button size="lg"><Icons.PlusIcon className="h-4 w-4" />新建会话</Button>
+                        <Button><Icons.PlusIcon className="h-4 w-4" />新建</Button>
+                        <Button size="sm" variant="secondary"><Icons.ExternalLinkIcon className="h-4 w-4" />打开</Button>
+                        <Button size="xs" variant="outline">更多<Icons.ChevronRightIcon className="h-4 w-4" /></Button>
+                        <Button size="sm" variant="secondary">Send</Button>
+                    </div>
+                </Spec>
+                <Spec label="只有图标 → 正圆 · Chip 32 / sm 24">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="secondary" aria-label="新建"><Icons.PlusIcon className="h-4 w-4" /></Button>
+                        <Chip><Icons.TagIcon className="h-4 w-4" />标签</Chip>
+                        <Chip selected><Icons.CheckIcon className="h-4 w-4" />已选</Chip>
+                        <Chip size="sm"><Icons.PlusIcon className="h-3 w-3" />添加</Chip>
+                    </div>
+                </Spec>
+                <Spec label="Badge 24 · 圆点在端圆中心">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="success" dot>运行中</Badge>
+                        <Badge variant="warning" dot live>等待决策</Badge>
+                        <Badge variant="info">Fable 5.2</Badge>
+                    </div>
+                </Spec>
+                <Spec label="设置胶囊 · 紧凑（0.3125h）尾部箭头同心">
+                    <div className="flex flex-wrap items-center gap-1">
+                        <SwitchChip title="发送方式" valueLabel="直接发送" onToggle={() => undefined} />
+                        <SwitchChip title="模式" valueLabel="Plan" onToggle={() => undefined} />
+                    </div>
+                </Spec>
+            </div>
         </div>
     )
 }

@@ -568,7 +568,9 @@ function SessionsPage() {
                         type="button"
                         {...allTagsPressHandlers}
                         style={{ WebkitTouchCallout: 'none' }}
-                        className={`${tagChipClass(selectedSessionTag === null)} select-none justify-center px-2.5`}
+                        className={`${tagChipClass(selectedSessionTag === null)} select-none justify-center`}
+                        data-lead="icon"
+                        data-trail="icon"
                         aria-label={t('sessions.tags.all')}
                         aria-pressed={selectedSessionTag === null}
                         title={t('sessions.tags.allHint')}

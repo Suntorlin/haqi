@@ -118,7 +118,7 @@ function HistoryLoadMoreControl(props: { loading: boolean; hasMore: boolean; onL
         return null
     }
 
-    const controlClass = 'mx-auto inline-flex h-7 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs'
+    const controlClass = 'capsule mx-auto inline-flex items-center justify-center text-xs [--cap-h:1.75rem]'
 
     if (props.loading) {
         return (
@@ -126,6 +126,7 @@ function HistoryLoadMoreControl(props: { loading: boolean; hasMore: boolean; onL
                 <div
                     role="status"
                     aria-live="polite"
+                    data-lead="icon"
                     className={`${controlClass} bg-[var(--social-primary)] text-[var(--social-primary-fg)]`}
                 >
                     <Spinner size="sm" label={null} className="text-current" />
