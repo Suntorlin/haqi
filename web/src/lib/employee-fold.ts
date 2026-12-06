@@ -6,10 +6,13 @@ import { isTaskOpen } from '@/lib/tasks'
  *
  * The employee's main session is the parent row. Task sessions, clones and earlier main sessions fold under it,
  * whatever folder they run in. A child that waits on the user stays visible under the parent while it is folded.
+ *
+ * The list shows only current work: sub-sessions that are online, grouped by their open task. Offline sub-sessions
+ * are history (many tasks stay "active" long after their last session stopped); the employee page shows them.
  */
 
-/** A child's section under the parent: one per task, then clones, finished tasks and earlier main sessions. */
-export type FoldSectionKind = 'task' | 'clones' | 'done-tasks' | 'past-mains'
+/** A child's section under the parent: one per open task, then online clones, then other online sessions. Only online children. */
+export type FoldSectionKind = 'task' | 'clones' | 'live'
 
 export type FoldChildState = 'waiting' | 'running' | 'queued' | 'done' | 'stopped' | 'idle'
 
@@ -38,8 +41,11 @@ export type EmployeeFamily = {
     parent: SessionSummary
     /** True when `parent` is a stub that stands for the employee page. */
     stub: boolean
+    /** Children of the sections: the current work. */
     children: FoldChild[]
     sections: FoldSection[]
+    /** Children that are history (finished tasks, stopped clones, earlier mains). Only the employee page lists them. */
+    history: FoldChild[]
     /** Children that wait on the user (live approval requests). */
     attention: FoldChild[]
     /** Children online now. */
@@ -96,11 +102,10 @@ function isClone(session: SessionSummary): boolean {
 }
 
 function roleOf(session: SessionSummary, employee: Employee, kind: FoldSectionKind): string {
-    if (kind === 'clones') return '分'
-    if (kind === 'past-mains') return '主'
+    if (kind === 'clones' || isClone(session)) return '分'
     const title = bareTitle(session, employee)
     for (const [pattern, role] of ROLE_PREFIXES) if (pattern.test(title)) return role
-    return '任'
+    return kind === 'task' ? '任' : '主'
 }
 
 function liveWaiting(session: SessionSummary): boolean {
@@ -164,36 +169,35 @@ function taskBySession(tasks: readonly TaskView[]): Map<string, TaskView> {
     return map
 }
 
-function buildSections(employee: Employee, children: SessionSummary[], taskOf: Map<string, TaskView>): FoldSection[] {
+function buildSections(
+    employee: Employee,
+    children: SessionSummary[],
+    taskOf: Map<string, TaskView>
+): { sections: FoldSection[]; history: FoldChild[] } {
     const openTasks = new Map<string, { task: TaskView; sessions: SessionSummary[] }>()
     const clones: SessionSummary[] = []
-    const doneTasks: Array<{ session: SessionSummary; task: TaskView | null }> = []
-    const pastMains: SessionSummary[] = []
+    const live: SessionSummary[] = []
+    const history: SessionSummary[] = []
     for (const session of children) {
         const task = taskOf.get(session.id) ?? null
-        if (task && isTaskOpen(task)) {
+        if (!session.active) {
+            history.push(session)
+        } else if (task && isTaskOpen(task)) {
             const entry = openTasks.get(task.id) ?? { task, sessions: [] }
             entry.sessions.push(session)
             openTasks.set(task.id, entry)
-        } else if (task) {
-            doneTasks.push({ session, task })
         } else if (isClone(session)) {
             clones.push(session)
-        } else if (TASK_TITLE.test(bareTitle(session, employee))) {
-            // A task session whose task the list does not know (an old or deleted task).
-            doneTasks.push({ session, task: null })
         } else {
-            pastMains.push(session)
+            // Online, but in no open task: a finished task's session or an earlier main that still runs.
+            live.push(session)
         }
     }
 
+    const toChild = (session: SessionSummary, kind: FoldSectionKind, task: TaskView | null): FoldChild =>
+        ({ session, role: roleOf(session, employee, kind), state: childState(session, task) })
     const sections: FoldSection[] = []
-    const withState = (sessions: SessionSummary[], kind: FoldSectionKind, task: (session: SessionSummary) => TaskView | null): FoldChild[] =>
-        sessions.map((session) => ({ session, role: roleOf(session, employee, kind), state: childState(session, task(session)) }))
-    const finish = (section: Omit<FoldSection, 'defaultOpen'> & { open: boolean }): FoldSection => {
-        const { open, ...rest } = section
-        return { ...rest, defaultOpen: open || rest.children.some((child) => child.state === 'waiting') }
-    }
+    const finish = (section: Omit<FoldSection, 'defaultOpen'>): FoldSection => ({ ...section, defaultOpen: true })
 
     const openEntries = [...openTasks.values()].sort((a, b) => b.task.createdAt - a.task.createdAt)
     for (const { task, sessions } of openEntries) {
@@ -203,25 +207,22 @@ function buildSections(employee: Employee, children: SessionSummary[], taskOf: M
             kind: 'task',
             task,
             // Planner → executors → merge → review: the order they were started in.
-            children: withState([...sessions].sort(byCreation), 'task', () => task),
+            children: [...sessions].sort(byCreation).map((session) => toChild(session, 'task', task)),
             progress: subtasks.length > 0
                 ? { done: subtasks.filter((subtask) => subtask.state === 'done').length, total: subtasks.length }
-                : null,
-            open: true
+                : null
         }))
     }
     if (clones.length > 0) {
-        sections.push(finish({ key: 'clones', kind: 'clones', task: null, children: withState(clones.sort(byRecency), 'clones', () => null), progress: null, open: false }))
+        sections.push(finish({ key: 'clones', kind: 'clones', task: null, children: clones.sort(byRecency).map((session) => toChild(session, 'clones', null)), progress: null }))
     }
-    if (doneTasks.length > 0) {
-        const sessions = doneTasks.map((entry) => entry.session).sort(byRecency)
-        const tasks = new Map(doneTasks.map((entry) => [entry.session.id, entry.task]))
-        sections.push(finish({ key: 'done-tasks', kind: 'done-tasks', task: null, children: withState(sessions, 'done-tasks', (session) => tasks.get(session.id) ?? null), progress: null, open: false }))
+    if (live.length > 0) {
+        sections.push(finish({ key: 'live', kind: 'live', task: null, children: live.sort(byRecency).map((session) => toChild(session, 'live', taskOf.get(session.id) ?? null)), progress: null }))
     }
-    if (pastMains.length > 0) {
-        sections.push(finish({ key: 'past-mains', kind: 'past-mains', task: null, children: withState(pastMains.sort(byRecency), 'past-mains', () => null), progress: null, open: false }))
+    return {
+        sections,
+        history: history.sort(byRecency).map((session) => toChild(session, 'live', taskOf.get(session.id) ?? null))
     }
-    return sections
 }
 
 /**
@@ -252,7 +253,7 @@ export function foldEmployeeSessions(
         const parent = found ?? stubSession(employee, own)
         const childSessions = own.filter((session) => session.id !== parent.id)
         if (childSessions.length === 0) continue
-        const sections = buildSections(employee, childSessions, taskOf)
+        const { sections, history } = buildSections(employee, childSessions, taskOf)
         const children = sections.flatMap((section) => section.children)
         const family: EmployeeFamily = {
             employee,
@@ -260,6 +261,7 @@ export function foldEmployeeSessions(
             stub: !found,
             children,
             sections,
+            history,
             attention: children.filter((child) => child.state === 'waiting'),
             running: childSessions.filter((session) => session.active).length
         }
@@ -308,21 +310,35 @@ export function persistFoldState(state: FoldStateMap): void {
     }
 }
 
-/** One row under a parent: a section header, a child inside an open section, or a waiting child while folded. */
+/**
+ * One row under a parent: a section header, a child, a waiting child while folded (bubble), or the link to the
+ * employee page that holds the history.
+ */
 export type FamilyRow =
     | { kind: 'section'; section: FoldSection; open: boolean }
     | { kind: 'child'; child: FoldChild; bubble: boolean }
+    | { kind: 'history'; count: number }
+
+function selectedHistoryChild(family: EmployeeFamily, selectedSessionId?: string | null): FoldChild | undefined {
+    return selectedSessionId ? family.history.find((child) => child.session.id === selectedSessionId) : undefined
+}
+
+/** True when the parent row has something to unfold: current work, or a history session that is open now. */
+export function canExpandFamily(family: EmployeeFamily, selectedSessionId?: string | null): boolean {
+    return family.children.length > 0 || Boolean(selectedHistoryChild(family, selectedSessionId))
+}
 
 /**
  * The rows under one parent. Folded: only the children that wait on the user (they bubble up). Unfolded: each
- * section header, and the children of the open sections. A selected child unfolds its family and its section.
+ * section header, the children of the open sections, and a link to the history. A selected child unfolds its
+ * family and its section; a selected history session shows under the sections until another session is opened.
  */
 export function familyRows(family: EmployeeFamily, state: FamilyFoldState | undefined, selectedSessionId?: string | null): FamilyRow[] {
     const selectedSection = selectedSessionId
         ? family.sections.find((section) => section.children.some((child) => child.session.id === selectedSessionId))
         : undefined
-    const expanded = state?.expanded ?? Boolean(selectedSection)
-    if (!expanded && !selectedSection) {
+    const selectedHistory = selectedHistoryChild(family, selectedSessionId)
+    if (!isFamilyExpanded(family, state, selectedSessionId)) {
         return family.attention.map((child) => ({ kind: 'child', child, bubble: true }))
     }
     const rows: FamilyRow[] = []
@@ -331,12 +347,19 @@ export function familyRows(family: EmployeeFamily, state: FamilyFoldState | unde
         rows.push({ kind: 'section', section, open })
         if (open) for (const child of section.children) rows.push({ kind: 'child', child, bubble: false })
     }
+    if (selectedHistory) rows.push({ kind: 'child', child: selectedHistory, bubble: false })
+    if (family.history.length > 0) rows.push({ kind: 'history', count: family.history.length })
     return rows
 }
 
 export function isFamilyExpanded(family: EmployeeFamily, state: FamilyFoldState | undefined, selectedSessionId?: string | null): boolean {
-    if (state?.expanded !== undefined) return state.expanded
-    return Boolean(selectedSessionId && family.children.some((child) => child.session.id === selectedSessionId))
+    if (!canExpandFamily(family, selectedSessionId)) return false
+    const selected = Boolean(selectedSessionId && (
+        family.children.some((child) => child.session.id === selectedSessionId) || selectedHistoryChild(family, selectedSessionId)
+    ))
+    // Opening a child unfolds its family even when the user folded it earlier.
+    if (selected) return true
+    return state?.expanded ?? false
 }
 
 /** Parents with a waiting child go first; the rest keep their order. */

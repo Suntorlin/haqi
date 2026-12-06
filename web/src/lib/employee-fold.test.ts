@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Employee, SessionSummary, TaskView } from '@/types/api'
-import { attentionFirst, familyOnline, familyRows, foldEmployeeSessions, isEmployeeStub } from './employee-fold'
+import { attentionFirst, canExpandFamily, familyOnline, familyRows, foldEmployeeSessions, isEmployeeStub, isFamilyExpanded } from './employee-fold'
 
 function employee(overrides: Partial<Employee> = {}): Employee {
     return {
@@ -80,13 +80,14 @@ function task(id: string, status: TaskView['status'], members: string[], subtask
 }
 
 describe('foldEmployeeSessions', () => {
-    it('keeps the main session as the parent and folds task sessions, clones and earlier mains under it', () => {
+    it('keeps the main session as the parent; online children are sections by task, offline ones are history', () => {
         const sessions = [
             session('mine', { employeeId: null, name: '我自己的会话' }),
             session('old-main', { name: 'Sanatouter' }),
             session('plan', { name: '规划 · 套餐上线' }),
             session('exec', { name: '执行 · 接口', active: true, path: '/dev/sa-worktrees/task-1' }),
-            session('clone', { name: '🧭 Sanatouter · 模型验证', tags: ['employee:e1', 'employee-clone'] }),
+            session('clone', { name: '🧭 Sanatouter · 模型验证', tags: ['employee:e1', 'employee-clone'], active: true }),
+            session('old-clone', { name: '🧭 Sanatouter · 旧分身', tags: ['employee:e1', 'employee-clone'] }),
             session('main', { name: 'Sanatouter' })
         ]
         const fold = foldEmployeeSessions(sessions, [employee()], [task('t1', 'active', ['plan', 'exec'], [{ sessionId: 'exec', state: 'running' }])])
@@ -94,13 +95,14 @@ describe('foldEmployeeSessions', () => {
         expect(fold.sessions.map((s) => s.id)).toEqual(['mine', 'main'])
         const family = fold.families.get('main')!
         expect(family.stub).toBe(false)
-        expect(family.running).toBe(1)
+        expect(family.running).toBe(2)
         expect(family.sections.map((section) => [section.kind, section.children.map((child) => child.session.id), section.defaultOpen])).toEqual([
-            ['task', ['plan', 'exec'], true],
-            ['clones', ['clone'], false],
-            ['past-mains', ['old-main'], false]
+            ['task', ['exec'], true],
+            ['clones', ['clone'], true]
         ])
-        expect(family.sections[0].children.map((child) => child.role)).toEqual(['规', '执'])
+        expect(family.history.map((child) => [child.session.id, child.role])).toEqual([['old-clone', '分'], ['plan', '规'], ['old-main', '主']])
+        expect(fold.parentOf.get('old-main')).toBe('main')
+        expect(family.sections[0].children.map((child) => child.role)).toEqual(['执'])
         expect(family.sections[0].progress).toEqual({ done: 0, total: 1 })
         expect(family.sections[1].children[0].role).toBe('分')
         expect(fold.parentOf.get('exec')).toBe('main')
@@ -110,7 +112,8 @@ describe('foldEmployeeSessions', () => {
         const sessions = [session('a', { name: 'Sanatouter' }), session('b', { name: 'Sanatouter' }), session('exec', { name: '执行 · x' })]
         const fold = foldEmployeeSessions(sessions, [employee({ mainSessionId: null })], [])
         expect(fold.families.has('b')).toBe(true)
-        expect(fold.families.get('b')!.sections.map((section) => section.kind)).toEqual(['done-tasks', 'past-mains'])
+        expect(fold.families.get('b')!.sections).toEqual([])
+        expect(fold.families.get('b')!.history.map((child) => child.session.id)).toEqual(['exec', 'a'])
     })
 
     it('adds a stub parent when only task sessions and clones are in the list', () => {
@@ -128,19 +131,19 @@ describe('foldEmployeeSessions', () => {
         expect(fold.families.size).toBe(0)
     })
 
-    it('puts sessions of a closed task under finished tasks', () => {
-        const sessions = [session('main'), session('rev', { name: '评审 · x' })]
-        const fold = foldEmployeeSessions(sessions, [employee()], [task('t1', 'done', ['rev'])])
-        const section = fold.families.get('main')!.sections[0]
-        expect(section.kind).toBe('done-tasks')
-        expect(section.children[0].state).toBe('done')
+    it('puts sessions of a closed task in the history, unless they are still online', () => {
+        const sessions = [session('main'), session('rev', { name: '评审 · x' }), session('fix', { name: '修复 · x', active: true })]
+        const fold = foldEmployeeSessions(sessions, [employee()], [task('t1', 'done', ['rev', 'fix'])])
+        const family = fold.families.get('main')!
+        expect(family.history.map((child) => [child.session.id, child.state])).toEqual([['rev', 'done']])
+        expect(family.sections.map((section) => [section.kind, section.children.map((child) => child.session.id)])).toEqual([['live', ['fix']]])
     })
 })
 
 describe('familyRows', () => {
     const sessions = [
         session('main'),
-        session('plan', { name: '规划 · x' }),
+        session('plan', { name: '规划 · x', active: true }),
         session('clone', { tags: ['employee-clone'], active: true, pendingRequestsCount: 2 }),
         session('old', { name: 'Sanatouter' })
     ]
@@ -153,11 +156,13 @@ describe('familyRows', () => {
         expect(family.attention.map((child) => child.session.id)).toEqual(['clone'])
     })
 
-    it('shows the sections when unfolded; a section with a waiting child opens by itself', () => {
+    const label = (row: ReturnType<typeof familyRows>[number]) => row.kind === 'section'
+        ? `${row.section.kind}:${row.open}`
+        : row.kind === 'history' ? `history:${row.count}` : row.child.session.id
+
+    it('shows the sections and a link to the history when unfolded', () => {
         const rows = familyRows(family, { expanded: true })
-        expect(rows.map((row) => row.kind === 'section' ? `${row.section.kind}:${row.open}` : row.child.session.id)).toEqual([
-            'task:true', 'plan', 'clones:true', 'clone', 'past-mains:false'
-        ])
+        expect(rows.map(label)).toEqual(['task:true', 'plan', 'clones:true', 'clone', 'history:1'])
     })
 
     it('keeps a section the user closed closed', () => {
@@ -166,9 +171,21 @@ describe('familyRows', () => {
         expect(rows[1]).toMatchObject({ kind: 'section' })
     })
 
-    it('unfolds the family and the section of the selected child', () => {
+    it('unfolds the family and the section of the selected child, even when the user folded it', () => {
+        const rows = familyRows(family, { expanded: false, sections: { 'task:t1': false } }, 'plan')
+        expect(rows.map(label)).toEqual(['task:true', 'plan', 'clones:true', 'clone', 'history:1'])
+    })
+
+    it('shows a selected history session above the history link', () => {
         const rows = familyRows(family, undefined, 'old')
-        expect(rows.some((row) => row.kind === 'child' && row.child.session.id === 'old')).toBe(true)
+        expect(rows.map(label)).toEqual(['task:true', 'plan', 'clones:true', 'clone', 'old', 'history:1'])
+    })
+
+    it('has nothing to unfold when every child is history', () => {
+        const quiet = foldEmployeeSessions([session('main'), session('gone', { name: 'Sanatouter' })], [employee()], []).families.get('main')!
+        expect(canExpandFamily(quiet)).toBe(false)
+        expect(isFamilyExpanded(quiet, { expanded: true })).toBe(false)
+        expect(familyRows(quiet, { expanded: true })).toEqual([])
     })
 
     it('counts a parent online while a child runs, and puts waiting parents first', () => {

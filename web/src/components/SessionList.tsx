@@ -71,6 +71,7 @@ import {
     bareTitle,
     familyOnline,
     familyRows,
+    canExpandFamily,
     foldEmployeeSessions,
     isFamilyExpanded,
     loadFoldState,
@@ -132,6 +133,11 @@ type SessionListRow =
         family: EmployeeFamily
         child: FoldChild
         bubble: boolean
+    }
+    | {
+        type: 'family-history'
+        family: EmployeeFamily
+        count: number
     }
 
 export type NewSessionPreset = {
@@ -414,6 +420,9 @@ function SessionItem(props: {
     sortable?: boolean
     /** An employee's parent row: its avatar also shows the sub-sessions that run or wait on the user. */
     family?: EmployeeFamily
+    /** Parent row only: the sub-sessions are unfolded. The avatar's count badge folds and unfolds them. */
+    familyExpanded?: boolean
+    onToggleFamily?: () => void
 }) {
     const { t, locale } = useTranslation()
     const { session: s, onSelect, showPath = true, api, availableTags = [], selected = false, density, forceOffline = false, variant = 'default', sortable = true } = props
@@ -588,14 +597,20 @@ function SessionItem(props: {
                         style={{ WebkitTouchCallout: 'none' }}
                         aria-current={selected ? 'page' : undefined}
                         avatar={(
-                            <SessionAvatar
-                                session={s}
-                                size={44}
-                                ring={waitingTotal > 0 ? 'pending' : effectiveThinking || familyLive ? 'live' : null}
-                                muted={!effectiveActive && !familyLive}
-                                badgeCount={waitingTotal}
-                                unread={unreadSessions.has(s.id)}
-                            />
+                            <FamilyAvatarToggle
+                                family={family && props.onToggleFamily && (family.children.length > 0 || props.familyExpanded) ? family : undefined}
+                                expanded={props.familyExpanded ?? false}
+                                onToggle={props.onToggleFamily}
+                            >
+                                <SessionAvatar
+                                    session={s}
+                                    size={44}
+                                    ring={waitingTotal > 0 ? 'pending' : effectiveThinking || familyLive ? 'live' : null}
+                                    muted={!effectiveActive && !familyLive}
+                                    badgeCount={waitingTotal}
+                                    unread={unreadSessions.has(s.id)}
+                                />
+                            </FamilyAvatarToggle>
                         )}
                         title={sessionName}
                         titleClassName={effectiveActive || familyLive ? 'font-semibold' : undefined}
@@ -841,8 +856,7 @@ function sectionLabel(section: FoldSection, t: (key: string, params?: Record<str
     switch (section.kind) {
         case 'task': return t('employeeFold.section.task', { name: section.task?.name ?? '' })
         case 'clones': return t('employeeFold.section.clones')
-        case 'done-tasks': return t('employeeFold.section.doneTasks')
-        case 'past-mains': return t('employeeFold.section.pastMains')
+        case 'live': return t('employeeFold.section.live')
     }
 }
 
@@ -940,8 +954,75 @@ function FamilyChildRow(props: {
     )
 }
 
+/**
+ * The avatar of an employee's parent row. A count badge on its lower right shows how many sub-sessions are current
+ * work; tapping the avatar folds or unfolds them, and the rest of the row opens the main session. No badge, no toggle.
+ */
+function FamilyAvatarToggle(props: { family?: EmployeeFamily; expanded: boolean; onToggle?: () => void; children: ReactNode }) {
+    const { t } = useTranslation()
+    const { family, onToggle } = props
+    if (!family || !onToggle) return <>{props.children}</>
+    const toggle = (event: { stopPropagation: () => void; preventDefault: () => void }) => {
+        event.stopPropagation()
+        event.preventDefault()
+        onToggle()
+    }
+    return (
+        <span
+            role="button"
+            tabIndex={0}
+            aria-expanded={props.expanded}
+            aria-label={t('employeeFold.children', { n: family.children.length })}
+            title={t('employeeFold.toggle')}
+            onClick={toggle}
+            // The row opens the session on mouse up / touch end (its long-press hook): keep those off the avatar.
+            onMouseDown={(event) => event.stopPropagation()}
+            onMouseUp={(event) => event.stopPropagation()}
+            onTouchStart={(event) => event.stopPropagation()}
+            onTouchEnd={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') toggle(event)
+            }}
+            className="relative inline-flex shrink-0 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg)]"
+        >
+            {props.children}
+            <span
+                className={cn(
+                    'absolute -bottom-1 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center gap-px rounded-full px-1 text-[10px] font-semibold tabular-nums leading-none shadow-[0_0_0_2px_var(--social-surface)] transition-colors',
+                    props.expanded
+                        ? 'bg-[var(--social-fg)] text-[var(--social-surface)]'
+                        : 'bg-[var(--social-muted)] text-[var(--social-fg)]'
+                )}
+                aria-hidden="true"
+            >
+                {family.children.length}
+                <DisclosureIcon className="h-2 w-2" open={props.expanded} />
+            </span>
+        </span>
+    )
+}
+
+/** The last row under an unfolded parent: finished sub-sessions live on the employee page. */
+function FamilyHistoryRow(props: { family: EmployeeFamily; count: number; feed: boolean }) {
+    const { t } = useTranslation()
+    const navigate = useNavigate()
+    const { employee } = props.family
+    return (
+        <div className={familyIndent(props.feed)}>
+            <button
+                type="button"
+                onClick={() => void navigate({ to: '/employees/$employeeId', params: { employeeId: employee.id } })}
+                className="flex w-full items-center gap-1.5 border-l-2 border-[var(--social-border)] py-1.5 pl-3 text-left text-caption text-[var(--social-fg-muted)] transition-colors hover:text-[var(--social-fg)]"
+            >
+                <span className="min-w-0 flex-1">{t('employeeFold.history', { n: props.count })}</span>
+                <span className="shrink-0" aria-hidden="true">›</span>
+            </button>
+        </div>
+    )
+}
+
 /** The parent row of an employee whose main session is not in the list: it opens the employee page. */
-function EmployeeStubRow(props: { family: EmployeeFamily; feed: boolean }) {
+function EmployeeStubRow(props: { family: EmployeeFamily; feed: boolean; expanded: boolean; onToggle: () => void }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { employee } = props.family
@@ -952,6 +1033,11 @@ function EmployeeStubRow(props: { family: EmployeeFamily; feed: boolean }) {
             onClick={() => void navigate({ to: '/employees/$employeeId', params: { employeeId: employee.id } })}
             className="session-list-item focus-visible:outline-none"
             avatar={(
+                <FamilyAvatarToggle
+                    family={props.family.children.length > 0 || props.expanded ? props.family : undefined}
+                    expanded={props.expanded}
+                    onToggle={props.onToggle}
+                >
                 <span className={cn(
                     'relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--social-muted)] text-xl',
                     waiting > 0 ? 'ring-2 ring-[var(--social-warning)] ring-offset-2 ring-offset-[var(--social-surface)]'
@@ -962,6 +1048,7 @@ function EmployeeStubRow(props: { family: EmployeeFamily; feed: boolean }) {
                         <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--social-danger)] px-1 text-[10px] font-semibold text-white">{waiting}</span>
                     ) : null}
                 </span>
+                </FamilyAvatarToggle>
             )}
             title={employee.name}
             titleClassName={live ? 'font-semibold' : undefined}
@@ -1200,7 +1287,9 @@ function useFoldState(): [FoldStateMap, (update: (prev: FoldStateMap) => FoldSta
 function familyListRow(family: EmployeeFamily, row: FamilyRow): SessionListRow {
     return row.kind === 'section'
         ? { type: 'family-section', family, section: row.section, open: row.open }
-        : { type: 'family-child', family, child: row.child, bubble: row.bubble }
+        : row.kind === 'history'
+            ? { type: 'family-history', family, count: row.count }
+            : { type: 'family-child', family, child: row.child, bubble: row.bubble }
 }
 
 export function SessionList(props: {
@@ -1479,6 +1568,8 @@ export function SessionList(props: {
                                         ? `family:${row.family.employee.id}:${row.section.key}`
                                     : row.type === 'family-child'
                                         ? `family:${row.family.employee.id}:${row.bubble ? 'bubble' : 'child'}:${row.child.session.id}`
+                                    : row.type === 'family-history'
+                                        ? `family:${row.family.employee.id}:history`
                                     : `session:${row.session.id}`
                             )}
                             itemContent={(_, row) => {
@@ -1564,6 +1655,10 @@ export function SessionList(props: {
                                     )
                                 }
 
+                                if (row.type === 'family-history') {
+                                    return <FamilyHistoryRow family={row.family} count={row.count} feed={feed} />
+                                }
+
                                 if (row.type === 'family-child') {
                                     return (
                                         <FamilyChildRow
@@ -1581,7 +1676,12 @@ export function SessionList(props: {
                                 return (
                                     <div className={feed ? '' : 'border-b border-[var(--social-divider)]'}>
                                         {family?.stub ? (
-                                            <EmployeeStubRow family={family} feed={feed} />
+                                            <EmployeeStubRow
+                                                family={family}
+                                                feed={feed}
+                                                expanded={row.familyExpanded ?? false}
+                                                onToggle={() => toggleFamily(family, row.familyExpanded ?? false)}
+                                            />
                                         ) : (
                                             <SessionItem
                                                 session={row.session}
@@ -1595,9 +1695,11 @@ export function SessionList(props: {
                                                 variant={props.itemVariant}
                                                 sortable={!row.snoozed}
                                                 family={family}
+                                                familyExpanded={row.familyExpanded ?? false}
+                                                onToggleFamily={family ? () => toggleFamily(family, row.familyExpanded ?? false) : undefined}
                                             />
                                         )}
-                                        {family ? (
+                                        {family && !feed && canExpandFamily(family, selectedSessionId) ? (
                                             <FamilyFoldChip
                                                 family={family}
                                                 expanded={row.familyExpanded ?? false}
@@ -1621,6 +1723,7 @@ type FeedRow =
     | { type: 'session'; session: SessionSummary; family?: EmployeeFamily; familyExpanded?: boolean }
     | { type: 'family-section'; family: EmployeeFamily; section: FoldSection; open: boolean }
     | { type: 'family-child'; family: EmployeeFamily; child: FoldChild; bubble: boolean }
+    | { type: 'family-history'; family: EmployeeFamily; count: number }
     | { type: 'offline-section' }
     | { type: 'snoozed-section' }
 
@@ -1703,7 +1806,9 @@ export function SessionFeed(props: {
                 { type: 'session', session, family, familyExpanded: isFamilyExpanded(family, state, props.selectedSessionId) },
                 ...familyRows(family, state, props.selectedSessionId).map((row): FeedRow => row.kind === 'section'
                     ? { type: 'family-section', family, section: row.section, open: row.open }
-                    : { type: 'family-child', family, child: row.child, bubble: row.bubble })
+                    : row.kind === 'history'
+                        ? { type: 'family-history', family, count: row.count }
+                        : { type: 'family-child', family, child: row.child, bubble: row.bubble })
             ]
         }
         return [
@@ -1745,6 +1850,8 @@ export function SessionFeed(props: {
                         ? `family:${row.family.employee.id}:${row.section.key}`
                         : row.type === 'family-child'
                             ? `family:${row.family.employee.id}:${row.bubble ? 'bubble' : 'child'}:${row.child.session.id}`
+                            : row.type === 'family-history'
+                                ? `family:${row.family.employee.id}:history`
                             : row.type === 'snoozed-section' ? '__snoozed__' : '__offline__'}
                 itemContent={(_, row) => !row ? null : row.type === 'family-section' ? (
                     <FamilySectionRow
@@ -1753,6 +1860,8 @@ export function SessionFeed(props: {
                         feed
                         onToggle={() => toggleFamilySection(row.family, row.section.key, row.open)}
                     />
+                ) : row.type === 'family-history' ? (
+                    <FamilyHistoryRow family={row.family} count={row.count} feed />
                 ) : row.type === 'family-child' ? (
                     <FamilyChildRow
                         family={row.family}
@@ -1785,7 +1894,12 @@ export function SessionFeed(props: {
                 ) : row.family ? (
                     <div>
                         {row.family.stub ? (
-                            <EmployeeStubRow family={row.family} feed />
+                            <EmployeeStubRow
+                                family={row.family}
+                                feed
+                                expanded={row.familyExpanded ?? false}
+                                onToggle={() => toggleFamily(row.family!, row.familyExpanded ?? false)}
+                            />
                         ) : (
                             <SessionItem
                                 session={row.session}
@@ -1798,14 +1912,10 @@ export function SessionFeed(props: {
                                 variant="feed"
                                 sortable={false}
                                 family={row.family}
+                                familyExpanded={row.familyExpanded ?? false}
+                                onToggleFamily={() => toggleFamily(row.family!, row.familyExpanded ?? false)}
                             />
                         )}
-                        <FamilyFoldChip
-                            family={row.family}
-                            expanded={row.familyExpanded ?? false}
-                            feed
-                            onToggle={() => toggleFamily(row.family!, row.familyExpanded ?? false)}
-                        />
                     </div>
                 ) : (
                     <SessionItem

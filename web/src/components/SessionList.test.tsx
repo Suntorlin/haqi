@@ -455,21 +455,42 @@ describe('Employee sub-sessions fold under the employee row', () => {
         updateProjectOfflineSettings: vi.fn(async ({ directories }: { directories: string[] }) => ({ directories }))
     })
 
-    it('feed: one row per employee, the waiting child bubbles up, the chip unfolds the rest', async () => {
+    it('feed: one row per employee, the waiting child bubbles up, the avatar badge unfolds the rest', async () => {
         const onSelect = vi.fn()
         renderWithProviders(<SessionFeed sessions={sessions()} snoozedSessions={[]} onSelect={onSelect} api={api() as any} />)
 
         const chip = await screen.findByRole('button', { name: /2 sub-sessions/ })
         expect(chip).toHaveAttribute('aria-expanded', 'false')
+        expect(screen.queryByText(/sub-sessions/)).toBeNull()
         expect(screen.getByText('My Own Chat')).toBeInTheDocument()
         expect(screen.queryByText('执行 · Plan API')).not.toBeInTheDocument()
         // The child that waits on the user shows while folded.
         fireEvent.click(screen.getByRole('button', { name: /评审 · Pricing/ }))
         expect(onSelect).toHaveBeenCalledWith('review')
 
+        onSelect.mockClear()
+        fireEvent.mouseDown(chip)
+        fireEvent.mouseUp(chip)
         fireEvent.click(chip)
         await waitFor(() => expect(screen.getByText('执行 · Plan API')).toBeInTheDocument())
+        // Tapping the avatar unfolds; it does not open the main session.
+        expect(onSelect).not.toHaveBeenCalled()
+        expect(chip).toHaveAttribute('aria-expanded', 'true')
         expect(JSON.parse(localStorage.getItem('haqi.employeeFold.v1') ?? '{}')).toEqual({ e1: { expanded: true } })
+    })
+
+    it('feed: stopped sub-sessions leave the list; the unfolded family links to the employee page', async () => {
+        const list = [
+            ...sessions(),
+            createSession({ id: 'old-clone', active: false, metadata: { path: '/w/sa', name: '🧭 Sanatouter · 旧分身', machineId: 'm', employeeId: 'e1', tags: ['employee-clone'] } }),
+            createSession({ id: 'old-main', active: false, metadata: { path: '/w/sa', name: 'Sanatouter', machineId: 'm', employeeId: 'e1' } })
+        ]
+        localStorage.setItem('haqi.employeeFold.v1', JSON.stringify({ e1: { expanded: true } }))
+        renderWithProviders(<SessionFeed sessions={list} snoozedSessions={[]} onSelect={vi.fn()} api={api() as any} />)
+
+        await screen.findByRole('button', { name: /2 sub-sessions/ })
+        expect(screen.getByRole('button', { name: /All history \(2\)/ })).toBeInTheDocument()
+        expect(screen.queryByText('旧分身')).toBeNull()
     })
 
     it('project list: children in another folder fold under the employee row too', async () => {
