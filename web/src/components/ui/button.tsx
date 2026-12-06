@@ -2,14 +2,16 @@ import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
+import { capsuleEnds, capsuleEndsOfSlot } from './capsule'
 
 /**
- * The one button. Pill-shaped, 44px tall by default (Apple HIG touch target); `sm` is the dense
+ * The one button. A capsule, 44px tall by default (Apple HIG touch target); `sm` is the dense
  * 36px size for desktop toolbars and table rows; `xs` is 28px inside content, padded to a 44px hit area.
- * One primary (filled) button per view.
+ * One primary (filled) button per view. Height, insets and gap come from `.capsule` (`--cap-h`): an
+ * icon at either end nests concentric with the round end; set a size with `[--cap-h:…]`, not h-/px-.
  */
 export const buttonVariants = cva(
-    'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full font-semibold transition-[background-color,opacity,transform] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--social-surface)] disabled:pointer-events-none disabled:opacity-40 [-webkit-tap-highlight-color:transparent]',
+    'capsule inline-flex shrink-0 items-center justify-center whitespace-nowrap font-semibold transition-[background-color,opacity,transform] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--social-surface)] disabled:pointer-events-none disabled:opacity-40 [-webkit-tap-highlight-color:transparent]',
     {
         variants: {
             variant: {
@@ -20,11 +22,11 @@ export const buttonVariants = cva(
                 destructive: 'bg-[var(--social-danger)] text-[var(--social-on-accent)] hover:opacity-90'
             },
             size: {
-                default: 'h-11 px-5 text-body',
-                sm: 'h-9 px-4 text-footnote',
+                default: '[--cap-h:2.75rem] text-body',
+                sm: '[--cap-h:2.25rem] text-footnote',
                 // Inline in content (voice strip, process list): 28px visual, still a 44px hit area.
-                xs: "relative h-7 px-3 text-footnote after:absolute after:-inset-2 after:content-['']",
-                lg: 'h-12 px-6 text-headline'
+                xs: "relative [--cap-h:1.75rem] text-footnote after:absolute after:-inset-2 after:content-['']",
+                lg: '[--cap-h:3rem] text-headline'
             }
         },
         defaultVariants: {
@@ -43,10 +45,12 @@ export interface ButtonProps
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     ({ className, variant, size, asChild = false, ...props }, ref) => {
         const Comp = asChild ? Slot : 'button'
+        const ends = asChild ? capsuleEndsOfSlot(props.children) : capsuleEnds(props.children)
         return (
             <Comp
                 className={cn(buttonVariants({ variant, size, className }))}
                 ref={ref}
+                {...ends}
                 {...props}
             />
         )

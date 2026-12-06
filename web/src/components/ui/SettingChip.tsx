@@ -14,8 +14,9 @@ export type ChoiceGroup<T extends string> = {
     onChange: (value: T) => void
 }
 
-// Borderless like the rest of the composer toolbar; the open chip keeps its hover fill.
-const chipClass = `relative flex h-8 min-w-0 max-w-[16rem] shrink-0 items-center gap-1 rounded-full pl-2.5 pr-2 text-footnote after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] text-[var(--social-fg-muted)] transition-colors hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)] aria-expanded:bg-[var(--social-muted)] aria-expanded:text-[var(--social-fg)] disabled:opacity-40`
+// Borderless like the rest of the composer toolbar; the open chip keeps its hover fill. A dense capsule
+// (text inset 0.3125h): the trailing 14px chevron / swap glyph sits at the centre of the round end.
+const chipClass = `capsule capsule-dense [--cap-h:2rem] [--cap-icon:0.875rem] relative flex min-w-0 max-w-[16rem] shrink-0 items-center text-footnote after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] text-[var(--social-fg-muted)] transition-[background-color,color,transform] duration-150 hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)] active:scale-[0.97] active:bg-[var(--social-muted)] aria-expanded:bg-[var(--social-muted)] aria-expanded:text-[var(--social-fg)] disabled:opacity-40 [-webkit-tap-highlight-color:transparent]`
 
 /**
  * One conversation setting shown as its current value. Tapping opens only that setting: a small
@@ -56,6 +57,7 @@ export function SettingChip<T extends string>(props: {
                 aria-expanded={open}
                 aria-label={`${props.title} ${props.valueLabel}`}
                 title={props.title}
+                data-trail="icon"
                 className={chipClass}
             >
                 <FitText kind="label" lines={1} text={props.valueLabel} candidates={props.valueCandidates} />
@@ -106,7 +108,7 @@ export function ToggleChip(props: { label: string; title?: string; pressed: bool
             aria-pressed={props.pressed}
             title={props.title}
             className={cn(
-                'flex h-8 shrink-0 items-center rounded-full px-2.5 text-footnote transition-colors disabled:opacity-40',
+                'capsule capsule-dense [--cap-h:2rem] flex shrink-0 items-center text-footnote transition-[background-color,color,transform] duration-150 active:scale-[0.97] disabled:opacity-40 [-webkit-tap-highlight-color:transparent]',
                 props.pressed
                     ? 'bg-[var(--social-primary)] text-[var(--social-primary-fg)]'
                     : 'text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)]'
@@ -126,6 +128,7 @@ export function SwitchChip(props: { valueLabel: string; valueCandidates?: Readon
             disabled={props.disabled}
             aria-label={`${props.title} ${props.valueLabel}`}
             title={props.title}
+            data-trail="icon"
             className={chipClass}
         >
             <FitText kind="label" lines={1} text={props.valueLabel} candidates={props.valueCandidates} />

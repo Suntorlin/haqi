@@ -55,24 +55,26 @@ function Span(props: { span: TimelineSpan; window: number; thin?: boolean; onDec
             <span className={cn('absolute top-1/2 h-2 -translate-y-1/2 rounded-full', SPAN_TONE[span.state])} style={place(span.from, span.to, props.window)} />
         )
     }
-    const className = cn('absolute top-1/2 flex h-7 -translate-y-1/2 items-center gap-1.5 overflow-hidden rounded-full px-3 text-left text-footnote font-semibold', SPAN_TONE[span.state])
+    // A capsule: the live dot and the trailing chevron each sit at the centre of their round end.
+    const live = span.state === 'live'
+    const className = cn('capsule absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden text-left text-footnote font-semibold [--cap-h:1.75rem] [--cap-icon:0.875rem]', live && '[--cap-icon:0.375rem]', SPAN_TONE[span.state])
     const body = (
         <>
-            {span.state === 'live' ? <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--social-badge)]" /> : null}
+            {live ? <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--social-badge)]" /> : null}
             <SpanLabel text={span.label} />
         </>
     )
     if (span.state === 'wait' && props.onDecide) {
         // The waiting stretch is itself the way to the decision: tap it to open the card.
         return (
-            <button type="button" onClick={props.onDecide} aria-label={`${span.label} · ${t('report.timeline.decide')}`} className={cn(className, 'pr-1.5 transition-opacity active:opacity-70')} style={place(span.from, span.to, props.window)}>
+            <button type="button" onClick={props.onDecide} aria-label={`${span.label} · ${t('report.timeline.decide')}`} data-trail="icon" className={cn(className, 'transition-opacity active:opacity-70')} style={place(span.from, span.to, props.window)}>
                 {body}
                 <ChevronRightIcon className="h-3.5 w-3.5 shrink-0" />
             </button>
         )
     }
     return (
-        <span className={className} style={place(span.from, span.to, props.window)} title={span.label}>
+        <span data-lead={live ? 'icon' : undefined} className={className} style={place(span.from, span.to, props.window)} title={span.label}>
             {body}
         </span>
     )
