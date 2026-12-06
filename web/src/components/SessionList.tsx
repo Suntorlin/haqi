@@ -60,8 +60,11 @@ import { getSnoozeUntil, getUserTags, isSessionPinned, isSessionSnoozed, withUse
 import { formatSnoozeStatus } from '@/lib/session-snooze'
 import { SessionSnoozeDialog } from '@/components/SessionSnoozeDialog'
 import { useSessionPin, useSessionSnooze, useSessionTaskLink } from '@/hooks/mutations/useSessionPin'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTasks } from '@/hooks/queries/useTasks'
 import { isTaskOpen, taskIdsOfSession } from '@/lib/tasks'
+import { preloadSession } from '@/lib/route-preload'
+import { useChatViewMode } from '@/hooks/useChatViewMode'
 import { useNavigate } from '@tanstack/react-router'
 import {
     attentionFirst,
@@ -268,7 +271,7 @@ function flattenSessionRows(
     return rows
 }
 
-type ListHeaderContext = { header?: ReactNode }
+type ListHeaderContext = { header?: ReactNode; empty?: ReactNode }
 
 const SessionListScroller = forwardRef<HTMLDivElement, React.ComponentProps<'div'> & { context?: ListHeaderContext }>(
     function SessionListScroller(props, ref) {
@@ -285,6 +288,16 @@ const SessionListScroller = forwardRef<HTMLDivElement, React.ComponentProps<'div
 
 function ListHeader(props: { context?: ListHeaderContext }) {
     return <>{props.context?.header ?? null}</>
+}
+
+function ListEmptyPlaceholder(props: { context?: ListHeaderContext }) {
+    return <>{props.context?.empty ?? null}</>
+}
+
+const FEED_VIRTUOSO_COMPONENTS = {
+    Scroller: SessionListScroller,
+    Header: ListHeader,
+    EmptyPlaceholder: ListEmptyPlaceholder
 }
 
 function getTodoProgress(session: SessionSummary): { completed: number; total: number } | null {
@@ -439,10 +452,33 @@ function SessionItem(props: {
         s.metadata?.flavor ?? null
     )
     const { sessionQuickArchiveEnabled } = useSessionQuickArchive()
+    const queryClient = useQueryClient()
+    const { viewMode } = useChatViewMode()
     const pinSession = useSessionPin(api)
     const snoozeSession = useSessionSnooze(api)
     const linkTask = useSessionTaskLink(api)
     const { tasks } = useTasks(api)
+
+    const hoverWarmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const cancelHoverWarm = () => {
+        if (hoverWarmTimerRef.current) {
+            clearTimeout(hoverWarmTimerRef.current)
+            hoverWarmTimerRef.current = null
+        }
+    }
+    useEffect(() => cancelHoverWarm, [])
+
+    const warmSession = () => {
+        cancelHoverWarm()
+        preloadSession(s.id, api, queryClient, viewMode)
+    }
+    const scheduleHoverWarm = () => {
+        cancelHoverWarm()
+        hoverWarmTimerRef.current = setTimeout(() => {
+            hoverWarmTimerRef.current = null
+            preloadSession(s.id, api, queryClient, viewMode)
+        }, 80)
+    }
 
     const longPressHandlers = useLongPress({
         onLongPress: (point) => {
@@ -467,11 +503,17 @@ function SessionItem(props: {
     const userTags = getUserTags(s)
     // Editing tags must not drop the pin or the snooze (both are stored as system tags).
     const saveUserTags = (tags: string[]) => setTags(withUserTags(s, tags))
-    const taskIds = taskIdsOfSession(tasks, s.id)
+    const taskIds = useMemo(
+        () => (menuOpen || tasksOpen ? taskIdsOfSession(tasks, s.id) : []),
+        [menuOpen, tasksOpen, tasks, s.id]
+    )
     // Open tasks of the session's own tags first; a done task still shows while the session is in it.
-    const menuTasks = tasks
-        .filter((task) => isTaskOpen(task) || taskIds.includes(task.id))
-        .sort((a, b) => Number(userTags.includes(b.tag)) - Number(userTags.includes(a.tag)))
+    const menuTasks = useMemo(() => {
+        if (!menuOpen && !tasksOpen) return []
+        return tasks
+            .filter((task) => isTaskOpen(task) || taskIds.includes(task.id))
+            .sort((a, b) => Number(userTags.includes(b.tag)) - Number(userTags.includes(a.tag)))
+    }, [menuOpen, tasksOpen, tasks, taskIds, userTags])
     const effectiveActive = forceOffline ? false : s.active
     const effectiveThinking = forceOffline ? false : s.thinking
     const family = props.family
@@ -521,8 +563,15 @@ function SessionItem(props: {
                 }}
                 style={{ transform: CSS.Transform.toString(transform), transition }}
                 className={`group/session-item relative ${isDragging ? 'z-10 bg-[var(--social-surface)] opacity-70' : ''}`}
-                onMouseEnter={() => setIsQuickArchiveVisible(true)}
-                onMouseLeave={() => setIsQuickArchiveVisible(false)}
+                onMouseEnter={() => {
+                    setIsQuickArchiveVisible(true)
+                    scheduleHoverWarm()
+                }}
+                onPointerDown={warmSession}
+                onMouseLeave={() => {
+                    cancelHoverWarm()
+                    setIsQuickArchiveVisible(false)
+                }}
                 onFocusCapture={() => setIsQuickArchiveVisible(true)}
                 onBlurCapture={(event) => {
                     const nextTarget = event.relatedTarget
@@ -1673,7 +1722,10 @@ export function SessionFeed(props: {
         ...prev,
         [family.employee.id]: { ...prev[family.employee.id], sections: { ...prev[family.employee.id]?.sections, [key]: !open } }
     }))
-    const listHeaderContext = useMemo<ListHeaderContext>(() => ({ header: props.listHeader }), [props.listHeader])
+    const listHeaderContext = useMemo<ListHeaderContext>(
+        () => ({ header: props.listHeader, empty: props.empty }),
+        [props.listHeader, props.empty]
+    )
 
     return (
         <div className="flex h-full min-h-0 w-full flex-col">
@@ -1684,11 +1736,7 @@ export function SessionFeed(props: {
                 increaseViewportBy={480}
                 initialItemCount={Math.min(rows.length, 20)}
                 context={listHeaderContext}
-                components={{
-                    Scroller: SessionListScroller,
-                    Header: ListHeader,
-                    EmptyPlaceholder: () => <>{props.empty}</>
-                }}
+                components={FEED_VIRTUOSO_COMPONENTS}
                 computeItemKey={(index, row) => !row
                     ? `missing:${index}`
                     : row.type === 'session'
