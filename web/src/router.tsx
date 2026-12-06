@@ -91,6 +91,9 @@ import { ProgressOrb, type ReportTone } from '@/components/report'
 import { filterSessionsBySearch } from '@/lib/session-search'
 import { tagLabel } from '@/lib/employee-tags'
 import { getUserTags, isSessionPinned, isSessionSnoozed } from '@/lib/session-pins'
+
+const isEmployeeSession = (session: SessionSummary): boolean =>
+    Boolean(session.metadata?.employeeId) || Boolean(session.metadata?.tags?.some((tag) => tag.startsWith('employee:')))
 import { useMinuteClock } from '@/hooks/useMinuteClock'
 import { useSessionPin, useSessionSnooze } from '@/hooks/mutations/useSessionPin'
 import { useArchiveSession } from '@/hooks/mutations/useArchiveSession'
@@ -349,7 +352,8 @@ function SessionsPage() {
             : searched
         if (sessionSearchQuery) return { visibleSessions: tagged, snoozedSessions: [] }
         return {
-            visibleSessions: tagged.filter((session) => !isSessionPinned(session) && !isSessionSnoozed(session, now)),
+            // An employee's session stays in the list even when pinned: the employee row is built from it.
+            visibleSessions: tagged.filter((session) => (!isSessionPinned(session) || isEmployeeSession(session)) && !isSessionSnoozed(session, now)),
             snoozedSessions: tagged.filter((session) => isSessionSnoozed(session, now))
         }
     }, [sessions, sessionSearchQuery, selectedSessionTag, now])
