@@ -20,6 +20,7 @@ import { Virtuoso } from 'react-virtuoso'
 import type { SessionSummary, TaskView } from '@/types/api'
 import type { ApiClient } from '@/api/client'
 import { useLongPress } from '@/hooks/useLongPress'
+import { useSessionPrefetch } from '@/hooks/useSessionPrefetch'
 import { cn } from '@/lib/utils'
 import { FeedRow } from '@/components/ui/FeedRow'
 import { usePlatform } from '@/hooks/usePlatform'
@@ -417,6 +418,7 @@ function SessionItem(props: {
     const linkTask = useSessionTaskLink(api)
     const { tasks } = useTasks(api)
 
+    const prefetchHandlers = useSessionPrefetch(api, s.id)
     const longPressHandlers = useLongPress({
         onLongPress: (point) => {
             haptic.impact('medium')
@@ -489,6 +491,7 @@ function SessionItem(props: {
                 }}
                 style={{ transform: CSS.Transform.toString(transform), transition }}
                 className={`group/session-item relative ${isDragging ? 'z-10 bg-[var(--social-surface)] opacity-70' : ''}`}
+                {...prefetchHandlers}
                 onMouseEnter={() => setIsQuickArchiveVisible(true)}
                 onMouseLeave={() => setIsQuickArchiveVisible(false)}
                 onFocusCapture={() => setIsQuickArchiveVisible(true)}
