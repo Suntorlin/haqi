@@ -152,8 +152,11 @@ pre:hover .copy,.copy:focus{opacity:1}
 tr.blk.has-c td:first-child{box-shadow:inset 4px 0 0 var(--accent)}
 .cbtn{position:absolute;right:-36px;top:2px;width:28px;height:28px;border-radius:50%;border:0;background:var(--pri-bg);color:var(--pri-fg);font-size:14px;cursor:pointer;opacity:0;transition:opacity .15s;display:grid;place-items:center;z-index:2}
 .blk:hover>.cbtn,.cbtn:focus{opacity:1}
-td.cbtd{width:0;padding:0;border:0;position:relative}
+td.cbtd{width:0;min-width:0;padding:0;border:0;position:relative}
 tr.blk .cbtn{right:-34px}
+.stats>.blk>.cbtn,.cards>.blk>.cbtn{right:6px;top:6px}
+.tile.key>.cbtn{background:var(--pri-fg);color:var(--pri-bg)}
+#dclear{display:none}
 @media (hover:none){.cbtn{opacity:.45;right:-30px;width:24px;height:24px;font-size:12px}}
 .notes{margin:4px 0 8px;display:flex;flex-direction:column;gap:4px}
 .note{font-size:13px;background:var(--note);border-radius:10px;padding:6px 10px;cursor:pointer}
@@ -185,7 +188,7 @@ tr.nrow td{border-top:0;padding:0 0 6px}
 @media (max-width:900px){.layout,.layout.has-toc{display:block;padding:16px 12px 120px}nav.toc{display:none}
 .split,.split.media,.split.media:has(>.col.m:last-child){grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery figure img,.gallery figure.shot img{height:180px}
 .timeline .tl-item{grid-template-columns:1fr;gap:0}.bar-row{grid-template-columns:90px 1fr 64px}
-.doc{padding:24px 20px 24px 16px;margin-right:24px;border-radius:20px}h1{font-size:26px}.bar .in{flex-wrap:wrap}.bar .st{flex-basis:100%}}
+.layout,.layout.has-toc{padding:8px 6px 84px}.doc{padding:22px 30px 24px 16px;margin-right:0;border-radius:18px}h1{font-size:26px}.cbtn,tr.blk .cbtn{right:-27px;width:22px;height:22px;font-size:12px}.stats>.blk>.cbtn,.cards>.blk>.cbtn{right:4px;top:4px}.tw{margin-right:-30px;padding-right:30px}.bar .in{padding:8px 10px;gap:6px}.bar .st{font-size:12px;line-height:1.35}.bar .st span{display:block;white-space:nowrap}.bar .st .sep{display:none}.bar .btn{min-height:40px;padding:0 12px;font-size:13px}#clear{display:none}#dclear{display:inline-block;margin-left:auto}#drawer header .x{margin-left:8px}.toast{bottom:68px}}
 @media print{body{background:#fff}.doc{box-shadow:none;padding:0}nav.toc,.bar,.cbtn,#selbtn{display:none!important}}
 `
 
@@ -210,7 +213,7 @@ function toast(t){var el=$('#toast');el.textContent=t;el.classList.add('on');cle
 document.body.appendChild(mk('button',{id:'selbtn',type:'button'},'批注所选'));
 document.body.appendChild(mk('div',{id:'mask'}));
 document.body.appendChild(mk('div',{id:'composer',role:'dialog','aria-label':'写批注'},'<div class="lbl" id="c-where"></div><div class="qt" id="c-quote"></div><textarea id="c-text" placeholder="写下意见、问题或要改成什么（⌘/Ctrl + Enter 保存）"></textarea><div class="row"><button class="btn dan" id="c-del" type="button">删除</button><span style="flex:1"></span><button class="btn sec" id="c-cancel" type="button">取消</button><button class="btn pri" id="c-save" type="button">保存</button></div>'));
-document.body.appendChild(mk('aside',{id:'drawer'},'<header>全部批注与选择<button class="btn sec x" id="dx" type="button">关闭</button></header><div id="dlist"></div>'));
+document.body.appendChild(mk('aside',{id:'drawer'},'<header>全部批注与选择<button class="btn dan" id="dclear" type="button">清空</button><button class="btn sec x" id="dx" type="button">关闭</button></header><div id="dlist"></div>'));
 document.body.appendChild(mk('div',{'class':'bar'},'<div class="in"><div class="st" id="st"></div><button class="btn sec" id="open" type="button">查看全部</button><button class="btn dan" id="clear" type="button">清空</button><button class="btn pri" id="copy" type="button">复制给 Claude</button><button class="btn pri" id="send" type="button" style="display:none">发回会话</button></div>'));
 document.body.appendChild(mk('div',{'class':'toast',id:'toast'}));
 
@@ -359,7 +362,7 @@ function render(){
     var cnt=a.querySelector('.cnt');if(k){if(!cnt){cnt=mk('span',{'class':'cnt'});a.appendChild(cnt)}cnt.textContent=k}else if(cnt)cnt.remove();
   });
   var nD=Object.keys(S.decs).length;
-  $('#st').innerHTML='批注 <b>'+S.comments.length+'</b> 条'+(decs.length?' · 待决已选 <b>'+nD+'</b>/'+decs.length:'');
+  $('#st').innerHTML='<span>批注 <b>'+S.comments.length+'</b> 条</span>'+(decs.length?'<span class="sep"> · </span><span>待决已选 <b>'+nD+'</b>/'+decs.length+'</span>':'');
   $('.bar').classList.toggle('on',S.comments.length>0||decs.length>0);
   renderDrawer();
 }
@@ -406,6 +409,7 @@ $('#send').onclick=function(){
   .catch(function(e){$('#copy').click();toast('没发出去（'+e.message+'），已复制，请粘贴给会话')})
   .then(function(){btn.disabled=false;btn.textContent='发回会话'});
 };
+$('#dclear').onclick=function(){$('#clear').onclick()};
 $('#clear').onclick=function(){if(confirm('清空本页所有批注和选择？')){S={comments:[],decs:{},dnotes:{}};$$('.dnote').forEach(function(i){i.value=''});save();toast('已清空')}};
 render();
 })();`
