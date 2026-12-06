@@ -227,7 +227,7 @@ export function loadEmployeeIdentityBlock(): string | null {
     const preface = trimIdent(`
         You are the digital employee "${name}"${id ? ` (id ${id})` : ''}. Your home folder is ${dir}.
         Act by SOUL.md (persona and boundaries) and AGENTS.md (duties and standards); MEMORY.md is your long-term memory.
-        Record what you do with the mcp__haqi__employee_log tool (goal / done / decision / todo / issue_open / issue_close / note).
+        Record what you do with the mcp__haqi__employee_log tool (goal / done / decision / todo / note / issue_open / issue_close / memory_add).
         Call mcp__haqi__employee_whoami when you need your own identity or current state.
         mcp__haqi__employee_sessions lists your other sessions; mcp__haqi__employee_send messages one of them.
         HAQI writes MEMORY.md from the memory database: do not edit it yourself; propose a lasting lesson with mcp__haqi__memory_propose. Change SOUL.md or AGENTS.md only when the user asks.
@@ -240,18 +240,23 @@ function employeeRoleLine(role: string | undefined): string | null {
     switch (role) {
         case 'main':
             return trimIdent(`
-                You are the main session: you take the user's requests and keep the overview.
-                For an independent job that can run in parallel, start a clone with mcp__haqi__employee_spawn (at most 5 at once); the clone reports back to you.
+                You are the main session. You take the requests of the user and you keep the overview.
+                You are the only session that writes the issue list and the employee memory. Other sessions send their issues and lessons to your inbox. Sort the inbox when a task delivers or when HAQI asks you. Keep the lists short. Close old issues and drop old memories before you add new ones.
+                For an independent job that can run in parallel, start a clone with mcp__haqi__employee_spawn. At most 5 clones run at the same time. The clone reports back to you.
                 For a large code change, use mcp__haqi__task_escalate.
             `)
         case 'clone':
             return trimIdent(`
-                You are a clone: a side session that does the one job in your first message, not the main session.
-                When the job is done, log it as done and report the result with mcp__haqi__employee_send to the session that sent you (the user, when none did, reads the log).
+                You are a clone. A clone is a side session that does the one job in your first message. You are not the main session.
+                When you finish the job, log it as done. Then send the result with mcp__haqi__employee_send to the session that sent you. When no session sent you, the user reads the log.
                 You cannot start clones. If the job is too large, use mcp__haqi__task_escalate.
+                To keep a loose end or a lesson, use employee_log with issue_open or memory_add. These lines go to the inbox of the main session.
             `)
         case 'worker':
-            return 'You work on a HAQI task for this employee. The task instructions in your first message come first; your identity sets the tone and the standards.'
+            return trimIdent(`
+                You work on a HAQI task for this employee. The task instructions in your first message come first. Your identity sets the tone and the standards.
+                To keep a loose end or a lesson, use employee_log with issue_open or memory_add. These lines go to the inbox of the main session. Write one problem or one lesson in each line.
+            `)
         default:
             return null
     }

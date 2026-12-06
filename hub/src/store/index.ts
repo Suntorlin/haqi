@@ -49,6 +49,7 @@ export type {
     StoredReviewRound,
     StoredReviewRoundStatus,
     StoredEmployee,
+    StoredEmployeeInboxItem,
     StoredEmployeeIssue,
     StoredEmployeeMemoryView,
     StoredEmployeeSession,
@@ -77,6 +78,7 @@ export { EmployeeStore } from './employeeStore'
 const SCHEMA_VERSION: number = 19
 const REQUIRED_TABLES = [
     'sessions',
+    'employee_inbox',
     'machines',
     'messages',
     'conversation_turns',

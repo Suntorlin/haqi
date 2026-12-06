@@ -653,8 +653,12 @@ export const EMPLOYEE_STATUSES = ['active', 'paused', 'retired'] as const
 export const EmployeeStatusSchema = z.enum(EMPLOYEE_STATUSES)
 export type EmployeeStatus = z.infer<typeof EmployeeStatusSchema>
 
-/** Sections of an employee run log; issue_open / issue_close also update the employee_issues table. */
-export const EMPLOYEE_LOG_KINDS = ['goal', 'done', 'decision', 'todo', 'issue_open', 'issue_close', 'note'] as const
+/**
+ * Sections of an employee run log. issue_open / memory_add from the main session write the issue list / the employee's
+ * memory (both capped); from any other session they go to the main session's inbox. issue_close closes an issue,
+ * memory_drop archives a memory and inbox_done marks inbox items handled (the last two: main session only).
+ */
+export const EMPLOYEE_LOG_KINDS = ['goal', 'done', 'decision', 'todo', 'issue_open', 'issue_close', 'memory_add', 'memory_drop', 'inbox_done', 'note'] as const
 export const EmployeeLogKindSchema = z.enum(EMPLOYEE_LOG_KINDS)
 export type EmployeeLogKind = z.infer<typeof EmployeeLogKindSchema>
 

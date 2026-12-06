@@ -448,12 +448,26 @@ export type StoredEmployee = {
 }
 
 /** An open loose end; one row per distinct problem, repeats only bump seenCount. */
+/** Something a task session or a clone handed in; the main session turns it into an issue or a memory, or drops it. */
+export type StoredEmployeeInboxItem = {
+    id: string
+    namespace: string
+    employeeId: string
+    kind: 'issue' | 'memory'
+    text: string
+    sessionId: string | null
+    status: 'new' | 'done'
+    createdAt: number
+    doneAt: number | null
+}
+
 export type StoredEmployeeIssue = {
     id: string
     namespace: string
     employeeId: string
     text: string
-    status: 'open' | 'closed'
+    /** expired: nobody logged it again for a week, so it closed by itself. */
+    status: 'open' | 'closed' | 'expired'
     firstSeen: number
     lastSeen: number
     seenCount: number

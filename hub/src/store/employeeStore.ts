@@ -1,6 +1,11 @@
 import type { Database } from 'bun:sqlite'
 
 import {
+    countOpenEmployeeIssues,
+    expireStaleEmployeeIssues,
+    insertEmployeeInboxItem,
+    listEmployeeInbox,
+    markEmployeeInboxDone,
     closeEmployeeIssue,
     deleteEmployee,
     getEmployee,
@@ -31,7 +36,7 @@ import {
     type EmployeeDbPatch,
     type NewEmployee
 } from './employees'
-import type { StoredEmployee, StoredEmployeeIssue, StoredEmployeeMemoryView, StoredEmployeeReview, StoredEmployeeSession } from './types'
+import type { StoredEmployee, StoredEmployeeInboxItem, StoredEmployeeIssue, StoredEmployeeMemoryView, StoredEmployeeReview, StoredEmployeeSession } from './types'
 
 export class EmployeeStore {
     constructor(private readonly db: Database) {}
@@ -47,7 +52,12 @@ export class EmployeeStore {
     closeIssue(namespace: string, employeeId: string, text: string, note?: string): StoredEmployeeIssue | null { return closeEmployeeIssue(this.db, namespace, employeeId, text, note) }
     issue(id: string, namespace: string): StoredEmployeeIssue | null { return getEmployeeIssue(this.db, id, namespace) }
     issues(namespace: string, employeeId: string, status?: 'open' | 'closed'): StoredEmployeeIssue[] { return listEmployeeIssues(this.db, namespace, employeeId, status) }
-    overdueIssues(namespace: string, olderThanMs: number, remindEveryMs: number, now?: number): StoredEmployeeIssue[] { return listOverdueEmployeeIssues(this.db, namespace, olderThanMs, remindEveryMs, now) }
+    overdueIssues(namespace: string, olderThanMs: number, now?: number): StoredEmployeeIssue[] { return listOverdueEmployeeIssues(this.db, namespace, olderThanMs, now) }
+    expireStaleIssues(ttlMs: number, now?: number): StoredEmployeeIssue[] { return expireStaleEmployeeIssues(this.db, ttlMs, now) }
+    openIssueCount(namespace: string, employeeId: string): number { return countOpenEmployeeIssues(this.db, namespace, employeeId) }
+    addInbox(input: { namespace: string; employeeId: string; kind: StoredEmployeeInboxItem['kind']; text: string; sessionId: string | null }, now?: number): StoredEmployeeInboxItem { return insertEmployeeInboxItem(this.db, input, now) }
+    inbox(namespace: string, employeeId: string, status?: StoredEmployeeInboxItem['status']): StoredEmployeeInboxItem[] { return listEmployeeInbox(this.db, namespace, employeeId, status) }
+    inboxDone(namespace: string, employeeId: string, idPrefixes: string[], now?: number): number { return markEmployeeInboxDone(this.db, namespace, employeeId, idPrefixes, now) }
     markIssueEscalated(id: string, namespace: string, now?: number): void { markEmployeeIssueEscalated(this.db, id, namespace, now) }
     memoryView(employeeId: string, namespace: string): StoredEmployeeMemoryView | null { return getEmployeeMemoryView(this.db, employeeId, namespace) }
     saveMemoryView(namespace: string, employeeId: string, content: string, now?: number): void { saveEmployeeMemoryView(this.db, namespace, employeeId, content, now) }

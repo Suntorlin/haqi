@@ -5,9 +5,23 @@ import type { Store, StoredEmployee, StoredEmployeeIssue } from '../store'
 import type { StoredEmployeeReview, StoredEmployeeSession, StoredMemory } from '../store/types'
 import { changedLines, dayInZone, diffMemoryView, hourInZone, renderMemoryView, timeInZone, weekdayInZone } from './employeeMemoryView'
 
-/** Open this long without a fix, the user hears about it once; then again after every reminder gap. */
+/** Open this long without a fix, the user hears about it once, and never again for the same issue. */
 const ISSUE_ESCALATE_AFTER_MS = 3 * 24 * 60 * 60 * 1000
-const ISSUE_REMIND_EVERY_MS = 24 * 60 * 60 * 1000
+/** Nobody logged the issue again for this long: it closes as expired by itself. */
+const ISSUE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * The caps that keep an employee's memory readable. Past them nothing new gets in until the main session merges,
+ * replaces or drops something: a list nobody can maintain is worse than a short one.
+ */
+export const MAX_OPEN_ISSUES = 10
+export const ISSUE_MAX_CHARS = 120
+export const MAX_EMPLOYEE_MEMORIES = 20
+export const EMPLOYEE_MEMORY_MAX_CHARS = 3000
+export const MEMORY_ITEM_MAX_CHARS = 200
+
+/** Changes settle this long before MEMORY.md is written again, so a burst of edits costs one write. */
+const MEMORY_VIEW_DEBOUNCE_MS = 2 * 60 * 1000
 
 /** How often the background sweep runs: file write-back, the nightly pass, overdue issues. */
 export const EMPLOYEE_SWEEP_INTERVAL_MS = 5 * 60 * 1000
@@ -154,10 +168,10 @@ export class EmployeeService {
     private readonly runLogs = new Map<string, { employeeId: string; path: string }>()
     /** The day (employee timezone) each employee's nightly pass last ran; in memory, so a hub restart reruns it once at most. */
     private readonly nightlyDone = new Map<string, string>()
-    /** The day the daily main-session reset last ran per employee. */
-    private readonly dailyResetDone = new Map<string, string>()
-    /** The main session the daily reset archived, so the next state package still carries its summary. */
-    private readonly previousMainSessions = new Map<string, string>()
+    /** The day each employee's main session was last asked to sort its inbox. */
+    private readonly curationDone = new Map<string, string>()
+    /** Pending MEMORY.md rewrites, one timer per employee. */
+    private readonly viewTimers = new Map<string, ReturnType<typeof setTimeout>>()
     private sweeping = false
 
     constructor(
@@ -303,7 +317,9 @@ export class EmployeeService {
     private async wakeLocked(namespace: string, employeeId: string, options: { source: string; text?: string; meta?: WakeMeta }): Promise<EmployeeWakeResult> {
         const employee = this.get(namespace, employeeId)
         if (employee.status !== 'active') throw new EmployeeError(`员工状态是 ${employee.status}，不能唤醒`, 409)
-        const text = options.text?.trim()
+        // A delivered task is the moment to sort what its sessions handed in.
+        const curation = options.source === 'task-deliver' ? this.curationPrompt(namespace, employee) : null
+        const text = [options.text?.trim(), curation].filter(Boolean).join('\n\n') || undefined
 
         // Compacted over the limit: the next wake starts fresh with the state package instead of resuming.
         if (employee.mainSessionId && employee.mainSessionCompactions > MAX_MAIN_SESSION_COMPACTIONS) {
@@ -568,17 +584,31 @@ export class EmployeeService {
             `你是数字员工「${employee.name}」（id ${employee.id}）。`,
             `你的员工目录（SOUL.md、AGENTS.md、MEMORY.md、运行日志都在这里）：vault 内的 ${employee.homePath}。`
         ]
-        const previousId = employee.mainSessionId ?? this.previousMainSessions.get(employee.id)
+        const previousId = employee.mainSessionId
         if (previousId) {
             const previous = this.host.session(namespace, previousId)
             if (previous?.summaryText) lines.push(`上一个主会话的摘要：${previous.summaryText}`)
         }
         const open = this.store.employees.issues(namespace, employee.id, 'open')
         if (open.length > 0) {
-            lines.push('当前的遗留问题（先检查旧问题有没有解决）：')
-            for (const issue of open.slice(0, 10)) {
-                lines.push(`- [${dayInZone(issue.firstSeen, employee.timezone)} · ${issue.seenCount} 次] ${issue.text}`)
+            lines.push(`当前的遗留问题（${open.length}/${MAX_OPEN_ISSUES} 条，先检查旧问题有没有解决）：`)
+            for (const issue of open.slice(0, MAX_OPEN_ISSUES)) {
+                lines.push(`- ${issue.id.slice(0, 8)} [${dayInZone(issue.firstSeen, employee.timezone)} · ${issue.seenCount} 次] ${excerpt(issue.text, ISSUE_MAX_CHARS)}`)
             }
+        }
+        const memories = this.curatedMemories(namespace, employee.id)
+        const memoryChars = memories.reduce((sum, memory) => sum + memory.text.length, 0)
+        lines.push(`员工记忆：${memories.length}/${MAX_EMPLOYEE_MEMORIES} 条，${memoryChars}/${EMPLOYEE_MEMORY_MAX_CHARS} 字（正文在 MEMORY.md）。`)
+        if (employee.mainSessionId && memories.length > 0) {
+            lines.push('记忆的 id（memory_drop 用）：' + memories.map((memory) => `${memory.id.slice(0, 8)} ${excerpt(memory.text, 24)}`).join('；'))
+        }
+        const inbox = this.store.employees.inbox(namespace, employee.id)
+        if (inbox.length > 0) {
+            lines.push(`收件箱（${inbox.length} 条，子会话交来的，只有主会话整理）：`)
+            for (const item of inbox.slice(0, 20)) {
+                lines.push(`- ${item.id.slice(0, 8)} [${item.kind === 'issue' ? '问题' : '经验'}] ${item.text}`)
+            }
+            if (inbox.length > 20) lines.push(`- 还有 ${inbox.length - 20} 条，处理完前面的再看。`)
         }
         const lessons = this.store.employees.lessons(namespace, employee.id)
         if (lessons.length > 0) {
@@ -658,31 +688,147 @@ export class EmployeeService {
     }
 
     /**
-     * One run-log line; issue_open and issue_close also keep the employee_issues table. The same open problem adds
-     * seen_count instead of a second row, so it never alerts twice.
+     * One run-log line. The issue list and the employee's memory have one writer, the main session, and both are capped:
+     * from the main session issue_open / memory_add write them directly; from a task session or a clone they go to the
+     * inbox, and the main session sorts them. issue_close works from every session (closing only shrinks the list).
      */
     async log(namespace: string, sessionId: string, kind: EmployeeLogKind, text: string, ref?: string): Promise<{ message: string; issue: StoredEmployeeIssue | null; logged: boolean }> {
         const employee = this.employeeForSession(namespace, sessionId)
+        const isMain = employee.mainSessionId === sessionId
+        const flat = text.replace(/\s+/g, ' ').trim()
         let issue: StoredEmployeeIssue | null = null
         let message = '已写入运行日志。'
+        let changed = false
         if (kind === 'issue_open') {
-            issue = this.store.employees.openIssue(namespace, employee.id, text)
-            message = issue.seenCount > 1
-                ? `同一个问题第 ${issue.seenCount} 次出现（首次 ${dayInZone(issue.firstSeen, employee.timezone)}），没有重复建条。`
-                : '已记为新的遗留问题。'
-            this.host.changed(namespace, employee.id)
+            if (flat.length > ISSUE_MAX_CHARS) {
+                throw new EmployeeError(`一条遗留问题只写一件事，最多 ${ISSUE_MAX_CHARS} 字（这条 ${flat.length} 字）。拆成几条分别记。`, 400)
+            }
+            if (isMain) {
+                const existing = this.store.employees.issues(namespace, employee.id, 'open')
+                const count = existing.length
+                const sameKey = existing.some((row) => row.text.replace(/\s+/g, '') === flat.replace(/\s+/g, ''))
+                if (count >= MAX_OPEN_ISSUES && !sameKey) {
+                    throw new EmployeeError(`遗留问题已满 ${MAX_OPEN_ISSUES} 条。先用 issue_close 关掉或合并一条（text 填问题 id 前 8 位），再记新的。`, 409)
+                }
+                issue = this.store.employees.openIssue(namespace, employee.id, flat)
+                message = issue.seenCount > 1
+                    ? `同一个问题第 ${issue.seenCount} 次出现（首次 ${dayInZone(issue.firstSeen, employee.timezone)}），没有重复建条。`
+                    : `已记为遗留问题 ${issue.id.slice(0, 8)}（现有 ${Math.min(count + 1, MAX_OPEN_ISSUES)}/${MAX_OPEN_ISSUES} 条）。`
+            } else {
+                const item = this.store.employees.addInbox({ namespace, employeeId: employee.id, kind: 'issue', text: flat, sessionId })
+                message = `已交到主会话的收件箱（${item.id.slice(0, 8)}），由主会话决定记不记成遗留问题。`
+            }
+            changed = true
         } else if (kind === 'issue_close') {
-            issue = this.store.employees.closeIssue(namespace, employee.id, text, ref)
+            issue = this.store.employees.closeIssue(namespace, employee.id, flat, ref)
             message = issue ? `已关闭遗留问题（出现过 ${issue.seenCount} 次）。` : '没找到对应的 open 问题，只写了日志。'
-            if (issue) this.host.changed(namespace, employee.id)
+            changed = Boolean(issue)
+        } else if (kind === 'memory_add') {
+            if (flat.length > MEMORY_ITEM_MAX_CHARS) {
+                throw new EmployeeError(`一条记忆最多 ${MEMORY_ITEM_MAX_CHARS} 字（这条 ${flat.length} 字）。写成一句可复用的规则或事实。`, 400)
+            }
+            if (isMain) {
+                message = this.addCuratedMemory(namespace, employee, sessionId, flat, ref)
+            } else {
+                const item = this.store.employees.addInbox({ namespace, employeeId: employee.id, kind: 'memory', text: flat, sessionId })
+                message = `已交到主会话的收件箱（${item.id.slice(0, 8)}），由主会话决定记不记进员工记忆。`
+            }
+            changed = true
+        } else if (kind === 'memory_drop') {
+            if (!isMain) throw new EmployeeError('只有主会话能删员工记忆。要删哪条，用 employee_send 告诉主会话。', 403)
+            message = this.dropCuratedMemory(namespace, employee, flat, ref)
+            changed = true
+        } else if (kind === 'inbox_done') {
+            if (!isMain) throw new EmployeeError('只有主会话能处理收件箱。', 403)
+            const done = this.store.employees.inboxDone(namespace, employee.id, flat.split(/[\s,，、]+/).filter(Boolean))
+            const left = this.store.employees.inbox(namespace, employee.id).length
+            message = `已处理 ${done} 条收件箱，还剩 ${left} 条。`
         }
         if (kind === 'done' && this.store.employees.session(sessionId, namespace)) {
             this.store.employees.setSessionResult(sessionId, namespace, text, this.now())
             this.host.changed(namespace, employee.id)
         }
+        if (changed) {
+            this.host.changed(namespace, employee.id)
+            this.scheduleMemoryView(namespace, employee.id)
+        }
         const logged = await this.appendRunLog(namespace, employee, sessionId, kind, text, ref)
         if (!logged) message += ' 日志文件暂时写不进去（机器离线）。'
         return { message, issue, logged }
+    }
+
+    /** The employee's active memories, pinned first, then the most recently changed. */
+    private curatedMemories(namespace: string, employeeId: string): StoredMemory[] {
+        return this.store.memories.list(namespace)
+            .filter((memory) => memory.employeeId === employeeId && memory.status === 'active')
+            .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
+    }
+
+    /** The main session writes one memory; past the cap it has to drop or replace one first. ref may name the level. */
+    private addCuratedMemory(namespace: string, employee: StoredEmployee, sessionId: string, text: string, ref?: string): string {
+        const current = this.curatedMemories(namespace, employee.id)
+        const same = current.find((memory) => memory.text.replace(/\s+/g, '') === text.replace(/\s+/g, ''))
+        if (same) return `员工记忆里已经有这一条（${same.id.slice(0, 8)}），没有重复写。`
+        const chars = current.reduce((sum, memory) => sum + memory.text.length, 0)
+        if (current.length >= MAX_EMPLOYEE_MEMORIES || chars + text.length > EMPLOYEE_MEMORY_MAX_CHARS) {
+            throw new EmployeeError(`员工记忆已满（${current.length}/${MAX_EMPLOYEE_MEMORIES} 条，${chars}/${EMPLOYEE_MEMORY_MAX_CHARS} 字）。先用 memory_drop 删掉一条过时的（text 填记忆 id 前 8 位），再写新的。`, 409)
+        }
+        const level = ref === 'principle' || ref === 'fact' ? ref : 'experience'
+        const memory = this.store.memories.insert({
+            namespace, text, level, scope: '', status: 'active', reason: '主会话整理时写入', source: 'employee_curator',
+            sourceLabel: `员工「${employee.name}」主会话`, sessionId, said: false, support: 1, jev: null, overridden: null,
+            replaces: null, employeeId: employee.id
+        })
+        this.store.memories.addEvent({
+            namespace, memoryId: memory.id, action: 'added', text, reason: '主会话整理时写入', source: 'employee_curator',
+            sourceLabel: `员工「${employee.name}」主会话`, sourceRef: null, hash: null, sessionId, jev: null, costUsd: 0, latencyMs: 0
+        })
+        return `已写进员工记忆 ${memory.id.slice(0, 8)}（${current.length + 1}/${MAX_EMPLOYEE_MEMORIES} 条，${chars + text.length}/${EMPLOYEE_MEMORY_MAX_CHARS} 字）。`
+    }
+
+    /** Archives one of the employee's memories, by id prefix or by its text. */
+    private dropCuratedMemory(namespace: string, employee: StoredEmployee, text: string, ref?: string): string {
+        const current = this.curatedMemories(namespace, employee.id)
+        const needle = text.toLowerCase()
+        const target = /^[0-9a-f-]{6,36}$/.test(needle)
+            ? current.find((memory) => memory.id.startsWith(needle))
+            : current.find((memory) => memory.text.includes(text)) ?? current.find((memory) => text.includes(memory.text))
+        if (!target) throw new EmployeeError('没找到这条员工记忆。text 填记忆 id 前 8 位（employee_whoami 里能看到）。', 404)
+        const reason = ref ? `主会话删除：${ref}` : '主会话整理时删除'
+        this.store.memories.update(target.id, namespace, { status: 'archived', reason })
+        this.store.memories.addEvent({
+            namespace, memoryId: target.id, action: 'archived', text: target.text, reason, source: 'employee_curator',
+            sourceLabel: `员工「${employee.name}」主会话`, sourceRef: null, hash: null, sessionId: null, jev: null, costUsd: 0, latencyMs: 0
+        })
+        return `已删掉员工记忆 ${target.id.slice(0, 8)}。`
+    }
+
+    /** MEMORY.md follows the database a short while after the last change, not only at night. */
+    private scheduleMemoryView(namespace: string, employeeId: string): void {
+        const previous = this.viewTimers.get(employeeId)
+        if (previous) clearTimeout(previous)
+        const timer = setTimeout(() => {
+            this.viewTimers.delete(employeeId)
+            void this.generateMemoryView(namespace, employeeId, '整理后更新').catch(() => {})
+        }, MEMORY_VIEW_DEBOUNCE_MS)
+        ;(timer as { unref?: () => void }).unref?.()
+        this.viewTimers.set(employeeId, timer)
+    }
+
+    /** What the main session is asked to do with its inbox and its lists; null when there is nothing to sort. */
+    curationPrompt(namespace: string, employee: StoredEmployee): string | null {
+        const inbox = this.store.employees.inbox(namespace, employee.id)
+        const issues = this.store.employees.issues(namespace, employee.id, 'open')
+        if (inbox.length === 0 && issues.length < MAX_OPEN_ISSUES) return null
+        return [
+            '[HAQI 整理记忆]',
+            `收件箱有 ${inbox.length} 条，遗留问题 ${issues.length}/${MAX_OPEN_ISSUES} 条。先看 employee_whoami 里的清单，然后：`,
+            '1. 已解决或过时的遗留问题：employee_log issue_close，text 填问题 id 前 8 位。',
+            '2. 收件箱里值得留的：问题用 issue_open，经验或事实用 memory_add（ref 可填 principle / experience / fact）。重复的合并成一条。',
+            `3. 满了（问题 ${MAX_OPEN_ISSUES} 条、记忆 ${MAX_EMPLOYEE_MEMORIES} 条或 ${EMPLOYEE_MEMORY_MAX_CHARS} 字）就先删旧的：memory_drop / issue_close。`,
+            '4. 处理完：employee_log inbox_done，text 填处理过的收件箱 id 前 8 位，用逗号隔开。',
+            '只整理，不做别的事。'
+        ].join('\n')
     }
 
     /**
@@ -945,8 +1091,8 @@ export class EmployeeService {
         if (!this.host.machineOnline(namespace, employee.machineId)) {
             throw new EmployeeError('员工的默认机器不在线，生成暂停（回线后补跑）', 503)
         }
-        const memories = this.store.memories.list(namespace).filter((m) => m.employeeId === employeeId)
-        const issues = this.store.employees.issues(namespace, employeeId, 'open')
+        const memories = capByChars(this.curatedMemories(namespace, employeeId).slice(0, MAX_EMPLOYEE_MEMORIES), EMPLOYEE_MEMORY_MAX_CHARS)
+        const issues = this.store.employees.issues(namespace, employeeId, 'open').slice(0, MAX_OPEN_ISSUES)
         const content = renderMemoryView(employee, memories, issues, employee.timezone)
         const previous = this.store.employees.memoryView(employeeId, namespace)
         const written = await this.host.fs.write(employee.machineId, { home: employee.homePath, path: MEMORY_FILE, content })
@@ -1064,9 +1210,10 @@ export class EmployeeService {
                 if (employee.status === 'retired') continue
                 await this.syncMemoryFile(employee.namespace, employee.id).catch(() => {})
                 await this.nightlyIfDue(employee).catch(() => {})
-                await this.dailyResetIfDue(employee).catch(() => {})
+                await this.curationIfDue(employee).catch(() => {})
                 await this.weeklyReviewIfDue(employee).catch(() => {})
             }
+            this.expireStaleIssues()
             await this.escalateOverdueIssues().catch(() => {})
         } finally {
             this.sweeping = false
@@ -1085,24 +1232,31 @@ export class EmployeeService {
         this.nightlyDone.set(employee.id, today)
     }
 
+    /** Issues nobody logged again for a week close as expired; MEMORY.md follows. */
+    private expireStaleIssues(): void {
+        const expired = this.store.employees.expireStaleIssues(ISSUE_TTL_MS, this.now())
+        const touched = new Map<string, string>()
+        for (const issue of expired) touched.set(issue.employeeId, issue.namespace)
+        for (const [employeeId, namespace] of touched) {
+            this.host.changed(namespace, employeeId)
+            this.scheduleMemoryView(namespace, employeeId)
+        }
+    }
+
     /**
-     * At the employee's daily reset hour, an idle main session is archived and forgotten (its compaction count
-     * with it), so the next wake starts a fresh session with the state package (§8.4). A busy session gets another
-     * chance on the next sweep inside the hour.
+     * Once a day, at the employee's daily hour, a main session with something to sort is woken to sort it. Nothing in
+     * the inbox and room in the issue list: no wake, no cost.
      */
-    private async dailyResetIfDue(employee: StoredEmployee): Promise<void> {
-        if (!employee.mainSessionId) return
+    private async curationIfDue(employee: StoredEmployee): Promise<void> {
         const now = this.now()
         const today = dayInZone(now, employee.timezone)
-        if (this.dailyResetDone.get(employee.id) === today) return
+        if (this.curationDone.get(employee.id) === today) return
         if (hourInZone(now, employee.timezone) !== employee.dailyResetHour) return
-        const state = this.host.session(employee.namespace, employee.mainSessionId)
-        if (state?.active && state.busy) return
-        this.dailyResetDone.set(employee.id, today)
-        this.previousMainSessions.set(employee.id, employee.mainSessionId)
-        if (state?.active) await this.host.archive(employee.mainSessionId).catch(() => {})
-        this.store.employees.update(employee.id, employee.namespace, { mainSessionId: null, mainSessionCompactions: 0 })
-        this.host.changed(employee.namespace, employee.id)
+        if (!this.host.machineOnline(employee.namespace, employee.machineId)) return
+        this.curationDone.set(employee.id, today)
+        const prompt = this.curationPrompt(employee.namespace, employee)
+        if (!prompt) return
+        await this.wake(employee.namespace, employee.id, { source: 'curate', text: prompt })
     }
 
     private async escalateOverdueIssues(): Promise<void> {
@@ -1112,7 +1266,7 @@ export class EmployeeService {
         }
         for (const [namespace, employees] of byNamespace) {
             const names = new Map(employees.map((employee) => [employee.id, employee.name]))
-            for (const issue of this.store.employees.overdueIssues(namespace, ISSUE_ESCALATE_AFTER_MS, ISSUE_REMIND_EVERY_MS, this.now())) {
+            for (const issue of this.store.employees.overdueIssues(namespace, ISSUE_ESCALATE_AFTER_MS, this.now())) {
                 const name = names.get(issue.employeeId)
                 if (!name) continue
                 this.store.employees.markIssueEscalated(issue.id, namespace, this.now())
@@ -1125,6 +1279,18 @@ export class EmployeeService {
             }
         }
     }
+}
+
+/** The memories that fit in `max` characters, in order. */
+function capByChars(memories: StoredMemory[], max: number): StoredMemory[] {
+    const kept: StoredMemory[] = []
+    let used = 0
+    for (const memory of memories) {
+        if (used + memory.text.length > max) break
+        kept.push(memory)
+        used += memory.text.length
+    }
+    return kept
 }
 
 function excerpt(text: string, max: number): string {

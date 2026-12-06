@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite'
 import { randomUUID } from 'node:crypto'
 
-import type { StoredEmployee, StoredEmployeeIssue, StoredEmployeeMemoryView, StoredEmployeeReview, StoredEmployeeSession } from './types'
+import type { StoredEmployee, StoredEmployeeInboxItem, StoredEmployeeIssue, StoredEmployeeMemoryView, StoredEmployeeReview, StoredEmployeeSession } from './types'
 
 /**
  * Digital employees, their open loose ends (issues live apart from memories: an issue opens, repeats and closes,
@@ -93,6 +93,21 @@ export const EMPLOYEE_SCHEMA_SQL = `
     );
     CREATE INDEX IF NOT EXISTS idx_employee_sessions_employee
         ON employee_sessions(employee_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS employee_inbox (
+        id TEXT PRIMARY KEY,
+        namespace TEXT NOT NULL DEFAULT 'default',
+        employee_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL,
+        session_id TEXT,
+        status TEXT NOT NULL DEFAULT 'new',
+        created_at INTEGER NOT NULL,
+        done_at INTEGER,
+        FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_employee_inbox_new
+        ON employee_inbox(employee_id, status, created_at);
 `
 
 type DbEmployeeRow = {
@@ -346,7 +361,12 @@ export function openEmployeeIssue(db: Database, namespace: string, employeeId: s
 /** Closes the open issue whose text matches (normalized/similar first, then substring); null when nothing matches. */
 export function closeEmployeeIssue(db: Database, namespace: string, employeeId: string, text: string, note?: string): StoredEmployeeIssue | null {
     const normalized = text.trim()
-    let row = findOpenIssue(db, namespace, employeeId, normalized)
+    // The state package shows each issue with the first 8 characters of its id: those close it exactly.
+    let row = /^[0-9a-f-]{6,36}$/i.test(normalized)
+        ? db.prepare("SELECT * FROM employee_issues WHERE namespace = ? AND employee_id = ? AND status = 'open' AND id LIKE ? LIMIT 1")
+            .get(namespace, employeeId, `${normalized.toLowerCase()}%`) as DbIssueRow | null
+        : null
+    if (!row) row = findOpenIssue(db, namespace, employeeId, normalized)
     if (!row) {
         row = db.prepare(
             "SELECT * FROM employee_issues WHERE namespace = ? AND employee_id = ? AND status = 'open' AND instr(text, ?) > 0 ORDER BY last_seen DESC LIMIT 1"
@@ -370,15 +390,84 @@ export function listEmployeeIssues(db: Database, namespace: string, employeeId: 
     return rows.map(toStoredIssue)
 }
 
-/** Open issues older than `olderThanMs` whose last reminder is absent or older than `remindEveryMs`. */
-export function listOverdueEmployeeIssues(db: Database, namespace: string, olderThanMs: number, remindEveryMs: number, now = Date.now()): StoredEmployeeIssue[] {
+/** Open issues older than `olderThanMs` that were never escalated: each issue is pushed to the user once at most. */
+export function listOverdueEmployeeIssues(db: Database, namespace: string, olderThanMs: number, now = Date.now()): StoredEmployeeIssue[] {
     const rows = db.prepare(`
         SELECT * FROM employee_issues
-        WHERE namespace = ? AND status = 'open' AND first_seen <= ?
-          AND (escalated_at IS NULL OR escalated_at <= ?)
+        WHERE namespace = ? AND status = 'open' AND first_seen <= ? AND escalated_at IS NULL
         ORDER BY first_seen
-    `).all(namespace, now - olderThanMs, now - remindEveryMs) as DbIssueRow[]
+    `).all(namespace, now - olderThanMs) as DbIssueRow[]
     return rows.map(toStoredIssue)
+}
+
+/** Open issues nobody logged again for `ttlMs` close as expired; returns what expired. */
+export function expireStaleEmployeeIssues(db: Database, ttlMs: number, now = Date.now()): StoredEmployeeIssue[] {
+    const rows = db.prepare("SELECT * FROM employee_issues WHERE status = 'open' AND last_seen <= ?").all(now - ttlMs) as DbIssueRow[]
+    const days = Math.round(ttlMs / (24 * 60 * 60 * 1000))
+    const update = db.prepare("UPDATE employee_issues SET status = 'expired', closed_at = ?, close_note = ? WHERE id = ?")
+    for (const row of rows) update.run(now, `${days} 天没再出现，自动过期`, row.id)
+    return rows.map((row) => toStoredIssue({ ...row, status: 'expired', closed_at: now, close_note: `${days} 天没再出现，自动过期` }))
+}
+
+export function countOpenEmployeeIssues(db: Database, namespace: string, employeeId: string): number {
+    const row = db.prepare("SELECT COUNT(*) AS n FROM employee_issues WHERE namespace = ? AND employee_id = ? AND status = 'open'").get(namespace, employeeId) as { n: number }
+    return row.n
+}
+
+// ─── Inbox ───────────────────────────────────────────────────────────────────────
+
+type DbInboxRow = {
+    id: string
+    namespace: string
+    employee_id: string
+    kind: string
+    text: string
+    session_id: string | null
+    status: string
+    created_at: number
+    done_at: number | null
+}
+
+function toStoredInbox(row: DbInboxRow): StoredEmployeeInboxItem {
+    return {
+        id: row.id,
+        namespace: row.namespace,
+        employeeId: row.employee_id,
+        kind: row.kind as StoredEmployeeInboxItem['kind'],
+        text: row.text,
+        sessionId: row.session_id,
+        status: row.status as StoredEmployeeInboxItem['status'],
+        createdAt: row.created_at,
+        doneAt: row.done_at
+    }
+}
+
+/** A loose end or a lesson a task session or a clone handed in; the main session decides what becomes memory. */
+export function insertEmployeeInboxItem(db: Database, input: { namespace: string; employeeId: string; kind: StoredEmployeeInboxItem['kind']; text: string; sessionId: string | null }, now = Date.now()): StoredEmployeeInboxItem {
+    const id = randomUUID()
+    db.prepare(`
+        INSERT INTO employee_inbox (id, namespace, employee_id, kind, text, session_id, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'new', ?)
+    `).run(id, input.namespace, input.employeeId, input.kind, input.text, input.sessionId, now)
+    return toStoredInbox(db.prepare('SELECT * FROM employee_inbox WHERE id = ?').get(id) as DbInboxRow)
+}
+
+export function listEmployeeInbox(db: Database, namespace: string, employeeId: string, status: StoredEmployeeInboxItem['status'] = 'new'): StoredEmployeeInboxItem[] {
+    const rows = db.prepare('SELECT * FROM employee_inbox WHERE namespace = ? AND employee_id = ? AND status = ? ORDER BY created_at')
+        .all(namespace, employeeId, status) as DbInboxRow[]
+    return rows.map(toStoredInbox)
+}
+
+/** Marks inbox items handled, by id or id prefix; returns how many changed. */
+export function markEmployeeInboxDone(db: Database, namespace: string, employeeId: string, idPrefixes: string[], now = Date.now()): number {
+    let changed = 0
+    const update = db.prepare("UPDATE employee_inbox SET status = 'done', done_at = ? WHERE namespace = ? AND employee_id = ? AND status = 'new' AND id LIKE ?")
+    for (const prefix of idPrefixes) {
+        const clean = prefix.trim().toLowerCase()
+        if (!/^[0-9a-f-]{4,36}$/.test(clean)) continue
+        changed += update.run(now, namespace, employeeId, `${clean}%`).changes
+    }
+    return changed
 }
 
 export function markEmployeeIssueEscalated(db: Database, id: string, namespace: string, now = Date.now()): void {

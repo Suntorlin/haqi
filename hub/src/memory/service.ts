@@ -15,7 +15,8 @@ import { mostSimilar, similarity } from './similarity'
 
 export type MemoryMode = 'off' | 'record'
 /** decision: the user's answer to a question in a task's guide step. */
-export type MemorySource = 'propose' | 'claude_auto' | 'import' | 'user_message' | 'decision'
+/** employee_curator: an employee's main session, the one writer of that employee's capped memory. */
+export type MemorySource = 'propose' | 'claude_auto' | 'import' | 'user_message' | 'decision' | 'employee_curator'
 
 export type MemoryCaptureSettings = { mode: MemoryMode; projects: string[] }
 
@@ -141,7 +142,8 @@ function trialMessage(): string {
 /** Only what the user wrote or typed counts as theirs; whatever an agent passes on is the agent's. */
 function originOf(source: MemorySource): Origin {
     // A choice the user clicked counts as written by them: it goes in active and the housekeeping rule keeps it so.
-    if (source === 'import' || source === 'decision') return 'written'
+    // The employee's main session curates that employee's memory under a hard cap; the rule keeps what it wrote.
+    if (source === 'import' || source === 'decision' || source === 'employee_curator') return 'written'
     if (source === 'user_message') return 'said'
     return 'agent'
 }
