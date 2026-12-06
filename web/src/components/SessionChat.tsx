@@ -709,46 +709,42 @@ export function SessionChat(props: {
         try {
             await setPermissionMode(mode)
             haptic.notification('success')
-            props.onRefresh()
         } catch (e) {
             haptic.notification('error')
             console.error('Failed to set permission mode:', e)
         }
-    }, [setPermissionMode, props.onRefresh, haptic])
+    }, [setPermissionMode, haptic])
 
     // Model change handler
     const handleModelChange = useCallback(async (model: string) => {
         try {
             await setModel(model)
             haptic.notification('success')
-            props.onRefresh()
         } catch (e) {
             haptic.notification('error')
             console.error('Failed to set model:', e)
         }
-    }, [setModel, props.onRefresh, haptic])
+    }, [setModel, haptic])
 
     const handleThinkEffortChange = useCallback(async (thinkEffort: SessionThinkEffort) => {
         try {
             await setThinkEffort(thinkEffort)
             haptic.notification('success')
-            props.onRefresh()
         } catch (e) {
             haptic.notification('error')
             console.error('Failed to set think effort:', e)
         }
-    }, [setThinkEffort, props.onRefresh, haptic])
+    }, [setThinkEffort, haptic])
 
     const handleServiceTierChange = useCallback(async (serviceTier: SessionServiceTier) => {
         try {
             await setServiceTier(serviceTier)
             haptic.notification('success')
-            props.onRefresh()
         } catch (e) {
             haptic.notification('error')
             console.error('Failed to set service tier:', e)
         }
-    }, [setServiceTier, props.onRefresh, haptic])
+    }, [setServiceTier, haptic])
 
     const handleCodexPlanModeChange = useCallback(async (enabled: boolean) => {
         const nextMode: 'plan' | 'default' = enabled ? 'plan' : 'default'
@@ -757,13 +753,12 @@ export function SessionChat(props: {
         try {
             await setCollaborationMode(nextMode)
             haptic.notification('success')
-            props.onRefresh()
         } catch (e) {
             setCodexCollaborationMode(previousMode)
             haptic.notification('error')
             console.error('Failed to set codex collaboration mode:', e)
         }
-    }, [setCollaborationMode, props.onRefresh, haptic, codexCollaborationMode])
+    }, [setCollaborationMode, haptic, codexCollaborationMode])
 
     // Switch to remote handler
     const handleSwitchToRemote = useCallback(async () => {

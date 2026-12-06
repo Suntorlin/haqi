@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { isPermissionModeAllowedForFlavor } from '@hapi/protocol'
 import type { ApiClient } from '@/api/client'
-import type { PermissionMode } from '@/types/api'
+import type { PermissionMode, Session, SessionResponse } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
 import { clearMessageWindow } from '@/lib/message-window-store'
 import { removeCachedSessionDetail } from '@/lib/session-detail-cache'
@@ -39,6 +39,26 @@ export function useSessionActions(
         if (!sessionId) return
         await queryClient.invalidateQueries({ queryKey: queryKeys.session(sessionId) })
         await queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
+    }
+
+    // Settings (permission, model, effort, tier, plan) show the new value at once; the hub's answer
+    // replaces it on settle, and a refusal puts the old value back.
+    const patchSession = async (patch: (session: Session) => Session): Promise<{ previous?: SessionResponse }> => {
+        if (!sessionId) return {}
+        const key = queryKeys.session(sessionId)
+        await queryClient.cancelQueries({ queryKey: key })
+        const previous = queryClient.getQueryData<SessionResponse>(key)
+        if (previous?.session) queryClient.setQueryData<SessionResponse>(key, { ...previous, session: patch(previous.session) })
+        return { previous }
+    }
+    const patchMetadata = (field: 'model' | 'thinkEffort' | 'serviceTier' | 'collaborationMode', value: string) => (
+        patchSession((session) => session.metadata ? { ...session, metadata: { ...session.metadata, [field]: value } } : session)
+    )
+    const optimistic = {
+        onError: (_error: unknown, _input: unknown, context: { previous?: SessionResponse } | undefined) => {
+            if (sessionId && context?.previous) queryClient.setQueryData(queryKeys.session(sessionId), context.previous)
+        },
+        onSettled: () => void invalidateSession(),
     }
 
     const abortMutation = useMutation({
@@ -95,7 +115,8 @@ export function useSessionActions(
             }
             await api.setPermissionMode(sessionId, mode)
         },
-        onSuccess: () => void invalidateSession(),
+        onMutate: (mode) => patchSession((session) => ({ ...session, permissionMode: mode })),
+        ...optimistic,
     })
 
     const modelMutation = useMutation({
@@ -105,7 +126,8 @@ export function useSessionActions(
             }
             await api.setModel(sessionId, model)
         },
-        onSuccess: () => void invalidateSession(),
+        onMutate: (model) => patchMetadata('model', model),
+        ...optimistic,
     })
 
     const thinkEffortMutation = useMutation({
@@ -115,7 +137,8 @@ export function useSessionActions(
             }
             await api.setThinkEffort(sessionId, thinkEffort)
         },
-        onSuccess: () => void invalidateSession(),
+        onMutate: (thinkEffort) => patchMetadata('thinkEffort', thinkEffort),
+        ...optimistic,
     })
 
     const collaborationModeMutation = useMutation({
@@ -125,7 +148,8 @@ export function useSessionActions(
             }
             await api.setCollaborationMode(sessionId, mode)
         },
-        onSuccess: () => void invalidateSession(),
+        onMutate: (mode) => patchMetadata('collaborationMode', mode),
+        ...optimistic,
     })
 
     const serviceTierMutation = useMutation({
@@ -135,7 +159,8 @@ export function useSessionActions(
             }
             await api.setServiceTier(sessionId, serviceTier)
         },
-        onSuccess: () => void invalidateSession(),
+        onMutate: (serviceTier) => patchMetadata('serviceTier', serviceTier),
+        ...optimistic,
     })
 
     const renameMutation = useMutation({
