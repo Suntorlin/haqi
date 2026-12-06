@@ -318,7 +318,7 @@ export class EmployeeService {
         const employee = this.get(namespace, employeeId)
         if (employee.status !== 'active') throw new EmployeeError(`员工状态是 ${employee.status}，不能唤醒`, 409)
         // A delivered task is the moment to sort what its sessions handed in.
-        const curation = options.source === 'task-deliver' ? this.curationPrompt(namespace, employee) : null
+        const curation = options.source === 'task-deliver' ? this.curationPrompt(namespace, employee, true) : null
         const text = [options.text?.trim(), curation].filter(Boolean).join('\n\n') || undefined
 
         // Compacted over the limit: the next wake starts fresh with the state package instead of resuming.
@@ -815,11 +815,14 @@ export class EmployeeService {
         this.viewTimers.set(employeeId, timer)
     }
 
-    /** What the main session is asked to do with its inbox and its lists; null when there is nothing to sort. */
-    curationPrompt(namespace: string, employee: StoredEmployee): string | null {
+    /**
+     * What the main session is asked to do with its inbox and its lists; null when there is nothing to sort. The daily
+     * pass asks only for a non-empty inbox; a delivered task also asks when the issue list is full.
+     */
+    curationPrompt(namespace: string, employee: StoredEmployee, whenFull = false): string | null {
         const inbox = this.store.employees.inbox(namespace, employee.id)
         const issues = this.store.employees.issues(namespace, employee.id, 'open')
-        if (inbox.length === 0 && issues.length < MAX_OPEN_ISSUES) return null
+        if (inbox.length === 0 && !(whenFull && issues.length >= MAX_OPEN_ISSUES)) return null
         return [
             '[HAQI 整理记忆]',
             `收件箱有 ${inbox.length} 条，遗留问题 ${issues.length}/${MAX_OPEN_ISSUES} 条。先看 employee_whoami 里的清单，然后：`,
