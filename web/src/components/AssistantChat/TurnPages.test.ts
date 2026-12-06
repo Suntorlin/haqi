@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { createSwipeTracker, currentPart, dotWindow, flipForKey, isTurnRunning, reportTokensOf, shownReport, splitQuestion } from './TurnPages'
+import { createSwipeTracker, currentPart, dotWindow, flipForKey, isTurnRunning, reportTokensOf, shownReport, splitQuestion, turnReportTokens } from './TurnPages'
 import type { ConversationTurn } from '@/types/api'
 
 describe('reportTokensOf', () => {
@@ -103,5 +103,21 @@ describe('shownReport', () => {
         expect(shownReport(['a', 'b', 'c'], undefined)).toEqual({ index: 2, token: 'c' })
         expect(shownReport(['a', 'b', 'c'], 0)).toEqual({ index: 0, token: 'a' })
         expect(shownReport(['a'], 3)).toEqual({ index: 0, token: 'a' })
+    })
+})
+
+describe('turnReportTokens', () => {
+    const reply = '性能报告：https://mate.suntorai.com/share/r/zOf3uOLuBQhzyGO2SObrkxPpOq6KqEy9'
+
+    it('shows no report when the reply only names an older one again', () => {
+        expect(turnReportTokens({ assistantPreview: reply, reportTokens: [] })).toEqual([])
+    })
+
+    it('keeps the reports the turn made', () => {
+        expect(turnReportTokens({ assistantPreview: reply, reportTokens: ['zOf3uOLuBQhzyGO2SObrkxPpOq6KqEy9'] })).toEqual(['zOf3uOLuBQhzyGO2SObrkxPpOq6KqEy9'])
+    })
+
+    it('falls back to every named report for a turn from an older hub', () => {
+        expect(turnReportTokens({ assistantPreview: reply })).toEqual(['zOf3uOLuBQhzyGO2SObrkxPpOq6KqEy9'])
     })
 })

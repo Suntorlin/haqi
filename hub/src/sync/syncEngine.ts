@@ -1239,6 +1239,7 @@ export class SyncEngine {
             assistantPreview: string | null
             createdAt: number
             updatedAt: number
+            reportTokens: string[]
         }>
         page: {
             limit: number

@@ -88,6 +88,15 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /**
+ * The turn's own reports: the ones it created or updated among the links its reply names (the hub works
+ * that out). A reply that only names an older report again has none, and its page shows the reply.
+ * Turns from an older hub carry no list; then every report the reply names counts, as before.
+ */
+export function turnReportTokens(turn: Pick<ConversationTurn, 'assistantPreview' | 'reportTokens'>): string[] {
+    return turn.reportTokens ?? reportTokensOf(turn.assistantPreview)
+}
+
+/**
  * The report a page shows: the one the reader picked, else the last one the reply names (earlier links are
  * usually reports it quotes back).
  */
@@ -206,7 +215,7 @@ function ReplyFrame(props: { markdown: string; hubUrl: (path: string) => string 
 function TurnPage(props: { turn: ConversationTurn; running: boolean; picked: number | undefined; onPick: (index: number) => void; onOpenProcess: () => void; hubUrl: (path: string) => string }) {
     const { t, locale } = useTranslation()
     const { turn } = props
-    const tokens = useMemo(() => reportTokensOf(turn.assistantPreview), [turn.assistantPreview])
+    const tokens = useMemo(() => turnReportTokens(turn), [turn])
     // The last link a reply names is the report it delivers; earlier ones are usually links it quotes back.
     const shown = shownReport(tokens, props.picked)
     const running = props.running
@@ -553,7 +562,7 @@ export function TurnPages(props: {
     }
     const currentTurn = turns[current]
     const currentReport = currentTurn && !isTurnRunning(currentTurn, current, turns.length, props.thinking)
-        ? shownReport(reportTokensOf(currentTurn.assistantPreview), pickedByTurn[currentTurn.id])
+        ? shownReport(turnReportTokens(currentTurn), pickedByTurn[currentTurn.id])
         : null
     const hasNotes = Boolean(pageNotes && (pageNotes.count > 0 || pageNotes.picked > 0))
     const sendNotes = async () => {
@@ -576,9 +585,9 @@ export function TurnPages(props: {
 
     const listed = turns
         .map((turn, index) => ({ turn, index }))
-        .filter(({ turn }) => !onlyReports || reportTokensOf(turn.assistantPreview).length > 0)
+        .filter(({ turn }) => !onlyReports || turnReportTokens(turn).length > 0)
         .reverse()
-    const reportCount = turns.filter((turn) => reportTokensOf(turn.assistantPreview).length > 0).length
+    const reportCount = turns.filter((turn) => turnReportTokens(turn).length > 0).length
 
     return (
         <div className="flex min-h-0 flex-1 flex-col">
@@ -704,7 +713,7 @@ export function TurnPages(props: {
                                 description={[
                                     t('turnPages.position', { n: index + 1 }),
                                     clock(turn.createdAt, locale),
-                                    isTurnRunning(turn, index, turns.length, props.thinking) ? t('turnPages.running') : reportTokensOf(turn.assistantPreview).length > 0 ? t('turnPages.hasReport') : t('turnPages.replyOnly')
+                                    isTurnRunning(turn, index, turns.length, props.thinking) ? t('turnPages.running') : turnReportTokens(turn).length > 0 ? t('turnPages.hasReport') : t('turnPages.replyOnly')
                                 ].join(' · ')}
                                 onSelect={() => {
                                     props.onListOpenChange(false)
