@@ -1127,6 +1127,8 @@ export default {
   'turnPages.contents': '目录',
   'turnPages.process': '过程',
   'turnPages.processTitle': '第 {n} 轮的过程',
+  'turnPages.replyCut': '回复较长，这里只显示后半段；完整内容在「过程」里。',
+  'turnPages.replyPlain': '排版服务暂时不可用，先显示原文。',
   'turnPages.noReply': '这一轮没有回复。',
   'turnPages.empty': '还没有对话',
   'turnPages.pageLabel': '第 {n} 轮',

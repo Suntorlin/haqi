@@ -237,7 +237,9 @@ html.embed .secbar{display:none!important}
  */
 export const REPORT_JS = String.raw`(function(){
 var EMBED=/[?&]embed=1/.test(location.search)||document.documentElement.classList.contains('embed'),THEME=(location.search.match(/[?&]theme=(dark|light)/)||[])[1];
-if(EMBED)document.documentElement.classList.add('embed');if(THEME)document.documentElement.setAttribute('data-theme',THEME);
+if(EMBED)document.documentElement.classList.add('embed');
+// links inside the page stay in the page; everything else opens outside the app (base target _blank)
+if(EMBED)Array.prototype.forEach.call(document.querySelectorAll('a[href^="#"]'),function(x){x.target='_self'});if(THEME)document.documentElement.setAttribute('data-theme',THEME);
 var doc=document.querySelector('.doc');if(!doc)return;
 // the app sizes its frame to the page and takes quotes into its composer
 function toApp(msg){try{parent.postMessage(msg,'*')}catch(e){}}

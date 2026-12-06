@@ -9,12 +9,6 @@ const REASON = [
     '用 curl 确认链接返回 200，再把 /share/r/<token> 链接写进最终回复。'
 ].join('');
 
-/**
- * With `settings.json` `requireShareLink` on, a Stop whose last reply has no share link is held once (a short
- * answer of a line or two passes): Claude gets
- * the reason and goes on to publish one. A Stop that a hook already held (`stop_hook_active`) passes, so the
- * agent is never held twice in a row.
- */
 /** At most this many characters, with no table and no code, is a short answer that needs no report. */
 const SHORT_ANSWER_MAX = 200;
 
@@ -23,6 +17,12 @@ export function isShortAnswer(reply: string): boolean {
     return reply.length <= SHORT_ANSWER_MAX && !reply.includes('```') && !/^\s*\|.*\|\s*$/m.test(reply);
 }
 
+/**
+ * With `settings.json` `requireShareLink` on, a Stop whose last reply has no share link is held once (a short
+ * answer of a line or two passes): Claude gets
+ * the reason and goes on to publish one. A Stop that a hook already held (`stop_hook_active`) passes, so the
+ * agent is never held twice in a row.
+ */
 export function shareLinkReminder(event: ClaudeHookEvent, enabled: boolean): HookResponse | undefined {
     if (!enabled || event.hook_event_name !== 'Stop' || event.stop_hook_active) return undefined;
     const reply = event.last_assistant_message?.trim();

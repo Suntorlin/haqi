@@ -1125,6 +1125,8 @@ export default {
   'turnPages.contents': 'Contents',
   'turnPages.process': 'Steps',
   'turnPages.processTitle': 'Turn {n}: steps',
+  'turnPages.replyCut': 'A long reply: only its end shows here; the whole reply is under Steps.',
+  'turnPages.replyPlain': 'The layout service is not answering; showing the plain reply.',
   'turnPages.noReply': 'No reply in this turn.',
   'turnPages.empty': 'No conversation yet',
   'turnPages.pageLabel': 'Turn {n}',

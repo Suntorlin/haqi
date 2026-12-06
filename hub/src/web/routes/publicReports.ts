@@ -1,3 +1,4 @@
+import { bodyLimit } from 'hono/body-limit'
 import { Hono } from 'hono'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -313,7 +314,7 @@ function pageShell(options: { title: string; body: string; script: boolean; embe
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(options.title)} · HAQI</title>
 ${options.embed ? '  <base target="_blank" />\n' : ''}  <style>${REPORT_CSS}</style>
-  <script>(function(q){if(/[?&]embed=1/.test(q))document.documentElement.classList.add('embed');var t=(q.match(/[?&]theme=(dark|light)/)||[])[1];if(t)document.documentElement.setAttribute('data-theme',t)})(location.search)</script>
+  <script>(function(q){if(/[?&]embed=1/.test(q)){document.documentElement.classList.add('embed');var b=document.createElement('base');b.target='_blank';document.head.appendChild(b)}var t=(q.match(/[?&]theme=(dark|light)/)||[])[1];if(t)document.documentElement.setAttribute('data-theme',t)})(location.search)</script>
 </head>
 <body>
 ${options.body}
@@ -398,7 +399,9 @@ export function createPublicReportsRoutes(options: {
 
     // A reply that is not a report gets the report look too: the app posts the turn's final reply and shows
     // the page in a sandboxed frame (opaque origin), so nothing in the markdown can reach the app.
-    app.post('/share/r/_kit/render', async (c) => {
+    app.post('/share/r/_kit/render', bodyLimit({ maxSize: 512 * 1024, onError: (c) => c.text('Too large', 413) }), async (c) => {
+        // JSON only: a cross-site form can only send text/plain or form data.
+        if (!(c.req.header('content-type') ?? '').startsWith('application/json')) return c.text('Unsupported media type', 415)
         const body = await c.req.json().catch(() => null) as { markdown?: unknown; theme?: unknown } | null
         const markdown = typeof body?.markdown === 'string' ? body.markdown.slice(0, 400_000) : ''
         const theme = body?.theme === 'dark' || body?.theme === 'light' ? body.theme : null
@@ -409,7 +412,11 @@ export function createPublicReportsRoutes(options: {
             embed: true,
             theme,
             body: `<div class="layout"><main class="doc">\n${content || '<p class="muted">（空）</p>'}\n</main></div>`
-        }), 200, { 'Cache-Control': 'no-store' })
+        }), 200, {
+            'Cache-Control': 'no-store',
+            // Opened on its own, this page gets no origin of its own; the app shows it in a sandboxed frame anyway.
+            'Content-Security-Policy': 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox'
+        })
     })
 
     // The report look for a full HTML page: <link rel="stylesheet" href="/share/r/_kit/report.css"> and

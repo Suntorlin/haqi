@@ -8,6 +8,7 @@ import { QueueListIcon } from '@/components/mobile/icons'
 import { DIALOG_INPUT_CLASS } from '@/components/RenameSessionDialog'
 import { AutoTextarea } from '@/components/ui/AutoTextarea'
 import { Button } from '@/components/ui/button'
+import { BriefFullMarkdownContent } from '@/components/AssistantChat/BriefFullMarkdownContent'
 import { Spinner } from '@/components/Spinner'
 import { Chip } from '@/components/ui/Chip'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -106,10 +107,10 @@ function useFrameHeight(frameRef: React.RefObject<HTMLIFrameElement | null>): nu
 }
 
 /** The turn's report: the same share page a reader outside the app sees, without its ground and card. */
-function ReportFrame(props: { token: string }) {
+function ReportFrame(props: { token: string; hubUrl: (path: string) => string }) {
     const frameRef = useRef<HTMLIFrameElement>(null)
     const height = useFrameHeight(frameRef)
-    const src = useMemo(() => `/share/r/${encodeURIComponent(props.token)}?embed=1&theme=${currentTheme()}`, [props.token])
+    const src = useMemo(() => props.hubUrl(`/share/r/${encodeURIComponent(props.token)}?embed=1&theme=${currentTheme()}`), [props.token, props.hubUrl])
     return <iframe ref={frameRef} src={src} title="report" loading="lazy" className="block w-full border-0 bg-transparent" style={{ height }} />
 }
 
@@ -117,25 +118,34 @@ function ReportFrame(props: { token: string }) {
  * A turn that ended without a report still ends on a report page: the hub lays its reply out with the
  * report kit. The frame is sandboxed without same-origin, so the reply's markdown cannot reach the app.
  */
-function ReplyFrame(props: { markdown: string }) {
+function ReplyFrame(props: { markdown: string; hubUrl: (path: string) => string }) {
     const frameRef = useRef<HTMLIFrameElement>(null)
     const height = useFrameHeight(frameRef)
+    const { t } = useTranslation()
     const [html, setHtml] = useState<string | null>(null)
+    const [failed, setFailed] = useState(false)
     useEffect(() => {
         let alive = true
-        void fetch('/share/r/_kit/render', {
+        setFailed(false)
+        void fetch(props.hubUrl('/share/r/_kit/render'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ markdown: props.markdown, theme: currentTheme() })
-        }).then((r) => r.text()).then((text) => { if (alive) setHtml(text) }).catch(() => {})
+        }).then(async (r) => {
+            if (!r.ok) throw new Error(String(r.status))
+            const text = await r.text()
+            if (alive) setHtml(text)
+        }).catch(() => { if (alive) setFailed(true) })
         return () => { alive = false }
-    }, [props.markdown])
+    }, [props.markdown, props.hubUrl])
+    if (failed) return <div className="px-4 pb-6"><BriefFullMarkdownContent content={props.markdown} /><div className="mt-2 text-caption text-[var(--social-fg-muted)]">{t('turnPages.replyPlain')}</div></div>
     if (html === null) return <div className="flex justify-center py-6"><Spinner size="sm" label={null} /></div>
     return (
         <iframe
             ref={frameRef}
             srcDoc={html}
             title="reply"
+            data-trusted="reply"
             sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
             className="block w-full border-0 bg-transparent"
             style={{ height }}
@@ -143,7 +153,7 @@ function ReplyFrame(props: { markdown: string }) {
     )
 }
 
-function TurnPage(props: { turn: ConversationTurn; running: boolean; onOpenProcess: () => void }) {
+function TurnPage(props: { turn: ConversationTurn; running: boolean; onOpenProcess: () => void; hubUrl: (path: string) => string }) {
     const { t, locale } = useTranslation()
     const { turn } = props
     const tokens = useMemo(() => reportTokensOf(turn.assistantPreview), [turn.assistantPreview])
@@ -192,9 +202,14 @@ function TurnPage(props: { turn: ConversationTurn; running: boolean; onOpenProce
                     </div>
                 </div>
             ) : token ? (
-                <ReportFrame key={token} token={token} />
+                <ReportFrame key={token} token={token} hubUrl={props.hubUrl} />
             ) : turn.assistantPreview ? (
-                <ReplyFrame markdown={turn.assistantPreview} />
+                <>
+                    {turn.assistantPreview.startsWith('…') ? (
+                        <div className="px-4 pb-2 text-caption text-[var(--social-fg-muted)]">{t('turnPages.replyCut')}</div>
+                    ) : null}
+                    <ReplyFrame markdown={turn.assistantPreview} hubUrl={props.hubUrl} />
+                </>
             ) : (
                 <div className="px-4 text-footnote text-[var(--social-fg-muted)]">{t('turnPages.noReply')}</div>
             )}
@@ -312,14 +327,18 @@ export function TurnPages(props: {
     const pagerRef = useRef<HTMLDivElement>(null)
     const [current, setCurrent] = useState(Math.max(0, turns.length - 1))
     const [onlyReports, setOnlyReports] = useState(false)
-    const lastCountRef = useRef(turns.length)
+    const lastCountRef = useRef(0)
+    // Programmatic scrolls (opening on the newest turn) must not count as the reader reaching the first page.
+    const readyRef = useRef(false)
     const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null)
-    const [notesByTurn, setNotesByTurn] = useState<Record<number, FrameNotes>>({})
+    const [notesByTurn, setNotesByTurn] = useState<Record<string, FrameNotes>>({})
     const [sending, setSending] = useState(false)
-    const [tocByTurn, setTocByTurn] = useState<Record<number, TocItem[]>>({})
+    const [tocByTurn, setTocByTurn] = useState<Record<string, TocItem[]>>({})
     const [tocOpen, setTocOpen] = useState(false)
     const [readTop, setReadTop] = useState(0)
     const [processIndex, setProcessIndex] = useState<number | null>(null)
+    const hubUrl = useCallback((path: string) => props.api?.hubUrl(path) ?? path, [props.api])
+    const hubOrigin = useMemo(() => new URL(hubUrl('/'), window.location.href).origin, [hubUrl])
     const sendRef = useRef(props.onSendNotes)
     sendRef.current = props.onSendNotes
 
@@ -336,7 +355,10 @@ export function TurnPages(props: {
         const previous = lastCountRef.current
         lastCountRef.current = turns.length
         if (turns.length === 0) return
-        if (previous === 0 || current >= previous - 1) goTo(turns.length - 1, previous !== 0)
+        if (previous === 0) {
+            goTo(turns.length - 1, false)
+            requestAnimationFrame(() => requestAnimationFrame(() => { readyRef.current = true }))
+        } else if (current >= previous - 1) goTo(turns.length - 1, true)
         else if (turns.length > previous) goTo(current + (turns.length - previous), false) // older turns loaded in front
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [turns.length])
@@ -346,7 +368,7 @@ export function TurnPages(props: {
         if (!pager || pager.clientWidth === 0) return
         const index = Math.round(pager.scrollLeft / pager.clientWidth)
         if (index !== current) setCurrent(index)
-        if (index === 0 && props.hasMore && !props.isLoadingMore) void props.onLoadMoreTurns()
+        if (readyRef.current && index === 0 && props.hasMore && !props.isLoadingMore) void props.onLoadMoreTurns()
     }, [current, props])
 
     useEffect(() => {
@@ -354,20 +376,20 @@ export function TurnPages(props: {
             const data = event.data as Record<string, unknown> | null
             if (!data || typeof data.type !== 'string' || !event.source) return
             const frame = Array.from(document.querySelectorAll('iframe')).find((f) => f.contentWindow === event.source)
-            const section = frame?.closest<HTMLElement>('[data-turn-index]')
+            const section = frame?.closest<HTMLElement>('[data-turn-id]')
             if (!frame || !section) return
+            const turnId = section.dataset.turnId ?? ''
             const source = event.source as Window
-            if (data.type === 'haqi-report-scroll' && typeof data.top === 'number') {
-                // The report is one tall frame; its contents ask the page around it to scroll.
-                const top = section.scrollTop + frame.getBoundingClientRect().top - section.getBoundingClientRect().top + data.top - 8
-                section.scrollTo({ top, behavior: 'smooth' })
-            } else if (data.type === 'haqi-report-send' && typeof data.text === 'string') {
+            const trusted = frame.dataset.trusted === 'reply' || event.origin === hubOrigin
+            if (data.type === 'haqi-report-toc' && Array.isArray(data.items)) {
+                const items = (data.items as Array<Record<string, unknown>>).map((item) => ({ id: String(item.id ?? ''), title: String(item.title ?? ''), top: Number(item.top) || 0 }))
+                setTocByTurn((prev) => ({ ...prev, [turnId]: items }))
+                return
+            }
+            if (!trusted) return
+            if (data.type === 'haqi-report-send' && typeof data.text === 'string') {
                 // 确认发送 under the decisions: send the picks and notes now, then clear them in the report.
                 void Promise.resolve(sendRef.current(data.text)).then((sent) => { if (sent) post(source, { type: 'haqi-report-notes-clear' }) })
-            } else if (data.type === 'haqi-report-toc' && Array.isArray(data.items)) {
-                const index = Number(section.dataset.turnIndex)
-                const items = (data.items as Array<Record<string, unknown>>).map((item) => ({ id: String(item.id ?? ''), title: String(item.title ?? ''), top: Number(item.top) || 0 }))
-                setTocByTurn((prev) => ({ ...prev, [index]: items }))
             } else if (data.type === 'haqi-report-note-request') {
                 // Tell the page the app writes the note; without this answer it opens its own box.
                 post(source, { type: 'haqi-report-note-ack' })
@@ -380,19 +402,19 @@ export function TurnPages(props: {
                     id: typeof data.id === 'string' ? data.id : null
                 })
             } else if (data.type === 'haqi-report-notes') {
-                const index = Number(section.dataset.turnIndex)
                 setNotesByTurn((prev) => ({
                     ...prev,
-                    [index]: { source, count: Number(data.count) || 0, picked: Number(data.picked) || 0, decisions: Number(data.decisions) || 0, text: String(data.text ?? '') }
+                    [turnId]: { source, count: Number(data.count) || 0, picked: Number(data.picked) || 0, decisions: Number(data.decisions) || 0, text: String(data.text ?? '') }
                 }))
             }
         }
         window.addEventListener('message', onMessage)
         return () => window.removeEventListener('message', onMessage)
-    }, [])
+    }, [hubOrigin])
 
-    const pageNotes = notesByTurn[current]
-    const pageToc = tocByTurn[current]
+    const currentId = turns[current]?.id ?? ''
+    const pageNotes = notesByTurn[currentId]
+    const pageToc = tocByTurn[currentId]
     const currentSection = () => pagerRef.current?.querySelector<HTMLElement>(`[data-turn-index="${current}"]`) ?? null
     const frameTop = () => currentSection()?.querySelector('iframe')?.offsetTop ?? 0
     const part = pageToc ? currentPart(pageToc, readTop - frameTop() + 64) : -1
@@ -441,11 +463,14 @@ export function TurnPages(props: {
                     <section
                         key={turn.id}
                         data-turn-index={index}
+                        data-turn-id={turn.id}
                         aria-label={t('turnPages.pageLabel', { n: index + 1 })}
                         onScroll={(event) => { if (index === current) setReadTop(event.currentTarget.scrollTop) }}
                         className="relative h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-contain"
                     >
-                        {Math.abs(index - current) <= 1 ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} onOpenProcess={() => setProcessIndex(index)} /> : null}
+                        {Math.abs(index - current) <= 1 || (notesByTurn[turn.id]?.count ?? 0) > 0 || (notesByTurn[turn.id]?.picked ?? 0) > 0
+                            ? <TurnPage turn={turn} running={isTurnRunning(turn, index, turns.length, props.thinking)} onOpenProcess={() => setProcessIndex(index)} hubUrl={hubUrl} />
+                            : null}
                     </section>
                 ))}
             </div>

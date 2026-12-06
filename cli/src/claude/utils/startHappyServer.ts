@@ -6,7 +6,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -107,13 +107,18 @@ export async function startHappyServer(client: ApiSessionClient) {
         let uploaded = 0
         for (const { whole, caption, path: rawPath } of localMediaLinks(markdown)) {
             const sourcePath = rawPath.startsWith('file://') ? decodeURIComponent(rawPath.slice(7)) : rawPath.startsWith('~/') ? join(homedir(), rawPath.slice(2)) : rawPath
-            if (!existsSync(sourcePath)) continue
-            const payload = await requestHubJson(`/api/reports/${encodeURIComponent(reportId)}/assets`, {
-                method: 'POST',
-                body: JSON.stringify({ sourcePath, caption: caption || undefined, mimeType: mediaTypeOf(sourcePath) })
-            })
-            const ref = (payload.asset as JsonObject | undefined)?.markdownRef
-            if (typeof ref === 'string') { next = next.replace(whole, `![${caption}](${ref})`); uploaded += 1 }
+            if (!existsSync(sourcePath) || !statSync(sourcePath).isFile()) continue
+            try {
+                const payload = await requestHubJson(`/api/reports/${encodeURIComponent(reportId)}/assets`, {
+                    method: 'POST',
+                    body: JSON.stringify({ sourcePath, caption: caption || undefined, mimeType: mediaTypeOf(sourcePath) })
+                })
+                const ref = (payload.asset as JsonObject | undefined)?.markdownRef
+                if (typeof ref === 'string') { next = next.replace(whole, () => `![${caption}](${ref})`); uploaded += 1 }
+            } catch (error) {
+                // A file the hub refuses stays a plain path; the report itself is already saved.
+                logger.debug('[report] local file not uploaded', sourcePath, error)
+            }
         }
         return { markdown: next, uploaded }
     }
