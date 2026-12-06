@@ -1131,6 +1131,8 @@ export default {
   'turnPages.replyPlain': '排版服务暂时不可用，先显示原文。',
   'turnPages.noReply': '这一轮没有回复。',
   'turnPages.empty': '还没有对话',
+  'turnPages.previous': '上一轮',
+  'turnPages.next': '下一轮',
   'turnPages.pageLabel': '第 {n} 轮',
   'turnPages.seconds': '{n} 秒',
   'turnPages.minutes': '{n} 分钟',

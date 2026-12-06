@@ -4,7 +4,7 @@ import type { ApiClient } from '@/api/client'
 import { dedupeAndSortMessages, TurnDetailThread } from '@/components/AssistantChat/BriefTurnList'
 import { BottomSheet, SheetOption } from '@/components/mobile/BottomSheet'
 import { SubPageHeader } from '@/components/mobile/SubPageHeader'
-import { QueueListIcon } from '@/components/mobile/icons'
+import { ChevronLeftIcon, QueueListIcon } from '@/components/mobile/icons'
 import { DIALOG_INPUT_CLASS } from '@/components/RenameSessionDialog'
 import { AutoTextarea } from '@/components/ui/AutoTextarea'
 import { Button } from '@/components/ui/button'
@@ -45,6 +45,46 @@ export function splitQuestion(text: string | null | undefined): { text: string; 
  */
 export function isTurnRunning(turn: ConversationTurn, index: number, total: number, thinking: boolean): boolean {
     return thinking && turn.status === 'open' && index === total - 1
+}
+
+/** Sideways wheel travel (px) that flips one page. */
+const SWIPE_FLIP = 40
+/** Quiet time (ms) that ends one swipe: the momentum after a flip must not flip again. */
+const SWIPE_QUIET = 250
+
+/**
+ * Turns sideways wheel events (a trackpad swipe, a tilt wheel) into page flips: one flip per swipe.
+ * feed() returns -1 (back), 1 (forward) or 0. A swipe ends after SWIPE_QUIET ms without events.
+ */
+export function createSwipeTracker(): { feed: (dx: number, dy: number, now: number) => -1 | 0 | 1 } {
+    let travel = 0
+    let flipped = false
+    let last = -Infinity
+    return {
+        feed(dx, dy, now) {
+            if (now - last > SWIPE_QUIET) { travel = 0; flipped = false }
+            last = now
+            if (Math.abs(dx) <= Math.abs(dy) || flipped) return 0
+            travel += dx
+            if (Math.abs(travel) < SWIPE_FLIP) return 0
+            flipped = true
+            return travel > 0 ? 1 : -1
+        }
+    }
+}
+
+/** Arrow keys flip pages unless the reader is typing or holds a modifier. */
+export function flipForKey(event: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, typing: boolean): -1 | 0 | 1 {
+    if (typing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return 0
+    if (event.key === 'ArrowLeft') return -1
+    if (event.key === 'ArrowRight') return 1
+    return 0
+}
+
+function isTyping(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null
+    if (!el || typeof el.closest !== 'function') return false
+    return Boolean(el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))
 }
 
 /** Which turn dots to draw: all of them, or a window of MAX_DOTS around the current turn. */
@@ -257,12 +297,25 @@ function TurnProcess(props: { api: ApiClient; session: Session; turn: Conversati
 }
 
 /** One dot per turn; the current turn is a wider pill. Tapping the row opens the turn list. */
-function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking: boolean; onOpen: () => void; contents?: { part: number; total: number; onOpen: () => void } }) {
+function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking: boolean; onOpen: () => void; onStep: (step: -1 | 1) => void; contents?: { part: number; total: number; onOpen: () => void } }) {
     const { t } = useTranslation()
     const { start, end } = dotWindow(props.turns.length, props.current)
+    // A mouse cannot swipe: with a fine pointer, arrows beside the dots flip pages.
+    const stepClass = 'hidden h-8 w-8 items-center justify-center rounded-full text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)] disabled:pointer-events-none disabled:opacity-30 [@media(pointer:fine)]:flex'
     return (
         <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center">
         <span />
+        <div className="flex items-center">
+        <button
+            type="button"
+            onClick={() => props.onStep(-1)}
+            disabled={props.current <= 0}
+            aria-label={t('turnPages.previous')}
+            title={t('turnPages.previous')}
+            className={stepClass}
+        >
+            <ChevronLeftIcon className="h-4 w-4" />
+        </button>
         <button
             type="button"
             onClick={props.onOpen}
@@ -288,6 +341,17 @@ function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking:
             </span>
             <span className="text-caption text-[var(--social-fg-muted)]">{props.current + 1}/{props.turns.length}</span>
         </button>
+        <button
+            type="button"
+            onClick={() => props.onStep(1)}
+            disabled={props.current >= props.turns.length - 1}
+            aria-label={t('turnPages.next')}
+            title={t('turnPages.next')}
+            className={stepClass}
+        >
+            <ChevronLeftIcon className="h-4 w-4 rotate-180" />
+        </button>
+        </div>
         {props.contents ? (
             <button
                 type="button"
@@ -350,6 +414,29 @@ export function TurnPages(props: {
         pager.scrollTo({ left: next * pager.clientWidth, behavior: smooth ? 'smooth' : 'auto' })
     }, [turns.length])
 
+    // Flip by step from the page the reader is on; key and wheel listeners read it through a ref.
+    const currentRef = useRef(current)
+    currentRef.current = current
+    const overlayOpen = noteDraft !== null || props.listOpen || tocOpen || processIndex !== null
+    const overlayRef = useRef(overlayOpen)
+    overlayRef.current = overlayOpen
+    const step = useCallback((delta: -1 | 0 | 1) => {
+        if (delta === 0 || overlayRef.current) return false
+        goTo(currentRef.current + delta, true)
+        return true
+    }, [goTo])
+    const swipeRef = useRef(createSwipeTracker())
+
+    // On a computer: ← and → flip pages.
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (event.defaultPrevented) return
+            if (step(flipForKey(event, isTyping(event.target)))) event.preventDefault()
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [step])
+
     // Open on the newest turn; follow a new turn when the reader is on the newest one.
     useEffect(() => {
         const previous = lastCountRef.current
@@ -381,6 +468,14 @@ export function TurnPages(props: {
             const turnId = section.dataset.turnId ?? ''
             const source = event.source as Window
             const trusted = frame.dataset.trusted === 'reply' || event.origin === hubOrigin
+            // A report frame takes the wheel and the keys while the pointer or focus is in it; it passes on
+            // sideways swipes and ← → so they flip pages as they do outside the frame. Only the open page counts.
+            if (data.type === 'haqi-report-wheel' || data.type === 'haqi-report-key') {
+                if (section.dataset.turnIndex !== String(currentRef.current)) return
+                if (data.type === 'haqi-report-wheel') step(swipeRef.current.feed(Number(data.dx) || 0, Number(data.dy) || 0, performance.now()))
+                else step(data.key === 'ArrowLeft' ? -1 : data.key === 'ArrowRight' ? 1 : 0)
+                return
+            }
             if (data.type === 'haqi-report-toc' && Array.isArray(data.items)) {
                 const items = (data.items as Array<Record<string, unknown>>).map((item) => ({ id: String(item.id ?? ''), title: String(item.title ?? ''), top: Number(item.top) || 0 }))
                 setTocByTurn((prev) => ({ ...prev, [turnId]: items }))
@@ -410,7 +505,7 @@ export function TurnPages(props: {
         }
         window.addEventListener('message', onMessage)
         return () => window.removeEventListener('message', onMessage)
-    }, [hubOrigin])
+    }, [hubOrigin, step])
 
     const currentId = turns[current]?.id ?? ''
     const pageNotes = notesByTurn[currentId]
@@ -456,6 +551,7 @@ export function TurnPages(props: {
                 current={current}
                 thinking={props.thinking}
                 onOpen={() => props.onListOpenChange(true)}
+                onStep={(step) => goTo(current + step, true)}
                 contents={pageToc && pageToc.length > 0 ? { part: part + 1, total: pageToc.length, onOpen: () => setTocOpen(true) } : undefined}
             />
             <div ref={pagerRef} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
