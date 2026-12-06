@@ -770,7 +770,7 @@ function SessionPage() {
         hasMore: turnsHasMore,
         loadMore: loadMoreTurns,
         refetch: refetchTurns
-    } = useConversationTurns(api, sessionId, { enabled: viewMode === 'brief' })
+    } = useConversationTurns(api, sessionId, { enabled: viewMode === 'brief' || viewMode === 'pages' })
     const {
         sendMessage,
         retryMessage,

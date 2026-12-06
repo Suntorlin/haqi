@@ -16,7 +16,7 @@ import type { SemanticZoomController } from '@/vendor/semantic-zoom'
 import { IconButton } from '@/components/ui/IconButton'
 import { SessionAvatar, getProjectName, getSessionProjectPath } from '@/components/mobile/SessionAvatar'
 import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
-import {
+import { QueueListIcon,
     ArchiveBoxIcon,
     DuplicateIcon,
     NewSessionIcon,
@@ -93,6 +93,8 @@ export function SessionHeader(props: {
     onViewTerminal?: () => void
     viewMode?: ChatViewMode
     onViewModeChange?: (mode: ChatViewMode) => void
+    /** 一问一页: the button that opens the turn list. */
+    onOpenTurns?: () => void
     /** Chat zoom of the conversation view; its level switch sits under the view modes. */
     zoomController?: SemanticZoomController
     usage?: {
@@ -285,6 +287,7 @@ export function SessionHeader(props: {
     const viewModes: Array<{ value: ChatViewMode; label: string }> = [
         { value: 'normal', label: t('mobile.chat.view.normal') },
         { value: 'brief', label: t('mobile.chat.view.brief') },
+        { value: 'pages', label: t('mobile.chat.view.pages') },
         { value: 'cli', label: t('mobile.chat.view.cli') }
     ]
     const zoomLevel = useChatZoomLevel(props.zoomController)
@@ -543,6 +546,11 @@ export function SessionHeader(props: {
                                     <GlobeIcon className="h-[19px] w-[19px]" />
                                 </IconButton>
                             ) : null}
+                            {props.onOpenTurns ? (
+                                <IconButton size="sm" label={t('mobile.chat.turns')} onClick={props.onOpenTurns}>
+                                    <QueueListIcon className="h-[19px] w-[19px]" />
+                                </IconButton>
+                            ) : null}
                             <IconButton size="sm" label={t('mobile.chat.info')} onClick={openDesktopInfo} ref={infoButtonRef}>
                                 <MoreHorizontalIcon className="h-[21px] w-[21px]" />
                             </IconButton>
@@ -565,9 +573,16 @@ export function SessionHeader(props: {
                 subtitle={statusLine}
                 onTitleClick={() => setInfoOpen(true)}
                 actions={(
-                    <IconButton label={t('mobile.chat.info')} onClick={() => setInfoOpen(true)} className="text-[var(--social-fg)]">
-                        <MoreHorizontalIcon className="h-6 w-6" />
-                    </IconButton>
+                    <>
+                        {props.onOpenTurns ? (
+                            <IconButton label={t('mobile.chat.turns')} onClick={props.onOpenTurns} className="text-[var(--social-fg)]">
+                                <QueueListIcon className="h-6 w-6" />
+                            </IconButton>
+                        ) : null}
+                        <IconButton label={t('mobile.chat.info')} onClick={() => setInfoOpen(true)} className="text-[var(--social-fg)]">
+                            <MoreHorizontalIcon className="h-6 w-6" />
+                        </IconButton>
+                    </>
                 )}
             />
             {infoSheet}
