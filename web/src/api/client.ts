@@ -117,6 +117,11 @@ export class ApiClient {
         this.onUnauthorized = options?.onUnauthorized ?? null
     }
 
+    /** A hub path as a full URL when the app talks to a hub on another origin (server URL setting). */
+    hubUrl(path: string): string {
+        return this.buildUrl(path)
+    }
+
     private buildUrl(path: string): string {
         if (!this.baseUrl) {
             return path

@@ -7,12 +7,20 @@
 export function replaceMarkdownSection(current: string, section: string, markdown: string): string {
     const lines = current.split('\n')
     const name = section.replace(/^#+\s*/, '').trim()
-    const start = lines.findIndex((line) => /^##\s/.test(line) && line.replace(/^##\s+/, '').trim().startsWith(name))
-    if (start < 0) {
-        const parts = lines.filter((line) => /^##\s/.test(line)).map((line) => line.replace(/^##\s+/, '').trim())
-        throw new Error(`No "## ${name}" part. Parts: ${parts.join(' | ') || '(none)'}`)
-    }
-    let end = lines.findIndex((line, index) => index > start && /^##\s/.test(line))
+    if (!name) throw new Error('section is empty: give the text of the "## " heading.')
+    // A "## " line inside a code fence is code, not a part.
+    let fence: string | null = null
+    const headings: Array<{ index: number; title: string }> = []
+    lines.forEach((line, index) => {
+        const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+        if (mark && !fence) fence = mark
+        else if (mark && fence && mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = null
+        else if (!fence && /^##\s/.test(line)) headings.push({ index, title: line.replace(/^##\s+/, '').trim() })
+    })
+    const hit = headings.find((h) => h.title === name) ?? headings.find((h) => h.title.startsWith(name))
+    if (!hit) throw new Error(`No "## ${name}" part. Parts: ${headings.map((h) => h.title).join(' | ') || '(none)'}`)
+    const start = hit.index
+    let end = headings.find((h) => h.index > start)?.index ?? -1
     if (end < 0) end = lines.length
     const body = /^##\s/.test(markdown.trimStart()) ? markdown.trim() : `${lines[start]}\n\n${markdown.trim()}`
     const tail = lines.slice(end)

@@ -418,3 +418,17 @@ describe('raw details', () => {
         expect(rawDetailsToBlocks(markdown)).toBe(markdown)
     })
 })
+
+describe('reply page safety', () => {
+    it('takes JSON only, is sandboxed and refuses a huge body', async () => {
+        const store = new Store(':memory:')
+        const app = createPublicReportsRoutes({ store, reportsStorageDir: '/tmp' })
+        const form = await app.request('/share/r/_kit/render', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{"markdown":"x"}' })
+        expect(form.status).toBe(415)
+        const ok = await app.request('/share/r/_kit/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"markdown":"x"}' })
+        expect(ok.headers.get('content-security-policy')).toContain('sandbox')
+        const big = await app.request('/share/r/_kit/render', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': String(600 * 1024) }, body: JSON.stringify({ markdown: 'x'.repeat(600 * 1024) }) })
+        expect(big.status).toBe(413)
+        closeStore(store)
+    })
+})
