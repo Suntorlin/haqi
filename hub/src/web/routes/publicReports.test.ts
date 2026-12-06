@@ -377,3 +377,22 @@ describe('report layout blocks', () => {
     })
 })
 
+
+describe('reply pages', () => {
+    it('lays a reply out with the report look, inside the app frame', async () => {
+        const store = new Store(':memory:')
+        const app = createPublicReportsRoutes({ store, reportsStorageDir: '/tmp' })
+        const response = await app.request('/share/r/_kit/render', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ markdown: '结论一句话。\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<script>alert(1)</script>', theme: 'dark' })
+        })
+        expect(response.status).toBe(200)
+        const html = await response.text()
+        expect(html).toContain('<html lang="zh-CN" class="embed" data-theme="dark">')
+        expect(html).toContain('<base target="_blank" />')
+        expect(html).toContain('<table')
+        expect(html).not.toContain('<script>alert(1)</script>')
+        closeStore(store)
+    })
+})

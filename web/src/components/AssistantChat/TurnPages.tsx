@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { BriefFullMarkdownContent } from '@/components/AssistantChat/BriefFullMarkdownContent'
 import { BottomSheet, SheetOption } from '@/components/mobile/BottomSheet'
 import { Spinner } from '@/components/Spinner'
 import { Chip } from '@/components/ui/Chip'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FitText } from '@/components/ui/FitText'
+import { cn } from '@/lib/utils'
 import { useTranslation } from '@/lib/use-translation'
 import type { ConversationTurn } from '@/types/api'
 
 /** A report share link anywhere in a reply: .../share/r/<token>. */
 const REPORT_TOKEN = /\/share\/r\/([A-Za-z0-9_-]{16,})/g
+/** At most this many turn dots; with more turns the dots follow the current one. */
+const MAX_DOTS = 9
 
 /** The report tokens of one turn, in the order the reply names them, without repeats. */
 export function reportTokensOf(text: string | null | undefined): string[] {
@@ -29,11 +31,21 @@ export function splitQuestion(text: string | null | undefined): { text: string; 
     return { text: kept.join('\n').trim(), files: lines.length - kept.length }
 }
 
+/** Which turn dots to draw: all of them, or a window of MAX_DOTS around the current turn. */
+export function dotWindow(total: number, current: number): { start: number; end: number } {
+    if (total <= MAX_DOTS) return { start: 0, end: total }
+    const half = Math.floor(MAX_DOTS / 2)
+    const start = Math.max(0, Math.min(total - MAX_DOTS, current - half))
+    return { start, end: start + MAX_DOTS }
+}
+
 function clock(ms: number, locale: string): string {
     return new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-function duration(ms: number, t: (key: string, params?: Record<string, string | number>) => string): string {
+type T = (key: string, params?: Record<string, string | number>) => string
+
+function duration(ms: number, t: T): string {
     const seconds = Math.max(0, Math.round(ms / 1000))
     if (seconds < 60) return t('turnPages.seconds', { n: seconds })
     const minutes = Math.round(seconds / 60)
@@ -45,40 +57,60 @@ function currentTheme(): 'dark' | 'light' {
     return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
 }
 
-/**
- * The report of a turn, shown by the same share page a reader outside the app sees (?embed=1 drops the
- * page ground and card). The page reports its height, so the turn scrolls as one page.
- */
-function ReportFrame(props: { token: string }) {
-    const frameRef = useRef<HTMLIFrameElement>(null)
-    const [height, setHeight] = useState(640)
-    const src = useMemo(() => `/share/r/${encodeURIComponent(props.token)}?embed=1&theme=${currentTheme()}`, [props.token])
-
+/** Sizes a report frame to the page inside it: the page posts its height (report kit, embed mode). */
+function useFrameHeight(frameRef: React.RefObject<HTMLIFrameElement | null>): number {
+    const [height, setHeight] = useState(480)
     useEffect(() => {
         const onMessage = (event: MessageEvent) => {
-            if (event.source !== frameRef.current?.contentWindow) return
+            if (!frameRef.current || event.source !== frameRef.current.contentWindow) return
             const data = event.data as { type?: string; h?: number } | null
-            if (data?.type === 'haqi-report-height' && typeof data.h === 'number' && data.h > 0) {
-                setHeight(Math.ceil(data.h))
-            }
+            if (data?.type === 'haqi-report-height' && typeof data.h === 'number' && data.h > 0) setHeight(Math.ceil(data.h))
         }
         window.addEventListener('message', onMessage)
         return () => window.removeEventListener('message', onMessage)
-    }, [])
+    }, [frameRef])
+    return height
+}
 
+/** The turn's report: the same share page a reader outside the app sees, without its ground and card. */
+function ReportFrame(props: { token: string }) {
+    const frameRef = useRef<HTMLIFrameElement>(null)
+    const height = useFrameHeight(frameRef)
+    const src = useMemo(() => `/share/r/${encodeURIComponent(props.token)}?embed=1&theme=${currentTheme()}`, [props.token])
+    return <iframe ref={frameRef} src={src} title="report" loading="lazy" className="block w-full border-0 bg-transparent" style={{ height }} />
+}
+
+/**
+ * A turn that ended without a report still ends on a report page: the hub lays its reply out with the
+ * report kit. The frame is sandboxed without same-origin, so the reply's markdown cannot reach the app.
+ */
+function ReplyFrame(props: { markdown: string }) {
+    const frameRef = useRef<HTMLIFrameElement>(null)
+    const height = useFrameHeight(frameRef)
+    const [html, setHtml] = useState<string | null>(null)
+    useEffect(() => {
+        let alive = true
+        void fetch('/share/r/_kit/render', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ markdown: props.markdown, theme: currentTheme() })
+        }).then((r) => r.text()).then((text) => { if (alive) setHtml(text) }).catch(() => {})
+        return () => { alive = false }
+    }, [props.markdown])
+    if (html === null) return <div className="flex justify-center py-6"><Spinner size="sm" label={null} /></div>
     return (
         <iframe
             ref={frameRef}
-            src={src}
-            title="report"
-            loading="lazy"
+            srcDoc={html}
+            title="reply"
+            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
             className="block w-full border-0 bg-transparent"
             style={{ height }}
         />
     )
 }
 
-function TurnPage(props: { turn: ConversationTurn; position: number; total: number }) {
+function TurnPage(props: { turn: ConversationTurn }) {
     const { t, locale } = useTranslation()
     const { turn } = props
     const tokens = useMemo(() => reportTokensOf(turn.assistantPreview), [turn.assistantPreview])
@@ -88,31 +120,20 @@ function TurnPage(props: { turn: ConversationTurn; position: number; total: numb
     const running = turn.status === 'open'
     const token = tokens[picked]
     const question = useMemo(() => splitQuestion(turn.userPreview), [turn.userPreview])
+    const meta = [
+        clock(turn.createdAt, locale),
+        running ? null : t('turnPages.took', { time: duration(turn.updatedAt - turn.createdAt, t) }),
+        question.files > 0 ? t('turnPages.files', { n: question.files }) : null
+    ].filter(Boolean).join(' · ')
 
     return (
-        <div className="mx-auto w-full max-w-content">
-            <div className="px-4 pt-4">
-                <div className="text-caption text-[var(--social-fg-muted)]">
-                    {t('turnPages.questionMeta', { n: props.position, total: props.total, time: clock(turn.createdAt, locale) })}
-                </div>
-                <div className="mt-1 whitespace-pre-wrap break-words text-headline text-[var(--social-fg)]">
-                    {question.text || t('turnPages.noQuestion')}
-                </div>
-                {question.files > 0 ? (
-                    <div className="mt-1 text-caption text-[var(--social-fg-muted)]">{t('turnPages.files', { n: question.files })}</div>
-                ) : null}
-                <div className="flex min-h-11 items-center gap-2 text-caption text-[var(--social-fg-muted)]">
-                    {running ? (
-                        <>
-                            <Spinner size="xs" label={null} />
-                            <span>{t('turnPages.running')}</span>
-                        </>
-                    ) : (
-                        <span>{t('turnPages.doneMeta', { time: duration(turn.updatedAt - turn.createdAt, t), count: turn.messageCount })}</span>
-                    )}
-                </div>
-                {tokens.length > 1 ? (
-                    <div className="flex gap-2 overflow-x-auto pb-3">
+        <div className="mx-auto w-full max-w-content pb-6">
+            {/* The question and one line of facts; the report under it is the page. */}
+            <div className="px-4 pb-4 pt-3">
+                <FitText kind="title" lines={3} text={question.text || t('turnPages.noQuestion')} className="text-headline leading-relaxed text-[var(--social-fg)]" />
+                <div className="mt-1 text-caption text-[var(--social-fg-muted)]">{meta}</div>
+                {tokens.length > 1 && !running ? (
+                    <div className="mt-3 flex gap-2 overflow-x-auto">
                         {tokens.map((tok, index) => (
                             <Chip key={tok} selected={index === picked} onClick={() => setPicked(index)}>
                                 {t('turnPages.report', { n: index + 1 })}
@@ -121,22 +142,63 @@ function TurnPage(props: { turn: ConversationTurn; position: number; total: numb
                     </div>
                 ) : null}
             </div>
-            {token ? (
+            {running ? (
+                <div className="mx-4 flex items-center gap-3 rounded-2xl bg-[var(--social-muted)] px-4 py-3">
+                    <Spinner size="sm" label={null} />
+                    <div className="min-w-0 flex-1">
+                        <div className="text-body text-[var(--social-fg)]">{t('turnPages.generating')}</div>
+                        {turn.assistantPreview ? (
+                            <FitText kind="preview" lines={1} text={turn.assistantPreview} className="text-footnote text-[var(--social-fg-muted)]" />
+                        ) : null}
+                    </div>
+                </div>
+            ) : token ? (
                 <ReportFrame key={token} token={token} />
             ) : turn.assistantPreview ? (
-                <div className="px-4 pb-6">
-                    <BriefFullMarkdownContent content={turn.assistantPreview} />
-                </div>
-            ) : running ? null : (
-                <div className="px-4 pb-6 text-footnote text-[var(--social-fg-muted)]">{t('turnPages.noReply')}</div>
+                <ReplyFrame markdown={turn.assistantPreview} />
+            ) : (
+                <div className="px-4 text-footnote text-[var(--social-fg-muted)]">{t('turnPages.noReply')}</div>
             )}
         </div>
     )
 }
 
+/** One dot per turn; the current turn is a wider pill. Tapping the row opens the turn list. */
+function TurnDots(props: { turns: ConversationTurn[]; current: number; onOpen: () => void }) {
+    const { t } = useTranslation()
+    const { start, end } = dotWindow(props.turns.length, props.current)
+    return (
+        <button
+            type="button"
+            onClick={props.onOpen}
+            aria-label={t('mobile.chat.turns')}
+            className="flex h-11 w-full shrink-0 items-center justify-center gap-2"
+        >
+            <span className="flex items-center gap-1">
+                {props.turns.slice(start, end).map((turn, offset) => {
+                    const index = start + offset
+                    const edge = props.turns.length > MAX_DOTS && ((offset === 0 && start > 0) || (offset === end - start - 1 && end < props.turns.length))
+                    return (
+                        <span
+                            key={turn.id}
+                            className={cn(
+                                'h-1.5 rounded-full transition-[width,background-color] duration-200',
+                                index === props.current ? 'w-4 bg-[var(--social-fg)]' : 'w-1.5 bg-[var(--social-border)]',
+                                turn.status === 'open' && index !== props.current && 'animate-pulse bg-[var(--social-badge)]',
+                                edge && 'scale-75'
+                            )}
+                        />
+                    )
+                })}
+            </span>
+            <span className="text-caption text-[var(--social-fg-muted)]">{props.current + 1}/{props.turns.length}</span>
+        </button>
+    )
+}
+
 /**
  * "一问一页": one page per turn, the question on top and the turn's report under it. Swipe sideways
- * between turns; the turn list (header button) jumps to any of them.
+ * between turns; the dots (or the header button) open the turn list.
  */
 export function TurnPages(props: {
     turns: ConversationTurn[]
@@ -170,10 +232,7 @@ export function TurnPages(props: {
         lastCountRef.current = turns.length
         if (turns.length === 0) return
         if (previous === 0 || current >= previous - 1) goTo(turns.length - 1, previous !== 0)
-        else if (turns.length > previous && turns[0] && previous > 0) {
-            // Older turns were loaded in front: keep the same turn on screen.
-            goTo(current + (turns.length - previous), false)
-        }
+        else if (turns.length > previous) goTo(current + (turns.length - previous), false) // older turns loaded in front
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [turns.length])
 
@@ -188,9 +247,7 @@ export function TurnPages(props: {
     useEffect(() => {
         const onMessage = (event: MessageEvent) => {
             const data = event.data as { type?: string; text?: string } | null
-            if (data?.type === 'haqi-report-quote' && typeof data.text === 'string' && data.text.trim()) {
-                props.onQuote(data.text.trim())
-            }
+            if (data?.type === 'haqi-report-quote' && typeof data.text === 'string' && data.text.trim()) props.onQuote(data.text.trim())
         }
         window.addEventListener('message', onMessage)
         return () => window.removeEventListener('message', onMessage)
@@ -210,21 +267,16 @@ export function TurnPages(props: {
     const reportCount = turns.filter((turn) => reportTokensOf(turn.assistantPreview).length > 0).length
 
     return (
-        <>
-            <div
-                ref={pagerRef}
-                onScroll={onScroll}
-                className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
-            >
+        <div className="flex min-h-0 flex-1 flex-col">
+            <TurnDots turns={turns} current={current} onOpen={() => props.onListOpenChange(true)} />
+            <div ref={pagerRef} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
                 {turns.map((turn, index) => (
                     <section
                         key={turn.id}
                         aria-label={t('turnPages.pageLabel', { n: index + 1 })}
                         className="h-full w-full shrink-0 snap-center snap-always overflow-y-auto overscroll-contain"
                     >
-                        {Math.abs(index - current) <= 1 ? (
-                            <TurnPage turn={turn} position={index + 1} total={turns.length} />
-                        ) : null}
+                        {Math.abs(index - current) <= 1 ? <TurnPage turn={turn} /> : null}
                     </section>
                 ))}
             </div>
@@ -258,6 +310,6 @@ export function TurnPages(props: {
                     </div>
                 </div>
             </BottomSheet>
-        </>
+        </div>
     )
 }
