@@ -270,7 +270,7 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
     app.post('/employees/:id/reviews', (c) => {
         const ctx = withEmployees(c)
         if (ctx instanceof Response) return ctx
-        return run(c, async () => ({ review: await ctx.employees.generateWeeklyReview(c.get('namespace'), c.req.param('id')) }))
+        return run(c, async () => ({ review: await ctx.employees.generateWeeklyReview(c.get('namespace'), c.req.param('id'), { force: true }) }))
     })
 
     /** The user's 1-5 score; 2 and below writes the comment back as a pinned lesson, 4 and up drafts a skill. */
