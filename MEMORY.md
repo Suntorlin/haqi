@@ -1,21 +1,11 @@
 # MEMORY
 
-## Claude runtime auth notes
+## Claude runtime auth
 
-Current Claude Code auth path: API via AWS Bedrock; not Claude subscription.
+- Claude sessions run on the HAQI Claude account pool (subscription OAuth accounts), not AWS Bedrock.
+- Pool config: `$HAPI_HOME/claude-accounts.json`; per-account `CLAUDE_CONFIG_DIR` holds credentials and native transcripts.
+- Runner enables it per session via `HAPI_CLAUDE_ACCOUNT_HANDOFF=1` (+ `HAPI_CLAUDE_ACCOUNT`, `HAPI_CLAUDE_ACCOUNT_AUTO`); see `cli/src/claude/accounts/`.
 
-Relevant environment variables:
+## Runtime gotcha
 
-- `CLAUDE_CODE_USE_BEDROCK=1`  
-  Enable Claude Code Bedrock mode.
-- `AWS_PROFILE=claude-code`  
-  AWS credential profile used by Claude Code.
-- `AWS_REGION=us-west-2`  
-  AWS region for Bedrock requests.
-- `ANTHROPIC_MODEL=arn:aws:bedrock:...`  
-  Bedrock model / inference profile ARN used as Claude model target.
-
-Quick interpretation:
-
-- `CLAUDE_CODE_USE_BEDROCK=1` + AWS vars present => Claude Code uses Bedrock API.
-- This setup is API-based billing/credentials, not Anthropic subscription login.
+- Runner spawns `bun cli/src/index.ts`, so a running session keeps the code it started with. After a CLI fix, restart affected sessions before verifying.
