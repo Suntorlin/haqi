@@ -128,6 +128,8 @@ Rules:
 3. Filter chips and tags are one row that scrolls sideways (`flex-nowrap overflow-x-auto`), never a wrapped block above the list.
 4. Type ladder in a list column: page title 20 semibold → row title 15 → row meta 13 muted → section caption 12 uppercase. No other sizes.
 
+Exception: the report gallery (`/gallery`, `routes/gallery/`). It is a wall, not a list, so it has no list column: the works fill the page in columns, and a picked report slides in from the right over a soft scrim (`--scrim-soft`, `--shadow-panel`, `animate-panel-in`). On phones it is the wall, then the report full screen. Its covers are drawn from the report id with the `--orb-*` families; the serif (`.gallery-serif`) is only for the wall headline and the key numbers on covers.
+
 ## 3. Components
 
 All in `web/src/components/ui/` unless noted. Business pages compose these; do not hand-write `<button className="rounded-... border ...">`.

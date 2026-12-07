@@ -125,6 +125,8 @@ function kickOffBootPrefetch(baseUrl: string): void {
         void queryClient.prefetchQuery({ queryKey: queryKeys.memories, queryFn: () => api.getMemories() })
     } else if (path.startsWith('/scheduled')) {
         void queryClient.prefetchQuery({ queryKey: queryKeys.schedules, queryFn: () => api.getSchedules() })
+    } else if (path.startsWith('/gallery')) {
+        void queryClient.prefetchQuery({ queryKey: queryKeys.gallery, queryFn: () => api.getGallery() })
     }
 }
 

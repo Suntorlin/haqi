@@ -10,12 +10,16 @@ import { REPORT_GUIDE_MD, sampleSvg } from './reportGuide'
 import { embedFullPage, REPORT_CSS, REPORT_JS, REPORT_KIT_CSS_PATH, REPORT_KIT_JS_PATH } from './reportTheme'
 
 
-function isShareActive(share: StoredReportShare): boolean {
+/**
+ * A share link opens until it is revoked and until it expires. A report on show in the gallery keeps its links
+ * open past their expiry, for as long as it stays on show.
+ */
+function shareOpens(share: StoredReportShare, store: Store): boolean {
     if (share.revokedAt !== null) {
         return false
     }
     if (share.expiresAt !== null && Date.now() > share.expiresAt) {
-        return false
+        return store.reports.isOnShow(share.reportId)
     }
     return true
 }
@@ -438,7 +442,7 @@ export function createPublicReportsRoutes(options: {
     app.get('/share/r/:token', (c) => {
         const token = c.req.param('token')
         const share = options.store.reports.getShareByToken(token)
-        if (!share || !isShareActive(share)) {
+        if (!share || !shareOpens(share, options.store)) {
             return c.text('Report share not found', 404)
         }
 
@@ -479,7 +483,7 @@ export function createPublicReportsRoutes(options: {
         const assetId = c.req.param('assetId')
 
         const share = options.store.reports.getShareByToken(token)
-        if (!share || !isShareActive(share)) {
+        if (!share || !shareOpens(share, options.store)) {
             return c.text('Asset not found', 404)
         }
 
@@ -520,7 +524,7 @@ export function createPublicReportsRoutes(options: {
         const download = c.req.query('download') === '1'
 
         const share = options.store.reports.getShareByToken(token)
-        if (!share || !isShareActive(share)) {
+        if (!share || !shareOpens(share, options.store)) {
             return c.text('Asset not found', 404)
         }
 

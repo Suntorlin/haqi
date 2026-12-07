@@ -33,6 +33,9 @@ export const queryKeys = {
     ] as const,
     slashCommands: (sessionId: string) => ['slash-commands', sessionId] as const,
     skills: (sessionId: string) => ['skills', sessionId] as const,
+    gallery: ['gallery'] as const,
+    /** Under `gallery`, so a change to the gallery refreshes the picker too. */
+    galleryCandidates: (query: string) => ['gallery', 'candidates', query] as const,
     schedules: ['schedules'] as const,
     /** Under `schedules`, so a schedule-updated event refreshes it with the list. */
     schedule: (scheduleId: string) => ['schedules', scheduleId] as const,

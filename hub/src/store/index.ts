@@ -43,6 +43,7 @@ export type {
     StoredReport,
     StoredReportAsset,
     StoredReportShare,
+    StoredGalleryEntry,
     StoredReviewLoop,
     StoredReviewLoopStatus,
     StoredReviewLoopUserPreference,
@@ -108,6 +109,7 @@ const REQUIRED_TABLES = [
     'scheduled_tasks',
     'scheduled_task_runs',
     'report_pages',
+    'report_gallery',
     'session_guards',
     'handoff_exports',
     'employees',
@@ -742,6 +744,20 @@ export class Store {
                 updated_at INTEGER NOT NULL,
                 FOREIGN KEY (report_id) REFERENCES reports(id) ON DELETE CASCADE
             );
+
+            -- A report on show in the gallery. expires_at null = shown until removed; a starred report never
+            -- expires. While on show, the report's share links keep opening past their own expiry.
+            -- Added without a schema version bump, like report_pages.
+            CREATE TABLE IF NOT EXISTS report_gallery (
+                report_id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL DEFAULT 'default',
+                added_at INTEGER NOT NULL,
+                expires_at INTEGER,
+                starred_at INTEGER,
+                FOREIGN KEY (report_id) REFERENCES reports(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_report_gallery_namespace
+                ON report_gallery(namespace, added_at DESC);
 
             -- Scheduled tasks. Added without a schema version bump, like task_events.
             CREATE TABLE IF NOT EXISTS scheduled_tasks (

@@ -17,10 +17,11 @@ export const loadFilesPage = () => import('@/routes/sessions/files')
 export const loadFilePage = () => import('@/routes/sessions/file')
 export const loadPreviewPage = () => import('@/routes/sessions/preview')
 export const loadDebugDiffPage = () => import('@/routes/debug/diff')
+export const loadGalleryPage = () => import('@/routes/gallery/index')
 export const loadReviewLoopsIndexPage = () => import('@/routes/review-loops/index')
 export const loadReviewLoopDetailPage = () => import('@/routes/review-loops/detail')
 
-export type PreloadableTab = 'sessions' | 'groups' | 'employees' | 'memory' | 'scheduled' | 'settings'
+export type PreloadableTab = 'sessions' | 'groups' | 'employees' | 'memory' | 'scheduled' | 'gallery' | 'settings'
 
 const PREFETCH_STALE_MS = 60_000
 
@@ -80,6 +81,16 @@ export function preloadTab(tab: PreloadableTab, api: ApiClient | null, queryClie
                 void queryClient.prefetchQuery({
                     queryKey: queryKeys.schedules,
                     queryFn: () => api.getSchedules(),
+                    staleTime: PREFETCH_STALE_MS
+                })
+            }
+            break
+        case 'gallery':
+            void loadGalleryPage()
+            if (api) {
+                void queryClient.prefetchQuery({
+                    queryKey: queryKeys.gallery,
+                    queryFn: () => api.getGallery(),
                     staleTime: PREFETCH_STALE_MS
                 })
             }

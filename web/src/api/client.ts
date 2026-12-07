@@ -1439,6 +1439,27 @@ export class ApiClient {
 
     // ---- Scheduled task API ----
 
+    async getGallery(): Promise<import('../types/api').GalleryResponse> {
+        return await this.request('/api/gallery')
+    }
+
+    async getGalleryCandidates(query: string): Promise<import('../types/api').GalleryCandidatesResponse> {
+        const params = new URLSearchParams({ limit: '40' })
+        if (query.trim()) params.set('q', query.trim())
+        return await this.request(`/api/gallery/candidates?${params.toString()}`)
+    }
+
+    async putGalleryEntry(reportId: string, input: import('../types/api').GalleryEntryInput): Promise<{ item: import('../types/api').GalleryItem }> {
+        return await this.request(`/api/gallery/${encodeURIComponent(reportId)}`, {
+            method: 'PUT',
+            body: JSON.stringify(input)
+        })
+    }
+
+    async removeGalleryEntry(reportId: string): Promise<void> {
+        await this.request(`/api/gallery/${encodeURIComponent(reportId)}`, { method: 'DELETE' })
+    }
+
     async getSchedules(): Promise<import('../types/api').SchedulesResponse> {
         return await this.request('/api/schedules')
     }

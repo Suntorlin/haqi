@@ -5,21 +5,22 @@ import { useSessions } from '@/hooks/queries/useSessions'
 import { usePlatform } from '@/hooks/usePlatform'
 import { CountBadge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChatsIcon, EmployeesIcon, GroupsIcon, MeIcon, MemoryIcon, ScheduledIcon } from '@/components/mobile/icons'
+import { ChatsIcon, EmployeesIcon, GalleryIcon, GroupsIcon, MeIcon, MemoryIcon, ScheduledIcon } from '@/components/mobile/icons'
 import { useAppContext } from '@/lib/app-context'
 import { preloadTab } from '@/lib/route-preload'
 import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import { FitLine } from '@/components/ui/FitText'
 
-export type MobileTab = 'sessions' | 'groups' | 'employees' | 'memory' | 'scheduled' | 'settings'
+export type MobileTab = 'sessions' | 'groups' | 'employees' | 'memory' | 'scheduled' | 'gallery' | 'settings'
 
-const TAB_ROUTES: Record<MobileTab, '/sessions' | '/groups' | '/employees' | '/memory' | '/scheduled' | '/settings'> = {
+const TAB_ROUTES: Record<MobileTab, '/sessions' | '/groups' | '/employees' | '/memory' | '/scheduled' | '/gallery' | '/settings'> = {
     sessions: '/sessions',
     groups: '/groups',
     employees: '/employees',
     memory: '/memory',
     scheduled: '/scheduled',
+    gallery: '/gallery',
     settings: '/settings'
 }
 
@@ -33,6 +34,7 @@ function useNavTabs(sessionsBadge?: number): NavTab[] {
         { key: 'employees', label: t('mobile.tab.employees'), icon: (filled) => <EmployeesIcon filled={filled} /> },
         { key: 'memory', label: t('mobile.tab.memory'), icon: (filled) => <MemoryIcon filled={filled} /> },
         { key: 'scheduled', label: t('mobile.tab.scheduled'), icon: (filled) => <ScheduledIcon filled={filled} /> },
+        { key: 'gallery', label: t('mobile.tab.gallery'), icon: (filled) => <GalleryIcon filled={filled} /> },
         { key: 'settings', label: t('mobile.tab.me'), icon: (filled) => <MeIcon filled={filled} /> }
     ]
 }
@@ -91,6 +93,7 @@ function getActiveTab(pathname: string): MobileTab {
     if (pathname.startsWith('/employees')) return 'employees'
     if (pathname.startsWith('/scheduled')) return 'scheduled'
     if (pathname.startsWith('/memory')) return 'memory'
+    if (pathname.startsWith('/gallery')) return 'gallery'
     if (pathname.startsWith('/settings')) return 'settings'
     return 'sessions'
 }

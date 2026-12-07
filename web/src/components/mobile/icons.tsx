@@ -812,6 +812,26 @@ export function ScheduledIcon(props: TabIconProps) {
     )
 }
 
+/** The report gallery: a framed picture on a wall. */
+export function GalleryIcon(props: TabIconProps) {
+    return (
+        <svg viewBox="0 0 24 24" className={props.className ?? 'h-[25px] w-[25px]'} fill="none" stroke="currentColor" strokeWidth={props.filled ? 2.2 : 1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3.5" y="5" width="17" height="14.5" rx="2.5" />
+            <circle cx="15.5" cy="9.5" r="1.8" fill={props.filled ? 'currentColor' : 'none'} />
+            <path d="m3.8 16.8 4.9-4.6 3.7 3.4 2.2-1.9 5.6 4.6" />
+        </svg>
+    )
+}
+
+/** Starred (收藏). filled = starred. */
+export function StarIcon(props: { className?: string; filled?: boolean }) {
+    return (
+        <svg viewBox="0 0 24 24" className={props.className ?? 'h-5 w-5'} fill={props.filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" aria-hidden="true">
+            <path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8Z" />
+        </svg>
+    )
+}
+
 export function EmployeesIcon(props: TabIconProps) {
     return (
         <svg viewBox="0 0 24 24" className={props.className ?? 'h-[25px] w-[25px]'} fill="none" stroke="currentColor" strokeWidth={props.filled ? 2.2 : 1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
