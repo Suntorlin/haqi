@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMatchRoute, useNavigate } from '@tanstack/react-router'
-import { catalogueNumber, FeaturedWork, formatGalleryDate, GalleryCard } from '@/components/gallery/GalleryCard'
+import { FeaturedWork, formatGalleryDate, GalleryCard } from '@/components/gallery/GalleryCard'
 import { GalleryCover, GalleryInkDefs } from '@/components/gallery/GalleryCover'
-import { GalleryReaderPage, GalleryReaderPanel } from '@/components/gallery/GalleryReader'
+import { GalleryWork } from '@/components/gallery/GalleryWork'
 import {
     countPhases,
     matchesFilter,
@@ -19,9 +19,11 @@ import { Chip } from '@/components/ui/Chip'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FitText } from '@/components/ui/FitText'
 import { useGallery, useGalleryActions, useGalleryCandidates } from '@/hooks/queries/useGallery'
+import { useSessions } from '@/hooks/queries/useSessions'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import { useMinuteClock } from '@/hooks/useMinuteClock'
 import { useAppContext } from '@/lib/app-context'
+import { getSessionTitle } from '@/lib/session-title'
 import { useTranslation } from '@/lib/use-translation'
 import type { GalleryCandidate, GalleryItem } from '@/types/api'
 
@@ -70,6 +72,7 @@ export default function GalleryPage() {
     const now = useMinuteClock()
     const { items, isLoading, error } = useGallery(api)
     const { put, remove } = useGalleryActions(api)
+    const { sessions } = useSessions(api)
     const [filter, setFilter] = useState<GalleryFilter>('onShow')
     const [query, setQuery] = useState('')
     const debounced = useDebounced(query.trim(), 250)
@@ -111,8 +114,27 @@ export default function GalleryPage() {
         removing: remove.isPending
     })
 
-    if (isMobile && selected) {
-        return <GalleryReaderPage item={selected} now={now} hubUrl={hubUrl} onBack={close} {...actionsFor(selected)} />
+    if (selected) {
+        // The work page walks the works in wall order; a work opened from outside the filter walks all of them.
+        const order = visible.some((item) => item.reportId === selected.reportId) ? visible : sortForWall(items)
+        const at = order.findIndex((item) => item.reportId === selected.reportId)
+        const session = selected.sessionId ? sessions.find((entry) => entry.id === selected.sessionId) : null
+        return (
+            <GalleryWork
+                item={selected}
+                number={numbers.get(selected.reportId) ?? 0}
+                total={items.length}
+                now={now}
+                hubUrl={hubUrl}
+                sessionTitle={session ? getSessionTitle(session) : null}
+                onBack={close}
+                onStep={order.length > 1 ? (step) => {
+                    const next = order[(at + step + order.length) % order.length]
+                    if (next) open(next)
+                } : null}
+                {...actionsFor(selected)}
+            />
+        )
     }
 
     return (
@@ -153,7 +175,7 @@ export default function GalleryPage() {
                                 />
                             ) : null}
                             {wall.length > 0 ? (
-                                <div className="columns-2 gap-4 md:columns-3 md:gap-8 xl:columns-4 xl:gap-12">
+                                <div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6 md:gap-y-14 xl:grid-cols-4">
                                     {wall.map((item) => (
                                         <GalleryCard
                                             key={item.reportId}
@@ -161,7 +183,6 @@ export default function GalleryPage() {
                                             number={numbers.get(item.reportId) ?? 0}
                                             now={now}
                                             hubUrl={hubUrl}
-                                            selected={item.reportId === selectedId}
                                             onOpen={() => open(item)}
                                             onToggleStar={() => toggleStar(item)}
                                         />
@@ -197,16 +218,6 @@ export default function GalleryPage() {
                 </div>
             </div>
             {isMobile ? <MobileTabBar active="gallery" /> : null}
-            {!isMobile && selected ? (
-                <GalleryReaderPanel
-                    item={selected}
-                    number={catalogueNumber(numbers.get(selected.reportId) ?? 0)}
-                    now={now}
-                    hubUrl={hubUrl}
-                    onClose={close}
-                    {...actionsFor(selected)}
-                />
-            ) : null}
         </div>
     )
 }

@@ -50,16 +50,24 @@ export function leadOf(markdown: string, maxChars = 160): string | null {
     return null
 }
 
+type Stat = { value: string; label: string; note: string; key: boolean }
+
+/** The tiles of the report's first stats block, up to four: the gallery shows them as the work's attributes. */
+export function statsOf(markdown: string): Stat[] {
+    const block = /^(`{3,}|~{3,})stats[ \t]*\n([\s\S]*?)^\1[ \t]*$/m.exec(markdown)?.[2]
+    if (!block) return []
+    return block.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 4).flatMap((line) => {
+        const key = line.startsWith('*')
+        const [value = '', label = '', note = ''] = line.replace(/^\*\s*/, '').split('|').map((cell) => plainInline(cell))
+        return value ? [{ value: value.slice(0, 16), label: label.slice(0, 40), note: note.slice(0, 60), key }] : []
+    })
+}
+
 /** The key number of the report's first stats block: the line marked with *, or its first line. */
 export function keyStatOf(markdown: string): { value: string; label: string } | null {
-    const block = /^(`{3,}|~{3,})stats[ \t]*\n([\s\S]*?)^\1[ \t]*$/m.exec(markdown)?.[2]
-    if (!block) return null
-    const lines = block.split('\n').map((line) => line.trim()).filter(Boolean)
-    const line = lines.find((entry) => entry.startsWith('*')) ?? lines[0]
-    if (!line) return null
-    const [value = '', label = ''] = line.replace(/^\*\s*/, '').split('|').map((cell) => plainInline(cell))
-    if (!value) return null
-    return { value: value.slice(0, 16), label: label.slice(0, 40) }
+    const stats = statsOf(markdown)
+    const stat = stats.find((entry) => entry.key) ?? stats[0]
+    return stat ? { value: stat.value, label: stat.label } : null
 }
 
 function toAbsoluteUrl(requestUrl: string, path: string, publicBaseUrl: string): string {
@@ -104,6 +112,8 @@ export function createGalleryRoutes(options: {
             hasPage: reports.hasPage(report.id),
             lead: leadOf(report.markdown),
             keyStat: keyStatOf(report.markdown),
+            stats: statsOf(report.markdown),
+            assetCount: reports.listAssetsByNamespace(report.id, report.namespace).length,
             coverPath: coverPath(report, token),
             sharePath,
             shareUrl: toAbsoluteUrl(requestUrl, sharePath, options.getReportPublicBaseUrl().value),

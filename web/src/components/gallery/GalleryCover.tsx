@@ -225,6 +225,8 @@ export function GalleryCover(props: {
     wide?: boolean
     /** Paper margin around the art; off for tiny thumbnails. */
     mat?: boolean
+    /** How large the key number prints: small on wall tiles, large on a work's page. */
+    numberSize?: 'sm' | 'lg'
     className?: string
 }) {
     const W = props.wide ? 178 : 100
@@ -240,7 +242,7 @@ export function GalleryCover(props: {
         // The second drum never lands exactly on the first.
         const shift = { x: (rnd() - 0.5) * 1.4, y: (rnd() - 0.5) * 1.4 }
         // With a key number the picture keeps to the top and the number gets clear paper below it.
-        const artH = withNumber ? H * 0.7 : H
+        const artH = withNumber ? H * 0.64 : H
         return { layers: compose(rnd, { W, H: artH }, inks), shift, photoInk: `var(${DARK_INKS[hash % DARK_INKS.length]})` }
     }, [props.seed, W, H, withNumber])
     const mat = props.mat ?? true
@@ -262,8 +264,8 @@ export function GalleryCover(props: {
                     </svg>
                 )}
                 {withNumber && props.keyStat ? (
-                    <div className="gallery-ink absolute inset-x-0 bottom-0 px-[6%] pb-[5%] text-[var(--riso-black)]">
-                        <div className="gallery-serif text-title leading-none md:text-display">{props.keyStat.value}</div>
+                    <div className="gallery-ink absolute inset-x-0 bottom-0 px-[6%] pb-[5%] text-left text-[var(--riso-black)]">
+                        <div className={cn('gallery-serif leading-none', props.numberSize === 'lg' ? 'text-title md:text-display' : 'text-headline xl:text-title')}>{props.keyStat.value}</div>
                         {props.keyStat.label ? (
                             <FitText kind="preview" lines={1} text={props.keyStat.label} className="mt-1 text-caption" />
                         ) : null}

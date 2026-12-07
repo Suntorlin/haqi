@@ -7,7 +7,7 @@ const NOW = Date.UTC(2026, 11, 7)
 function item(over: Partial<GalleryItem>): GalleryItem {
     return {
         reportId: 'r', sessionId: null, title: 't', status: 'done', createdAt: NOW, updatedAt: NOW, hasPage: false,
-        lead: null, keyStat: null, coverPath: null, sharePath: '/share/r/x', shareUrl: 'https://example.com/share/r/x',
+        lead: null, keyStat: null, stats: [], assetCount: 0, coverPath: null, sharePath: '/share/r/x', shareUrl: 'https://example.com/share/r/x',
         addedAt: NOW - 20 * DAY_MS, expiresAt: NOW + 10 * DAY_MS, starredAt: null, ...over
     }
 }
