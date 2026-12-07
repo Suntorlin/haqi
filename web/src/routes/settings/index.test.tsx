@@ -384,6 +384,16 @@ describe('SettingsPage', () => {
         expect(window.localStorage.getItem('hapi:mobileQueueEmptyState')).toBe('show')
     })
 
+    it('has the liquid glass page flip switch, off by default, and persists it', () => {
+        renderWithProviders(<SettingsPage />)
+
+        const toggle = screen.getByRole('switch', { name: /Liquid glass page flip/i })
+        expect(toggle).toHaveAttribute('aria-checked', 'false')
+        fireEvent.click(toggle)
+
+        expect(window.localStorage.getItem('hapi:glassFlip:v1')).toBe('on')
+    })
+
     it('displays the App Version with correct value', () => {
         renderWithProviders(<SettingsPage />)
         expandGroup(/About/)

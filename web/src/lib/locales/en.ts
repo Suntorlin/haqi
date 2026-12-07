@@ -713,6 +713,8 @@ export default {
   'settings.behavior.sessionReopenPosition.bottom-if-unread.description': 'Restore position unless new messages arrived while you were away.',
   'settings.behavior.mobileQueueEmptyState': 'Show the queue bar when empty',
   'settings.behavior.mobileQueueEmptyState.description': 'In queue mode, keep the queue bar above the composer even when nothing is waiting.',
+  'settings.behavior.glassFlip': 'Liquid glass page flip',
+  'settings.behavior.glassFlip.description': 'In 一问一页, a moving page gets a bent, refracting glass edge. At rest the page is the normal page. Off by default.',
   'settings.behavior.projectQuickCreate': 'Project + quick create',
   'settings.behavior.projectQuickCreate.description': 'Click project + to create immediately. Long-press or right-click opens detailed create.',
   'settings.behavior.briefCardAdaptive': 'Brief card adaptive height',

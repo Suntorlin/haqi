@@ -9,6 +9,7 @@ import { useEnterBehavior } from '@/hooks/useEnterBehavior'
 import { useQueueInlinePanel, type QueueInlinePanelMode } from '@/hooks/useQueueInlinePanel'
 import { useCodexSendModePreference } from '@/hooks/useCodexSendModePreference'
 import { useMobileQueueEmptyStatePreference } from '@/hooks/useMobileQueueEmptyStatePreference'
+import { useGlassFlipPreference } from '@/hooks/useGlassFlipPreference'
 import {
     useSessionReopenPositionPreference,
     type SessionReopenPositionPreference
@@ -178,6 +179,7 @@ export default function SettingsPage() {
     const { themePreference, setThemePreference } = useThemePreference()
     const { queueInlinePanelMode, setQueueInlinePanelMode } = useQueueInlinePanel()
     const { mobileQueueEmptyStatePreference, setMobileQueueEmptyStatePreference } = useMobileQueueEmptyStatePreference()
+    const { glassFlip, setGlassFlip } = useGlassFlipPreference()
     const { codexSendModeDefault, setCodexSendModeDefault } = useCodexSendModePreference()
     const { sessionReopenPosition, setSessionReopenPosition } = useSessionReopenPositionPreference()
     const {
@@ -982,6 +984,13 @@ export default function SettingsPage() {
                                 label={t('settings.behavior.mobileQueueEmptyState')}
                                 checked={mobileQueueEmptyStatePreference === 'show'}
                                 onCheckedChange={(checked) => setMobileQueueEmptyStatePreference(checked ? 'show' : 'hide')}
+                            />
+                            <SettingsSwitchRow
+                                title={t('settings.behavior.glassFlip')}
+                                subtitle={t('settings.behavior.glassFlip.description')}
+                                label={t('settings.behavior.glassFlip')}
+                                checked={glassFlip}
+                                onCheckedChange={setGlassFlip}
                             />
                             <SettingsSwitchRow
                                 title={t('settings.behavior.projectQuickCreate')}

@@ -3,6 +3,8 @@ import { Swiper, SwiperSlide } from 'swiper/react'
 import type { Swiper as SwiperInstance } from 'swiper'
 import 'swiper/css'
 import { createDragDriver, GLIDE_EASE, glideMs } from '@/components/AssistantChat/pagerDrag'
+import { createGlassFlip, type GlassFlip } from '@/components/AssistantChat/glass/glassFlip'
+import { useGlassFlipPreference } from '@/hooks/useGlassFlipPreference'
 
 import type { ApiClient } from '@/api/client'
 import { dedupeAndSortMessages, TurnDetailThread } from '@/components/AssistantChat/BriefTurnList'
@@ -429,9 +431,20 @@ export function TurnPages(props: {
     // Swiper owns the page strip: touch drag with velocity, edge resistance, interruptible glides. The
     // counter follows the target page at once and never the page a glide passes over.
     const [swiper, setSwiper] = useState<SwiperInstance | null>(null)
+    // 液态玻璃翻页 (Settings, off by default): the glass controller owns gestures and glides while it is on.
+    const { glassFlip } = useGlassFlipPreference()
+    const [glass, setGlass] = useState<GlassFlip | null>(null)
+    const glassRef = useRef<GlassFlip | null>(null)
+    glassRef.current = glass
     const goTo = useCallback((index: number, smooth: boolean, ms: number = FLIP_MS) => {
         const next = Math.max(0, Math.min(turns.length - 1, index))
         setCurrent(next)
+        const flip = glassRef.current
+        if (flip) {
+            flip.setCount(turns.length)
+            flip.goTo(next, smooth && !prefersReducedMotion())
+            return
+        }
         swiper?.slideTo(next, smooth && !prefersReducedMotion() ? ms : 0)
     }, [turns.length, swiper])
     /** After a drag: the glide time follows the release speed and the distance still to go. */
@@ -450,6 +463,10 @@ export function TurnPages(props: {
     overlayRef.current = overlayOpen
     const step = useCallback((delta: -1 | 0 | 1) => {
         if (delta === 0 || overlayRef.current) return false
+        if (glassRef.current) {
+            glassRef.current.key(delta)
+            return true
+        }
         goTo(currentRef.current + delta, true)
         return true
     }, [goTo])
@@ -497,7 +514,12 @@ export function TurnPages(props: {
     // longer leaves the strip hanging between two pages while the inertia dies out.
     const wheelRef = useRef<{ idle: number; quiet: number; tail: boolean; lastDx: number }>({ idle: 0, quiet: 0, tail: false, lastDx: 0 })
     const feedWheel = useCallback((dx: number) => {
-        if (!driver || overlayRef.current) return
+        if (overlayRef.current) return
+        if (glassRef.current) {
+            glassRef.current.wheel(dx)
+            return
+        }
+        if (!driver) return
         const wheel = wheelRef.current
         const quietLater = () => {
             window.clearTimeout(wheel.quiet)
@@ -565,6 +587,64 @@ export function TurnPages(props: {
     }, [feedWheel])
     const touchRef = useRef<number | null>(null)
 
+    // The glass controller lives while the setting is on: one canvas over the pager, gestures in its engine.
+    const turnCount = turns.length
+    const turnCountRef = useRef(turnCount)
+    turnCountRef.current = turnCount
+    useEffect(() => {
+        const host = pagerRef.current
+        if (!glassFlip || !swiper || !host) return
+        let flip: GlassFlip | null = null
+        try {
+            flip = createGlassFlip({
+                host,
+                strip: swiper,
+                count: turnCountRef.current,
+                sectionOf: (index) => host.querySelector<HTMLElement>(`[data-turn-index="${index}"]`),
+                onTarget: (index) => setCurrent(index),
+                reducedMotion: prefersReducedMotion()
+            })
+        } catch {
+            flip = null
+        }
+        setGlass(flip)
+        return () => {
+            flip?.dispose()
+            setGlass(null)
+        }
+    }, [glassFlip, swiper])
+    useEffect(() => { glass?.setCount(turnCount) }, [glass, turnCount])
+    // A finger on the pages, with the setting on: the engine locks the axis, a vertical move stays a scroll.
+    useEffect(() => {
+        const host = pagerRef.current
+        if (!glass || !host) return
+        let active = false
+        const onStart = (event: TouchEvent) => {
+            active = event.touches.length === 1 && !overlayRef.current && glass.touchStart(event.touches[0]!.clientX, event.touches[0]!.clientY)
+        }
+        const onMove = (event: TouchEvent) => {
+            if (!active || event.touches.length !== 1) return
+            const result = glass.touchMove(event.touches[0]!.clientX, event.touches[0]!.clientY)
+            if (result === 'horizontal' && event.cancelable) event.preventDefault()
+            if (result === 'vertical' || result === 'none') active = false
+        }
+        const onEnd = () => {
+            if (!active) return
+            active = false
+            glass.touchEnd()
+        }
+        host.addEventListener('touchstart', onStart, { passive: true })
+        host.addEventListener('touchmove', onMove, { passive: false })
+        host.addEventListener('touchend', onEnd)
+        host.addEventListener('touchcancel', onEnd)
+        return () => {
+            host.removeEventListener('touchstart', onStart)
+            host.removeEventListener('touchmove', onMove)
+            host.removeEventListener('touchend', onEnd)
+            host.removeEventListener('touchcancel', onEnd)
+        }
+    }, [glass])
+
     useEffect(() => {
         const onMessage = (event: MessageEvent) => {
             const data = event.data as Record<string, unknown> | null
@@ -583,7 +663,13 @@ export function TurnPages(props: {
                 else if (data.type === 'haqi-report-touch') {
                     // Screen coordinates: the frame moves with the strip, so its own coordinates would feed back.
                     const x = Number(data.x)
-                    if (data.phase === 'start' && Number.isFinite(x)) { touchRef.current = x; driver?.begin() }
+                    const flip = glassRef.current
+                    if (flip) {
+                        // The frame already locked the swipe sideways: hand it to the glass gesture engine.
+                        if (data.phase === 'start' && Number.isFinite(x)) { touchRef.current = x; flip.touchStart(x, 0) }
+                        else if (data.phase === 'move' && Number.isFinite(x) && touchRef.current !== null) flip.touchMove(x, 0)
+                        else if (data.phase === 'end') { touchRef.current = null; flip.touchEnd() }
+                    } else if (data.phase === 'start' && Number.isFinite(x)) { touchRef.current = x; driver?.begin() }
                     else if (data.phase === 'move' && Number.isFinite(x) && touchRef.current !== null) { driver?.move(x - touchRef.current); touchRef.current = x }
                     else if (data.phase === 'end') { touchRef.current = null; driver?.end() }
                 } else step(data.key === 'ArrowLeft' ? -1 : data.key === 'ArrowRight' ? 1 : 0)
@@ -685,6 +771,8 @@ export function TurnPages(props: {
                     longSwipesRatio={0.3}
                     // A mouse selects text; it does not drag pages (keys, buttons and the trackpad flip).
                     simulateTouch={false}
+                    // With 液态玻璃翻页 on, the glass engine takes the touches instead.
+                    allowTouchMove={!glassFlip}
                     // Do not cancel touchstart: that would also stop a page from scrolling up and down.
                     touchStartPreventDefault={false}
                     watchSlidesProgress

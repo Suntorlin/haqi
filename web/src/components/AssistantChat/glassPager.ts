@@ -63,6 +63,8 @@ export type GlassPager = {
     key: (delta: -1 | 1) => void
     /** Glide to a page (dots, links). */
     goTo: (index: number) => void
+    /** Stand on a page at once, no glide and no glass (the turn list, older turns loaded in front). */
+    jump: (index: number) => void
     /** Advance the animation to `t` (default: the clock). Call once per frame while not settled. */
     tick: (t?: number) => GlassPagerState
     state: () => GlassPagerState
@@ -464,6 +466,17 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
         animateTo(index, 0, t)
     }
 
+    function jump(index: number): void {
+        drag = null
+        if (wheel.active) endWheel()
+        dragging = false
+        glide = null
+        decay = null
+        glass = 0
+        pos = nearest(index)
+        target = pos
+    }
+
     /* ---- frame */
 
     function currentGlidePos(t: number): number {
@@ -539,6 +552,7 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
         wheel: wheelInput,
         key,
         goTo,
+        jump,
         tick,
         state,
         setWidth: (w) => {
