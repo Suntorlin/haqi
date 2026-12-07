@@ -1009,6 +1009,9 @@ export type GalleryItem = {
     lead: string | null
     /** The key number of its first stats block. */
     keyStat: { value: string; label: string } | null
+    /** The tiles of the report's first stats block (up to four): the work's attributes. */
+    stats: Array<{ value: string; label: string; note: string; key: boolean }>
+    assetCount: number
     /** The report's first image, when it has one. */
     coverPath: string | null
     sharePath: string

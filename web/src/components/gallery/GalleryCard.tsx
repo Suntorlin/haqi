@@ -5,12 +5,9 @@ import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import type { GalleryItem } from '@/types/api'
 import { GalleryCover } from './GalleryCover'
-import { daysLeft, fadeStyle, hashSeed, phaseOf, vitalityOf, type GalleryPhase } from './galleryModel'
+import { daysLeft, fadeStyle, phaseOf, vitalityOf, type GalleryPhase } from './galleryModel'
 
 type Translate = (key: string, params?: Record<string, string | number>) => string
-
-/** Three print shapes, picked per report, so the wall has a rhythm instead of a grid of equal tiles. */
-const ASPECTS = ['aspect-[4/5]', 'aspect-[5/6]', 'aspect-[3/4]'] as const
 
 export function formatGalleryDate(at: number, locale: string, now: number): string {
     const date = new Date(at)
@@ -62,61 +59,79 @@ function PrintStar(props: { starred: boolean; onToggle: () => void }) {
     )
 }
 
+/** A short date for labels: 12.07 this year, 2025.12.07 before. */
+export function shortDate(at: number, now: number): string {
+    const date = new Date(at)
+    const md = `${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')}`
+    return date.getFullYear() === new Date(now).getFullYear() ? md : `${date.getFullYear()}.${md}`
+}
+
 /**
- * One work on the wall: a print, then a museum label (catalogue number, title, date). The period shows only when
- * it is nearly over; a print near its end loses colour, an expired one is grey.
+ * One work in the collection: the print centred on a stage (Art Blocks' plinth), then a label: catalogue number and
+ * date in monospace, the title in serif. The period shows only when it is nearly over; a print near its end loses
+ * colour, an expired one is grey.
  */
 export function GalleryCard(props: {
     item: GalleryItem
     number: number
     now: number
     hubUrl: (path: string) => string
-    selected?: boolean
     onOpen: () => void
     onToggleStar: () => void
 }) {
-    const { t, locale } = useTranslation()
+    const { t } = useTranslation()
     const { item, now } = props
     const phase = phaseOf(item, now)
-    const aspect = ASPECTS[hashSeed(`${item.reportId}:aspect`) % ASPECTS.length]
     const late = phase === 'ending' || phase === 'expired'
     return (
-        <article className="gallery-work group mb-8 break-inside-avoid lg:mb-12" style={fadeStyle(vitalityOf(item, now))}>
+        <article className="gallery-work group" style={fadeStyle(vitalityOf(item, now))}>
             <div className="relative">
                 <button
                     type="button"
                     onClick={props.onOpen}
-                    aria-current={props.selected ? 'true' : undefined}
                     aria-label={item.title}
-                    className={cn(
-                        'gallery-print block w-full text-left outline-none ring-offset-4 ring-offset-[var(--gallery-wall)] focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)]',
-                        props.selected && 'ring-2 ring-[var(--social-fg)]'
-                    )}
+                    className="gallery-stage flex aspect-square w-full items-center justify-center p-[7%] outline-none md:p-[13%] focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)]"
                 >
                     <GalleryCover
                         seed={item.reportId}
                         keyStat={item.keyStat}
                         imageUrl={item.coverPath ? props.hubUrl(item.coverPath) : null}
-                        className={cn(aspect, 'w-full')}
+                        className="gallery-print aspect-[4/5] h-full"
                     />
                 </button>
                 <PrintStar starred={item.starredAt !== null} onToggle={props.onToggleStar} />
             </div>
-            <button type="button" onClick={props.onOpen} className="mt-4 block w-full text-left" tabIndex={-1}>
-                <div className="text-caption tabular-nums tracking-wide text-[var(--social-fg-subtle)]">{catalogueNumber(props.number)}</div>
-                <FitText kind="title" lines={2} text={item.title} className="gallery-serif mt-1 text-body leading-snug text-[var(--social-fg)]" />
-                <div className="mt-1.5 text-caption text-[var(--social-fg-subtle)]">
-                    {formatGalleryDate(item.createdAt, locale, now)}
-                    {late ? (
-                        <span className={phase === 'ending' ? 'text-[var(--social-warning)]' : undefined}>{` · ${phaseText(item, phase, now, t)}`}</span>
-                    ) : null}
+            <button type="button" onClick={props.onOpen} className="mt-3 block w-full text-left" tabIndex={-1}>
+                <div className="gallery-mono flex items-center justify-between gap-2 text-caption uppercase text-[var(--social-fg-subtle)]">
+                    <span>{catalogueNumber(props.number)}</span>
+                    <span className={phase === 'ending' ? 'text-[var(--social-warning)]' : undefined}>
+                        {late ? phaseText(item, phase, now, t) : shortDate(item.createdAt, now)}
+                    </span>
                 </div>
+                <FitText kind="title" lines={2} text={item.title} className="gallery-serif mt-1.5 text-body leading-snug text-[var(--social-fg)]" />
             </button>
         </article>
     )
 }
 
-/** The featured work: a wide print beside its key number, a large title and the report's conclusion. */
+/** The key numbers as a row of cells (OpenSea's offer / sale / floor box): label above, number below. */
+export function StatCells(props: { stats: GalleryItem['stats']; className?: string }) {
+    if (props.stats.length === 0) return null
+    return (
+        <dl className={cn('grid grid-cols-2 divide-x divide-y divide-[var(--social-divider)] border border-[var(--social-divider)] sm:grid-cols-[repeat(auto-fit,minmax(120px,1fr))] sm:divide-y-0', props.className)}>
+            {props.stats.map((stat) => (
+                <div key={`${stat.label}-${stat.value}`} className="min-w-0 px-4 py-3">
+                    <dt className="gallery-mono text-caption uppercase text-[var(--social-fg-subtle)]">
+                        <FitText kind="preview" lines={1} text={stat.label || '—'} />
+                    </dt>
+                    <dd className="gallery-serif mt-1 text-title leading-tight text-[var(--social-fg)]">{stat.value}</dd>
+                </div>
+            ))}
+        </dl>
+    )
+}
+
+/** The featured work: a wide stage with the print beside its number, title, conclusion and key numbers. */
 export function FeaturedWork(props: {
     item: GalleryItem
     number: number
@@ -125,27 +140,32 @@ export function FeaturedWork(props: {
     onOpen: () => void
     onToggleStar: () => void
 }) {
-    const { locale } = useTranslation()
     const { item, now } = props
     return (
-        <article className="gallery-work group mb-14 grid items-center gap-6 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] md:gap-12 lg:mb-20">
+        <article className="gallery-work group mb-16 grid items-center gap-8 lg:mb-24 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-14">
             <div className="relative">
-                <button type="button" onClick={props.onOpen} aria-label={item.title} className="gallery-print block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)]">
-                    <GalleryCover wide seed={item.reportId} imageUrl={item.coverPath ? props.hubUrl(item.coverPath) : null} className="aspect-[16/9] w-full" />
+                <button
+                    type="button"
+                    onClick={props.onOpen}
+                    aria-label={item.title}
+                    className="gallery-stage flex aspect-[4/3] w-full items-center justify-center p-[9%] outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)]"
+                >
+                    <GalleryCover
+                        seed={item.reportId}
+                        keyStat={item.keyStat}
+                        imageUrl={item.coverPath ? props.hubUrl(item.coverPath) : null}
+                        className="gallery-print aspect-[4/5] h-full"
+                    />
                 </button>
                 <PrintStar starred={item.starredAt !== null} onToggle={props.onToggleStar} />
             </div>
-            <button type="button" onClick={props.onOpen} className="block text-left" tabIndex={-1}>
-                <div className="text-caption tabular-nums tracking-wide text-[var(--social-fg-subtle)]">{catalogueNumber(props.number)}</div>
-                {item.keyStat ? (
-                    <div className="mt-4 flex items-baseline gap-2">
-                        <span className="gallery-serif text-display leading-none text-[var(--social-fg)]">{item.keyStat.value}</span>
-                        <span className="text-footnote text-[var(--social-fg-muted)]">{item.keyStat.label}</span>
-                    </div>
-                ) : null}
-                <h2 className="gallery-serif mt-4 text-title leading-snug text-[var(--social-fg)]">{item.title}</h2>
-                {item.lead ? <FitText kind="preview" lines={3} text={item.lead} className="mt-3 text-footnote leading-relaxed text-[var(--social-fg-muted)]" /> : null}
-                <div className="mt-4 text-caption text-[var(--social-fg-subtle)]">{formatGalleryDate(item.createdAt, locale, now)}</div>
+            <button type="button" onClick={props.onOpen} className="block min-w-0 text-left" tabIndex={-1}>
+                <div className="gallery-mono text-caption uppercase text-[var(--social-fg-subtle)]">
+                    {catalogueNumber(props.number)} · {shortDate(item.createdAt, now)}
+                </div>
+                <h2 className="gallery-serif mt-4 text-title leading-snug text-[var(--social-fg)] xl:text-display xl:leading-tight">{item.title}</h2>
+                {item.lead ? <FitText kind="preview" lines={3} text={item.lead} className="mt-4 text-footnote leading-relaxed text-[var(--social-fg-muted)]" /> : null}
+                <StatCells stats={item.stats.slice(0, 3)} className="mt-6" />
             </button>
         </article>
     )
