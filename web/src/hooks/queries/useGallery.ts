@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
 import type { GalleryCandidate, GalleryEntryInput, GalleryItem, GalleryResponse } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -20,18 +20,47 @@ export function useGallery(api: ApiClient | null) {
     }
 }
 
-/** Recent reports that can go into the gallery; a pasted share link finds its report. */
-export function useGalleryCandidates(api: ApiClient | null, query: string, enabled: boolean) {
-    const { data, isLoading } = useQuery({
-        queryKey: queryKeys.galleryCandidates(query.trim()),
+const CANDIDATE_PAGE = 48
+
+/**
+ * Reports not on the wall, newest written first, a page at a time; a pasted share link finds its report.
+ * since / until bound when they were written.
+ */
+export function useGalleryCandidates(api: ApiClient | null, query: string, range: { since: number | null; until: number | null }, enabled: boolean) {
+    const q = query.trim()
+    const result = useInfiniteQuery({
+        queryKey: queryKeys.galleryCandidates(q, range.since, range.until),
+        queryFn: async ({ pageParam }) => {
+            if (!api) throw new Error('No API client')
+            return await api.getGalleryCandidates(q, { since: range.since, until: range.until, before: pageParam, limit: CANDIDATE_PAGE })
+        },
+        initialPageParam: null as number | null,
+        getNextPageParam: (last) => last.candidates.length < CANDIDATE_PAGE ? undefined : last.candidates[last.candidates.length - 1]?.createdAt,
+        enabled: Boolean(api) && enabled,
+        placeholderData: (previous) => previous
+    })
+    return {
+        candidates: (result.data?.pages.flatMap((page) => page.candidates) ?? []) as GalleryCandidate[],
+        isLoading: result.isLoading,
+        hasMore: Boolean(result.hasNextPage),
+        loadingMore: result.isFetchingNextPage,
+        loadMore: () => { void result.fetchNextPage() }
+    }
+}
+
+/** How many reports not on the wall were written each local day, newest first. */
+export function useGalleryCandidateDays(api: ApiClient | null, query: string, range: { since: number | null; until: number | null }, enabled: boolean) {
+    const q = query.trim()
+    const { data } = useQuery({
+        queryKey: queryKeys.galleryCandidateDays(q, range.since, range.until),
         queryFn: async () => {
             if (!api) throw new Error('No API client')
-            return await api.getGalleryCandidates(query)
+            return await api.getGalleryCandidateDays(q, range)
         },
         enabled: Boolean(api) && enabled,
         placeholderData: (previous) => previous
     })
-    return { candidates: (data?.candidates ?? []) as GalleryCandidate[], isLoading }
+    return data?.days ?? []
 }
 
 /** Add, change and remove gallery entries. A change shows on the wall at once and is undone if the hub refuses it. */

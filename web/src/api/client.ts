@@ -1443,10 +1443,27 @@ export class ApiClient {
         return await this.request('/api/gallery')
     }
 
-    async getGalleryCandidates(query: string): Promise<import('../types/api').GalleryCandidatesResponse> {
-        const params = new URLSearchParams({ limit: '40' })
+    async getGalleryCandidates(
+        query: string,
+        range: { since?: number | null; until?: number | null; before?: number | null; limit?: number } = {}
+    ): Promise<import('../types/api').GalleryCandidatesResponse> {
+        const params = new URLSearchParams({ limit: String(range.limit ?? 40) })
         if (query.trim()) params.set('q', query.trim())
+        if (range.since != null) params.set('since', String(range.since))
+        if (range.until != null) params.set('until', String(range.until))
+        if (range.before != null) params.set('before', String(range.before))
         return await this.request(`/api/gallery/candidates?${params.toString()}`)
+    }
+
+    async getGalleryCandidateDays(
+        query: string,
+        range: { since?: number | null; until?: number | null }
+    ): Promise<{ days: Array<{ day: string; count: number }> }> {
+        const params = new URLSearchParams({ tz: String(-new Date().getTimezoneOffset()) })
+        if (query.trim()) params.set('q', query.trim())
+        if (range.since != null) params.set('since', String(range.since))
+        if (range.until != null) params.set('until', String(range.until))
+        return await this.request(`/api/gallery/candidates/days?${params.toString()}`)
     }
 
     async getGalleryByToken(token: string): Promise<{ reportId: string; inGallery: boolean; starred: boolean }> {

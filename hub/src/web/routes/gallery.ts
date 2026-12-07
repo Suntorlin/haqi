@@ -17,7 +17,20 @@ const putEntrySchema = z.object({
 
 const candidatesQuerySchema = z.object({
     q: z.string().max(500).optional(),
-    limit: z.coerce.number().int().min(1).max(100).optional()
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+    /** Written at or after / before these times (ms). */
+    since: z.coerce.number().int().nonnegative().optional(),
+    until: z.coerce.number().int().nonnegative().optional(),
+    /** The next page: reports written before this time. */
+    before: z.coerce.number().int().nonnegative().optional()
+})
+
+const candidateDaysQuerySchema = z.object({
+    q: z.string().max(500).optional(),
+    since: z.coerce.number().int().nonnegative().optional(),
+    until: z.coerce.number().int().nonnegative().optional(),
+    /** The reader's offset from UTC in minutes (UTC+8 = 480), so days start at local midnight. */
+    tz: z.coerce.number().int().min(-840).max(840).optional()
 })
 
 /** A share link pasted into the search box: the gallery looks the report up by its token. */
@@ -145,7 +158,13 @@ export function createGalleryRoutes(options: {
         const byLink = found ? reports.getReportByNamespace(found.reportId, namespace) : null
         const list = token
             ? (byLink ? [byLink] : [])
-            : reports.listGalleryCandidates(namespace, { query, limit })
+            : reports.listGalleryCandidates(namespace, {
+                query,
+                limit,
+                since: parsed.data.since ?? null,
+                until: parsed.data.until ?? null,
+                before: parsed.data.before ?? null
+            })
 
         return c.json({
             candidates: list.map((report) => ({
@@ -159,6 +178,21 @@ export function createGalleryRoutes(options: {
                 inGallery: reports.getGalleryEntry(report.id) !== null
             }))
         })
+    })
+
+    /** How the reports not on the wall spread over the days: the picker draws them as a strip of bars. */
+    app.get('/gallery/candidates/days', (c) => {
+        const parsed = candidateDaysQuerySchema.safeParse(c.req.query())
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid query' }, 400)
+        }
+        const days = reports.countGalleryCandidatesByDay(c.get('namespace'), {
+            query: parsed.data.q ?? null,
+            since: parsed.data.since ?? null,
+            until: parsed.data.until ?? null,
+            tzOffsetMinutes: parsed.data.tz ?? 0
+        })
+        return c.json({ days })
     })
 
     /** A report seen by its share link (a chat turn's report): is it on the wall? */

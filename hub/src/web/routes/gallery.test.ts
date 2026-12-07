@@ -97,6 +97,24 @@ describe('gallery', () => {
         expect(await look()).toEqual({ reportId: report.id, inGallery: true, starred: true })
     })
 
+    it('pages candidates by when they were written and counts them by local day', async () => {
+        const { store, app } = setup()
+        const day = Date.UTC(2026, 11, 7, 2) // 10:00 in UTC+8
+        const ids = [0, 1, 2].map((i) => {
+            const report = store.reports.createReport({ namespace: 'default', title: `r${i}`, markdown: '' })
+            ;(store as unknown as { db: { prepare: (sql: string) => { run: (...a: unknown[]) => void } } }).db
+                .prepare('UPDATE reports SET created_at = ? WHERE id = ?').run(day - i * 86_400_000, report.id)
+            return report.id
+        })
+        const get = async (path: string) => await (await app.request(`http://localhost/api/gallery/${path}`)).json() as Record<string, Array<Record<string, unknown>>>
+        const first = (await get(`candidates?since=${day - 2 * 86_400_000}&until=${day + 1}&limit=2`)).candidates!
+        expect(first.map((c) => c.reportId)).toEqual([ids[0], ids[1]])
+        const next = (await get(`candidates?since=${day - 2 * 86_400_000}&until=${day + 1}&limit=2&before=${first[1]!.createdAt}`)).candidates!
+        expect(next.map((c) => c.reportId)).toEqual([ids[2]])
+        const { days } = await get(`candidates/days?since=${day - 2 * 86_400_000}&until=${day + 1}&tz=480`)
+        expect(days).toEqual([{ day: '2026-12-07', count: 1 }, { day: '2026-12-06', count: 1 }, { day: '2026-12-05', count: 1 }])
+    })
+
     it('does not reach a report in another namespace', async () => {
         const { put } = setup('other')
         expect((await put({})).status).toBe(404)

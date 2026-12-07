@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMatchRoute, useNavigate } from '@tanstack/react-router'
-import { FeaturedWork, formatGalleryDate, GalleryCard } from '@/components/gallery/GalleryCard'
-import { GalleryCover, GalleryInkDefs } from '@/components/gallery/GalleryCover'
+import { FeaturedWork, GalleryCard } from '@/components/gallery/GalleryCard'
+import { GalleryInkDefs } from '@/components/gallery/GalleryCover'
 import { GalleryWork } from '@/components/gallery/GalleryWork'
+import { RecentWall } from '@/components/gallery/RecentWall'
 import {
     countPhases,
     matchesFilter,
@@ -14,20 +15,21 @@ import {
 import { LoadingState } from '@/components/LoadingState'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
 import { MobileTabBar } from '@/components/mobile/MobileTabBar'
-import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/Chip'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { FitText } from '@/components/ui/FitText'
-import { useGallery, useGalleryActions, useGalleryCandidates } from '@/hooks/queries/useGallery'
+import { useGallery, useGalleryActions } from '@/hooks/queries/useGallery'
 import { useSessions } from '@/hooks/queries/useSessions'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import { useMinuteClock } from '@/hooks/useMinuteClock'
 import { useAppContext } from '@/lib/app-context'
 import { getSessionTitle } from '@/lib/session-title'
 import { useTranslation } from '@/lib/use-translation'
-import type { GalleryCandidate, GalleryItem } from '@/types/api'
+import type { GalleryItem } from '@/types/api'
 
 const FILTERS: readonly GalleryFilter[] = ['onShow', 'starred', 'ending', 'expired']
+
+/** The wall's filters, or the reports not on the wall yet. */
+type View = GalleryFilter | 'recent'
 
 /** The search waits for a pause in typing before it asks the hub. */
 function useDebounced(value: string, ms: number): string {
@@ -39,29 +41,11 @@ function useDebounced(value: string, ms: number): string {
     return debounced
 }
 
-/** A report not on the wall yet: a small print, its title, and one button that hangs it. */
-function CandidateRow(props: { candidate: GalleryCandidate; now: number; pending: boolean; onHang: () => void }) {
-    const { t, locale } = useTranslation()
-    const { candidate } = props
-    return (
-        <li className="flex items-center gap-4 py-3">
-            <GalleryCover seed={candidate.reportId} mat={false} className="gallery-print h-16 w-[52px] shrink-0" />
-            <div className="min-w-0 flex-1">
-                <FitText kind="title" lines={2} text={candidate.title} className="gallery-serif text-body text-[var(--social-fg)]" />
-                <div className="mt-0.5 text-caption text-[var(--social-fg-subtle)]">{formatGalleryDate(candidate.createdAt, locale, props.now)}</div>
-            </div>
-            <Button size="sm" variant="secondary" disabled={props.pending || candidate.inGallery} onClick={props.onHang} className="shrink-0">
-                {candidate.inGallery ? t('gallery.hung') : t('gallery.hang')}
-            </Button>
-        </li>
-    )
-}
-
 /**
  * The report gallery: reports worth keeping, hung as prints on a wall. Each has a period it stays on show; starred
  * works never expire. While on show, a report's share links keep opening past their own expiry.
- * Hanging a report: search the wall (titles, or a pasted report link) and hang one of the reports not on it, or
- * hang it from its chat turn. Phone: the wall, or one report full screen. Desktop: the report slides in.
+ * Hanging a report: the 最近报告 view shows the reports not on the wall as a gallery by day; the search finds them
+ * too (titles, or a pasted report link); a chat turn hangs its own report. A work opens its own page.
  */
 export default function GalleryPage() {
     const { api } = useAppContext()
@@ -73,7 +57,7 @@ export default function GalleryPage() {
     const { items, isLoading, error } = useGallery(api)
     const { put, remove } = useGalleryActions(api)
     const { sessions } = useSessions(api)
-    const [filter, setFilter] = useState<GalleryFilter>('onShow')
+    const [chosen, setChosen] = useState<View | null>(null)
     const [query, setQuery] = useState('')
     const debounced = useDebounced(query.trim(), 250)
 
@@ -86,6 +70,9 @@ export default function GalleryPage() {
         [...items].sort((a, b) => a.addedAt - b.addedAt).map((item, index) => [item.reportId, index + 1])
     ), [items])
     const counts = useMemo(() => countPhases(items, now), [items, now])
+    // An empty wall opens on the reports that could go up on it.
+    const view: View = chosen ?? (!isLoading && items.length === 0 ? 'recent' : 'onShow')
+    const filter: GalleryFilter = view === 'recent' ? 'onShow' : view
     const visible = useMemo(() => {
         const needle = query.trim().toLowerCase()
         return sortForWall(items).filter((item) => matchesFilter(item, filter, now)
@@ -94,16 +81,10 @@ export default function GalleryPage() {
     const featured = filter === 'onShow' && !query.trim() && visible.length >= 3 ? visible[0] ?? null : null
     const wall = featured ? visible.slice(1) : visible
 
-    // Reports not on the wall: what the search finds, or the latest ones while the wall is empty.
-    const wallEmpty = !isLoading && !error && items.length === 0
-    const showCandidates = debounced.length > 0 || wallEmpty
-    const { candidates } = useGalleryCandidates(api, debounced, showCandidates)
-
     const hubUrl = (path: string) => api?.hubUrl(path) ?? path
     const open = (item: GalleryItem) => navigate({ to: '/gallery/$reportId', params: { reportId: item.reportId } })
     const close = () => navigate({ to: '/gallery' })
     const toggleStar = (item: GalleryItem) => put.mutate({ reportId: item.reportId, input: { starred: item.starredAt === null } })
-    const hang = (reportId: string) => put.mutate({ reportId, input: {} })
     const actionsFor = (item: GalleryItem) => ({
         onToggleStar: () => toggleStar(item),
         onSetPeriod: (period: GalleryPeriod) => put.mutate({ reportId: item.reportId, input: { expiresInDays: periodDays(period) } }),
@@ -144,15 +125,16 @@ export default function GalleryPage() {
                 <div className="mx-auto w-full max-w-[1320px] px-5 pb-16 pt-[calc(env(safe-area-inset-top)+28px)] lg:px-12 lg:pt-16">
                     <h1 className="gallery-serif text-title leading-snug text-[var(--social-fg)] lg:text-display">{t('gallery.headline')}</h1>
                     <div className="mb-10 mt-6 flex flex-col gap-3 lg:mb-14 lg:mt-8 lg:flex-row lg:items-center lg:justify-between">
-                        {items.length > 0 ? (
-                            <div role="tablist" className="flex flex-nowrap gap-2 overflow-x-auto">
-                                {FILTERS.map((key) => (
-                                    <Chip key={key} selected={filter === key} onClick={() => setFilter(key)} role="tab" aria-selected={filter === key}>
-                                        {`${t(`gallery.filter.${key}`)} ${counts[key]}`}
-                                    </Chip>
-                                ))}
-                            </div>
-                        ) : <span />}
+                        <div role="tablist" className="flex flex-nowrap gap-2 overflow-x-auto">
+                            {items.length > 0 ? FILTERS.map((key) => (
+                                <Chip key={key} selected={view === key} onClick={() => setChosen(key)} role="tab" aria-selected={view === key} className="shrink-0">
+                                    {`${t(`gallery.filter.${key}`)} ${counts[key]}`}
+                                </Chip>
+                            )) : null}
+                            <Chip selected={view === 'recent'} onClick={() => setChosen('recent')} role="tab" aria-selected={view === 'recent'} className="shrink-0">
+                                {t('gallery.filter.recent')}
+                            </Chip>
+                        </div>
                         <div className="lg:w-80">
                             <MobileSearchField value={query} onChange={setQuery} placeholder={t('gallery.search')} />
                         </div>
@@ -162,6 +144,8 @@ export default function GalleryPage() {
                         <LoadingState className="flex w-full justify-center py-24" />
                     ) : error ? (
                         <EmptyState variant="page" title={t('gallery.loadFailed')} subtitle={error} />
+                    ) : view === 'recent' ? (
+                        <RecentWall api={api} query={debounced} now={now} />
                     ) : (
                         <>
                             {featured ? (
@@ -188,29 +172,14 @@ export default function GalleryPage() {
                                         />
                                     ))}
                                 </div>
-                            ) : !featured && !showCandidates ? (
+                            ) : !featured && !debounced ? (
                                 <EmptyState title={t('gallery.emptyFilter')} />
                             ) : null}
-                            {showCandidates ? (
-                                <section className="mt-6 max-w-2xl">
-                                    <h2 className="text-caption uppercase tracking-wide text-[var(--social-fg-subtle)]">
-                                        {wallEmpty && !debounced ? t('gallery.candidates.recent') : t('gallery.candidates.title')}
-                                    </h2>
-                                    {candidates.length === 0 ? (
-                                        <p className="py-4 text-footnote text-[var(--social-fg-muted)]">{t('gallery.candidates.none')}</p>
-                                    ) : (
-                                        <ul className="divide-y divide-[var(--social-divider)]">
-                                            {candidates.map((candidate) => (
-                                                <CandidateRow
-                                                    key={candidate.reportId}
-                                                    candidate={candidate}
-                                                    now={now}
-                                                    pending={put.isPending && put.variables?.reportId === candidate.reportId}
-                                                    onHang={() => hang(candidate.reportId)}
-                                                />
-                                            ))}
-                                        </ul>
-                                    )}
+                            {debounced ? (
+                                // The search also finds reports not on the wall, over all time.
+                                <section className="mt-16">
+                                    <h2 className="gallery-mono mb-6 text-caption uppercase text-[var(--social-fg-subtle)]">{t('gallery.candidates.title')}</h2>
+                                    <RecentWall api={api} query={debounced} now={now} initialRange="all" />
                                 </section>
                             ) : null}
                         </>
