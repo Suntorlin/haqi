@@ -57,14 +57,14 @@
     --orb-glaze-2: rgba(255, 255, 255, 0.08);
     --orb-gloss: rgba(255, 255, 255, 0.2);
 
-    /* Report gallery: the wall, the print paper and the risograph inks the covers are printed in. Prints are
-       paper in both themes, so the inks overprint (multiply) the same way in dark mode. */
-    --gallery-wall: #f7f6f3;
-    --gallery-stage: #ebe9e4;
-    --gallery-light: rgba(255, 255, 255, 0.9);
-    --gallery-paper: #f8f5ee;
-    --gallery-hang: 0 1px 1px rgba(60, 45, 20, 0.06), 0 14px 30px -14px rgba(60, 45, 20, 0.32);
-    --gallery-hang-hover: 0 2px 2px rgba(60, 45, 20, 0.06), 0 24px 44px -16px rgba(60, 45, 20, 0.38);
+    /* Report gallery: the wall and stage are the app's own surfaces; prints are white paper on them. The risograph
+       inks below are the artwork, like the orb colours. Prints stay light paper in dark mode, so the inks overprint
+       (multiply) the same way there. */
+    --gallery-wall: var(--social-surface);
+    --gallery-stage: var(--social-muted);
+    --gallery-paper: #ffffff;
+    --gallery-hang: 0 1px 1px rgba(9, 9, 11, 0.04), 0 12px 28px -14px rgba(9, 9, 11, 0.24);
+    --gallery-hang-hover: 0 2px 2px rgba(9, 9, 11, 0.05), 0 22px 40px -16px rgba(9, 9, 11, 0.3);
     --riso-pink: #ff48b0;
     --riso-blue: #0078bf;
     --riso-yellow: #ffe800;
@@ -76,7 +76,7 @@
     --riso-red: #ff665e;
     --riso-mint: #82d8d5;
     --riso-sunflower: #ffb511;
-    --riso-black: #2b2a29;
+    --riso-black: #18181b;
 
     /* Theme-aware colors (light mode defaults) */
     --app-code-bg: #fafafa;
@@ -132,10 +132,7 @@
 }
 
 [data-theme="dark"] {
-    --gallery-wall: #0e0e0d;
-    --gallery-stage: #1b1a19;
-    --gallery-light: rgba(255, 244, 220, 0.05);
-    --gallery-paper: #e9e4d8;
+    --gallery-paper: #e4e4e7;
     --gallery-hang: 0 1px 1px rgba(0, 0, 0, 0.5), 0 18px 40px -16px rgba(0, 0, 0, 0.9);
     --gallery-hang-hover: 0 2px 2px rgba(0, 0, 0, 0.5), 0 28px 54px -18px rgba(0, 0, 0, 0.95);
     --scrim-soft: rgba(0, 0, 0, 0.35);
@@ -751,12 +748,10 @@ html.social-app {
     }
 }
 
-/* Report gallery (routes/gallery). The wall is warm paper lit from above; works hang on it as risograph prints.
+/* Report gallery (routes/gallery). Works hang on the app's own surface as risograph prints.
    A serif for the wall's one-line title, print numbers and titles. The paper grain is one cached SVG noise. */
 .gallery-wall {
-    background:
-        radial-gradient(120% 60% at 50% -12%, var(--gallery-light), transparent 62%),
-        var(--gallery-wall);
+    background: var(--gallery-wall);
 }
 
 .gallery-stage {
