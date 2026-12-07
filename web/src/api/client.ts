@@ -1445,25 +1445,29 @@ export class ApiClient {
 
     async getGalleryCandidates(
         query: string,
-        range: { since?: number | null; until?: number | null; before?: number | null; limit?: number } = {}
+        range: { since?: number | null; until?: number | null; before?: { at: number; id: string } | null; limit?: number } = {}
     ): Promise<import('../types/api').GalleryCandidatesResponse> {
         const params = new URLSearchParams({ limit: String(range.limit ?? 40) })
         if (query.trim()) params.set('q', query.trim())
         if (range.since != null) params.set('since', String(range.since))
         if (range.until != null) params.set('until', String(range.until))
-        if (range.before != null) params.set('before', String(range.before))
+        if (range.before) {
+            params.set('beforeAt', String(range.before.at))
+            params.set('beforeId', range.before.id)
+        }
         return await this.request(`/api/gallery/candidates?${params.toString()}`)
     }
 
-    async getGalleryCandidateDays(
+    /** Reports not on the wall per quarter hour (bucket start in ms); the caller sums them into local days. */
+    async getGalleryCandidateBuckets(
         query: string,
         range: { since?: number | null; until?: number | null }
-    ): Promise<{ days: Array<{ day: string; count: number }> }> {
-        const params = new URLSearchParams({ tz: String(-new Date().getTimezoneOffset()) })
+    ): Promise<{ buckets: Array<{ at: number; count: number }> }> {
+        const params = new URLSearchParams()
         if (query.trim()) params.set('q', query.trim())
         if (range.since != null) params.set('since', String(range.since))
         if (range.until != null) params.set('until', String(range.until))
-        return await this.request(`/api/gallery/candidates/days?${params.toString()}`)
+        return await this.request(`/api/gallery/candidates/buckets?${params.toString()}`)
     }
 
     async getGalleryByToken(token: string): Promise<{ reportId: string; inGallery: boolean; starred: boolean }> {

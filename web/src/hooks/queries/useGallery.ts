@@ -1,4 +1,6 @@
+import { useCallback, useMemo } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { localDayKey } from '@/components/gallery/galleryModel'
 import type { ApiClient } from '@/api/client'
 import type { GalleryCandidate, GalleryEntryInput, GalleryItem, GalleryResponse } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -34,33 +36,52 @@ export function useGalleryCandidates(api: ApiClient | null, query: string, range
             if (!api) throw new Error('No API client')
             return await api.getGalleryCandidates(q, { since: range.since, until: range.until, before: pageParam, limit: CANDIDATE_PAGE })
         },
-        initialPageParam: null as number | null,
-        getNextPageParam: (last) => last.candidates.length < CANDIDATE_PAGE ? undefined : last.candidates[last.candidates.length - 1]?.createdAt,
-        enabled: Boolean(api) && enabled,
-        placeholderData: (previous) => previous
-    })
-    return {
-        candidates: (result.data?.pages.flatMap((page) => page.candidates) ?? []) as GalleryCandidate[],
-        isLoading: result.isLoading,
-        hasMore: Boolean(result.hasNextPage),
-        loadingMore: result.isFetchingNextPage,
-        loadMore: () => { void result.fetchNextPage() }
-    }
-}
-
-/** How many reports not on the wall were written each local day, newest first. */
-export function useGalleryCandidateDays(api: ApiClient | null, query: string, range: { since: number | null; until: number | null }, enabled: boolean) {
-    const q = query.trim()
-    const { data } = useQuery({
-        queryKey: queryKeys.galleryCandidateDays(q, range.since, range.until),
-        queryFn: async () => {
-            if (!api) throw new Error('No API client')
-            return await api.getGalleryCandidateDays(q, range)
+        initialPageParam: null as { at: number; id: string } | null,
+        // The next page starts after the last report: its time, and its id for reports written in the same millisecond.
+        getNextPageParam: (last) => {
+            const end = last.candidates[last.candidates.length - 1]
+            return last.candidates.length < CANDIDATE_PAGE || !end ? undefined : { at: end.createdAt, id: end.reportId }
         },
         enabled: Boolean(api) && enabled,
         placeholderData: (previous) => previous
     })
-    return data?.days ?? []
+    const { hasNextPage, isFetchingNextPage, fetchNextPage } = result
+    // Stable, and a no-op while a page is on its way: a new call would cancel the one in flight.
+    const loadMore = useCallback(() => {
+        if (hasNextPage && !isFetchingNextPage) void fetchNextPage()
+    }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+    return {
+        candidates: (result.data?.pages.flatMap((page) => page.candidates) ?? []) as GalleryCandidate[],
+        isLoading: result.isLoading,
+        hasMore: Boolean(hasNextPage),
+        loadingMore: isFetchingNextPage,
+        loadMore
+    }
+}
+
+/**
+ * How many reports not on the wall were written each local day (YYYY-MM-DD). The hub counts quarter hours and this
+ * sums them in the browser's own time zone, so days follow daylight saving and half-hour zones.
+ */
+export function useGalleryCandidateDays(api: ApiClient | null, query: string, range: { since: number | null; until: number | null }, enabled: boolean): Map<string, number> {
+    const q = query.trim()
+    const { data } = useQuery({
+        queryKey: queryKeys.galleryCandidateBuckets(q, range.since, range.until),
+        queryFn: async () => {
+            if (!api) throw new Error('No API client')
+            return await api.getGalleryCandidateBuckets(q, range)
+        },
+        enabled: Boolean(api) && enabled,
+        placeholderData: (previous) => previous
+    })
+    return useMemo(() => {
+        const days = new Map<string, number>()
+        for (const bucket of data?.buckets ?? []) {
+            const key = localDayKey(bucket.at)
+            days.set(key, (days.get(key) ?? 0) + bucket.count)
+        }
+        return days
+    }, [data])
 }
 
 /** Add, change and remove gallery entries. A change shows on the wall at once and is undone if the hub refuses it. */

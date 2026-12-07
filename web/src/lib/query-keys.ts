@@ -36,7 +36,7 @@ export const queryKeys = {
     gallery: ['gallery'] as const,
     /** Under `gallery`, so a change to the gallery refreshes the picker too. */
     galleryCandidates: (query: string, since: number | null = null, until: number | null = null) => ['gallery', 'candidates', query, since, until] as const,
-    galleryCandidateDays: (query: string, since: number | null, until: number | null) => ['gallery', 'candidates', 'days', query, since, until] as const,
+    galleryCandidateBuckets: (query: string, since: number | null, until: number | null) => ['gallery', 'candidates', 'buckets', query, since, until] as const,
     /** Under `gallery`: whether a chat turn's report is on the wall. */
     galleryToken: (token: string) => ['gallery', 'token', token] as const,
     schedules: ['schedules'] as const,

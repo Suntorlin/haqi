@@ -12,7 +12,7 @@ import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import type { GalleryCandidate } from '@/types/api'
 import { GalleryCover } from './GalleryCover'
-import { DAY_MS } from './galleryModel'
+import { localDayKey } from './galleryModel'
 
 /** How many days the time strip shows, ending today. */
 const STRIP_DAYS = 60
@@ -26,10 +26,11 @@ function startOfDay(at: number): number {
     return date.getTime()
 }
 
-/** A local day as the hub counts it: YYYY-MM-DD. */
-export function dayKey(at: number): string {
-    const date = new Date(at)
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+/** Local midnight n days after (or before) a local midnight: calendar days, so a daylight-saving day is 23 or 25 hours. */
+function addDays(midnight: number, n: number): number {
+    const date = new Date(midnight)
+    date.setDate(date.getDate() + n)
+    return date.getTime()
 }
 
 function dayStart(key: string): number {
@@ -42,12 +43,12 @@ export function rangeBounds(range: Range, now: number): { since: number | null; 
     const today = startOfDay(now)
     switch (range.kind) {
         case 'today': return { since: today, until: null }
-        case 'week': return { since: today - 6 * DAY_MS, until: null }
-        case 'month': return { since: today - 29 * DAY_MS, until: null }
+        case 'week': return { since: addDays(today, -6), until: null }
+        case 'month': return { since: addDays(today, -29), until: null }
         case 'all': return { since: null, until: null }
         case 'day': {
             const start = dayStart(range.day)
-            return { since: start, until: start + DAY_MS }
+            return { since: start, until: addDays(start, 1) }
         }
     }
 }
@@ -59,47 +60,67 @@ function shortDay(key: string): string {
 
 /**
  * The time strip: one bar per day for the last STRIP_DAYS days, as tall as the number of reports written that day.
- * Bars inside the chosen range are dark; tapping a bar picks that day, tapping it again lets go.
+ * Bars inside the chosen range are dark. The whole strip is one target (each bar alone is a few pixels wide on a
+ * phone): a tap picks the day under the finger, a tap on the picked day lets go. ← → move the pick, Esc lets go.
  */
 function TimeStrip(props: { counts: Map<string, number>; now: number; range: Range; onPick: (day: string | null) => void }) {
     const { t } = useTranslation()
     const today = startOfDay(props.now)
-    const days = useMemo(() => Array.from({ length: STRIP_DAYS }, (_, i) => dayKey(today - (STRIP_DAYS - 1 - i) * DAY_MS)), [today])
+    const days = useMemo(() => Array.from({ length: STRIP_DAYS }, (_, i) => localDayKey(addDays(today, i - (STRIP_DAYS - 1)))), [today])
+    const [hover, setHover] = useState<number | null>(null)
     const max = Math.max(1, ...days.map((day) => props.counts.get(day) ?? 0))
     const bounds = rangeBounds(props.range, props.now)
+    const picked = props.range.kind === 'day' ? days.indexOf(props.range.day) : -1
     const inRange = (day: string) => {
         const start = dayStart(day)
         return (bounds.since === null || start >= bounds.since) && (bounds.until === null || start < bounds.until)
     }
+    const indexAt = (event: { clientX: number; currentTarget: HTMLElement }) => {
+        const rect = event.currentTarget.getBoundingClientRect()
+        return Math.min(STRIP_DAYS - 1, Math.max(0, Math.floor(((event.clientX - rect.left) / rect.width) * STRIP_DAYS)))
+    }
+    const pick = (index: number) => props.onPick(index === picked ? null : days[index] ?? null)
+    const shown = hover ?? (picked >= 0 ? picked : null)
+    const shownDay = shown !== null ? days[shown] : null
     return (
         <div>
-            <div className="flex h-14 items-end gap-[2px]" role="listbox" aria-label={t('gallery.recent.strip')}>
-                {days.map((day) => {
+            <div
+                role="slider"
+                tabIndex={0}
+                aria-label={t('gallery.recent.strip')}
+                aria-valuemin={0}
+                aria-valuemax={STRIP_DAYS - 1}
+                aria-valuenow={picked >= 0 ? picked : STRIP_DAYS - 1}
+                aria-valuetext={shownDay ? t('gallery.recent.dayCount', { day: shortDay(shownDay), n: props.counts.get(shownDay) ?? 0 }) : undefined}
+                onClick={(event) => pick(indexAt(event))}
+                onPointerMove={(event) => { if (event.pointerType === 'mouse') setHover(indexAt(event)) }}
+                onPointerLeave={() => setHover(null)}
+                onKeyDown={(event) => {
+                    const from = picked >= 0 ? picked : STRIP_DAYS
+                    if (event.key === 'ArrowLeft') { event.preventDefault(); props.onPick(days[Math.max(0, from - 1)] ?? null) }
+                    if (event.key === 'ArrowRight' && picked >= 0) { event.preventDefault(); props.onPick(days[Math.min(STRIP_DAYS - 1, from + 1)] ?? null) }
+                    if (event.key === 'Escape') props.onPick(null)
+                }}
+                className="flex h-14 cursor-pointer items-end gap-[2px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)]"
+            >
+                {days.map((day, index) => {
                     const count = props.counts.get(day) ?? 0
-                    const picked = props.range.kind === 'day' && props.range.day === day
                     return (
-                        <button
-                            key={day}
-                            type="button"
-                            role="option"
-                            aria-selected={picked}
-                            title={t('gallery.recent.dayCount', { day: shortDay(day), n: count })}
-                            onClick={() => props.onPick(picked ? null : day)}
-                            className="group/bar flex h-full min-w-0 flex-1 items-end"
-                        >
+                        <span key={day} className="flex h-full min-w-0 flex-1 items-end" aria-hidden="true">
                             <span
                                 className={cn(
                                     'block w-full transition-colors duration-150',
-                                    picked ? 'bg-[var(--social-fg)]' : inRange(day) ? 'bg-[var(--social-fg-muted)] group-hover/bar:bg-[var(--social-fg)]' : 'bg-[var(--social-border)] group-hover/bar:bg-[var(--social-fg-subtle)]'
+                                    index === picked || index === hover ? 'bg-[var(--social-fg)]' : inRange(day) ? 'bg-[var(--social-fg-muted)]' : 'bg-[var(--social-border)]'
                                 )}
                                 style={{ height: count > 0 ? `${Math.max(8, Math.round((count / max) * 100))}%` : '2px' }}
                             />
-                        </button>
+                        </span>
                     )
                 })}
             </div>
             <div className="gallery-mono mt-2 flex justify-between text-caption text-[var(--social-fg-subtle)]">
                 <span>{shortDay(days[0] ?? '')}</span>
+                {shownDay ? <span className="text-[var(--social-fg)]">{t('gallery.recent.dayCount', { day: shortDay(shownDay), n: props.counts.get(shownDay) ?? 0 })}</span> : null}
                 <span>{t('gallery.recent.today')}</span>
             </div>
         </div>
@@ -158,9 +179,8 @@ export function RecentWall(props: { api: ApiClient | null; query: string; now: n
     const [range, setRange] = useState<Range>({ kind: props.initialRange ?? 'week' })
     const [hung, setHung] = useState<ReadonlySet<string>>(new Set())
     const bounds = useMemo(() => rangeBounds(range, props.now), [range, props.now])
-    const stripSince = startOfDay(props.now) - (STRIP_DAYS - 1) * DAY_MS
-    const days = useGalleryCandidateDays(props.api, props.query, { since: stripSince, until: null }, true)
-    const counts = useMemo(() => new Map(days.map((entry) => [entry.day, entry.count])), [days])
+    const stripSince = addDays(startOfDay(props.now), -(STRIP_DAYS - 1))
+    const counts = useGalleryCandidateDays(props.api, props.query, { since: stripSince, until: null }, true)
     const { candidates, isLoading, hasMore, loadingMore, loadMore } = useGalleryCandidates(props.api, props.query, bounds, true)
     const { put } = useGalleryActions(props.api)
     const sentinel = useRef<HTMLDivElement>(null)
@@ -178,7 +198,7 @@ export function RecentWall(props: { api: ApiClient | null; query: string; now: n
     const sections = useMemo(() => {
         const map = new Map<string, GalleryCandidate[]>()
         for (const candidate of candidates) {
-            const key = dayKey(candidate.createdAt)
+            const key = localDayKey(candidate.createdAt)
             map.set(key, [...(map.get(key) ?? []), candidate])
         }
         return [...map.entries()]

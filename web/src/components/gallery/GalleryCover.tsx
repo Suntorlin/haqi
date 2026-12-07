@@ -265,7 +265,13 @@ export function GalleryCover(props: {
                 )}
                 {withNumber && props.keyStat ? (
                     <div className="gallery-ink absolute inset-x-0 bottom-0 px-[6%] pb-[5%] text-left text-[var(--riso-black)]">
-                        <div className={cn('gallery-serif leading-none', props.numberSize === 'lg' ? 'text-title md:text-display' : 'text-headline xl:text-title')}>{props.keyStat.value}</div>
+                        <div className={cn(
+                            'gallery-serif leading-none',
+                            props.numberSize === 'lg'
+                                ? 'text-title md:text-display'
+                                // A long value (an order id, a range) prints smaller so it stays on one line.
+                                : props.keyStat.value.length > 7 ? 'text-body' : 'text-headline xl:text-title'
+                        )}>{props.keyStat.value}</div>
                         {props.keyStat.label ? (
                             <FitText kind="preview" lines={1} text={props.keyStat.label} className="mt-1 text-caption" />
                         ) : null}

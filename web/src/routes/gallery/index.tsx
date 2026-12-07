@@ -101,6 +101,9 @@ export default function GalleryPage() {
         const at = order.findIndex((item) => item.reportId === selected.reportId)
         const session = selected.sessionId ? sessions.find((entry) => entry.id === selected.sessionId) : null
         return (
+            <>
+            {/* The print effects the covers refer to by id live once on the page, the work page included. */}
+            <GalleryInkDefs />
             <GalleryWork
                 item={selected}
                 number={numbers.get(selected.reportId) ?? 0}
@@ -115,6 +118,7 @@ export default function GalleryPage() {
                 } : null}
                 {...actionsFor(selected)}
             />
+            </>
         )
     }
 
