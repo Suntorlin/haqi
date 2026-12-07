@@ -67,11 +67,13 @@ export function useGalleryActions(api: ApiClient | null) {
         },
         onSuccess: ({ item }) => {
             queryClient.setQueryData<GalleryResponse>(queryKeys.gallery, (current) => {
-                if (!current) return { items: [item] }
+                // Not loaded yet: leave it to the next fetch instead of caching a one-work gallery.
+                if (!current) return current
                 const exists = current.items.some((entry) => entry.reportId === item.reportId)
                 return { items: exists ? current.items.map((entry) => entry.reportId === item.reportId ? item : entry) : [item, ...current.items] }
             })
             void queryClient.invalidateQueries({ queryKey: ['gallery', 'candidates'] })
+            void queryClient.invalidateQueries({ queryKey: ['gallery', 'token'] })
         }
     })
 
@@ -86,8 +88,24 @@ export function useGalleryActions(api: ApiClient | null) {
                 ? { items: current.items.filter((item) => item.reportId !== reportId) }
                 : current)
             void queryClient.invalidateQueries({ queryKey: ['gallery', 'candidates'] })
+            void queryClient.invalidateQueries({ queryKey: ['gallery', 'token'] })
         }
     })
 
     return { put, remove }
+}
+
+/** Whether the report behind a share token is on the wall. */
+export function useGalleryToken(api: ApiClient | null, token: string | null) {
+    const { data } = useQuery({
+        queryKey: queryKeys.galleryToken(token ?? ''),
+        queryFn: async () => {
+            if (!api || !token) throw new Error('No API client or token')
+            return await api.getGalleryByToken(token)
+        },
+        enabled: Boolean(api && token),
+        retry: false,
+        staleTime: 60_000
+    })
+    return data ?? null
 }

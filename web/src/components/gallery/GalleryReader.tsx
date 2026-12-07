@@ -89,7 +89,7 @@ function ReaderBody(props: { item: GalleryItem; hubUrl: (path: string) => string
  * The desktop reading room: the report slides in over the right of the wall, the wall stays in view behind a soft
  * scrim. Clicking the scrim or the close button goes back to the wall.
  */
-export function GalleryReaderPanel(props: { item: GalleryItem; now: number; hubUrl: (path: string) => string; onClose: () => void } & Actions) {
+export function GalleryReaderPanel(props: { item: GalleryItem; number?: string; now: number; hubUrl: (path: string) => string; onClose: () => void } & Actions) {
     const { t, locale } = useTranslation()
     const { item } = props
     return (
@@ -101,8 +101,9 @@ export function GalleryReaderPanel(props: { item: GalleryItem; now: number; hubU
             >
                 <header className="flex h-[72px] shrink-0 items-center gap-2 border-b border-[var(--social-divider)] pl-6 pr-3">
                     <div className="min-w-0 flex-1">
-                        <FitText kind="title" lines={1} text={item.title} className="text-body font-semibold text-[var(--social-fg)]" />
+                        <FitText kind="title" lines={1} text={item.title} className="gallery-serif text-body text-[var(--social-fg)]" />
                         <div className="text-caption text-[var(--social-fg-muted)]">
+                            {props.number ? `${props.number} · ` : ''}
                             {t('gallery.reader.updated', { time: formatGalleryDate(item.updatedAt, locale, props.now) })}
                         </div>
                     </div>

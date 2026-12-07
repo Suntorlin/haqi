@@ -88,6 +88,15 @@ describe('gallery', () => {
         expect(await list(`https://reports.example.com/share/r/${share.token}`)).toEqual([expect.objectContaining({ reportId: report.id, inGallery: true })])
     })
 
+    it('tells by share link whether a report is on the wall', async () => {
+        const { store, app, report, put } = setup()
+        const share = store.reports.createShare({ reportId: report.id, namespace: 'default' })
+        const look = async () => await (await app.request(`http://localhost/api/gallery/by-token/${share.token}`)).json()
+        expect(await look()).toEqual({ reportId: report.id, inGallery: false, starred: false })
+        await put({ starred: true })
+        expect(await look()).toEqual({ reportId: report.id, inGallery: true, starred: true })
+    })
+
     it('does not reach a report in another namespace', async () => {
         const { put } = setup('other')
         expect((await put({})).status).toBe(404)

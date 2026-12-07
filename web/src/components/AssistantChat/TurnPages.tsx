@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Swiper, SwiperSlide } from 'swiper/react'
 import { EffectCreative } from 'swiper/modules'
 import type { Swiper as SwiperInstance } from 'swiper'
@@ -21,6 +21,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { FitText } from '@/components/ui/FitText'
 import { cn } from '@/lib/utils'
 import { currentTheme, ReportFrame, useFrameHeight } from '@/components/AssistantChat/ReportFrame'
+import { GalleryHangButton } from '@/components/gallery/GalleryHangButton'
 import { useTranslation } from '@/lib/use-translation'
 import type { ConversationTurn, DecryptedMessage, Session } from '@/types/api'
 
@@ -283,7 +284,7 @@ function TurnProcess(props: { api: ApiClient; session: Session; turn: Conversati
 }
 
 /** One dot per turn; the current turn is a wider pill. Tapping the row opens the turn list. */
-function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking: boolean; onOpen: () => void; onStep: (step: -1 | 1) => void; contents?: { part: number; total: number; onOpen: () => void }; reportHref?: string }) {
+function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking: boolean; onOpen: () => void; onStep: (step: -1 | 1) => void; contents?: { part: number; total: number; onOpen: () => void }; reportHref?: string; hang?: ReactNode }) {
     const { t } = useTranslation()
     const { start, end } = dotWindow(props.turns.length, props.current)
     // A mouse cannot swipe: with a fine pointer, arrows beside the dots flip pages.
@@ -367,6 +368,7 @@ function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking:
                 <span aria-hidden>↗</span>
             </a>
         ) : null}
+        {props.hang}
         </div>
         </div>
     )
@@ -672,6 +674,7 @@ export function TurnPages(props: {
                 onOpen={() => props.onListOpenChange(true)}
                 onStep={(step) => goTo(current + step, true)}
                 reportHref={currentReport ? hubUrl(`/share/r/${encodeURIComponent(currentReport.token)}`) : undefined}
+                hang={currentReport ? <GalleryHangButton api={props.api} token={currentReport.token} /> : undefined}
                 contents={pageToc && pageToc.length > 0 ? { part: part + 1, total: pageToc.length, onOpen: () => setTocOpen(true) } : undefined}
             />
             <div ref={pagerRef} className="flex min-h-0 flex-1">

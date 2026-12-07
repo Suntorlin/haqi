@@ -5,12 +5,12 @@ import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import type { GalleryItem } from '@/types/api'
 import { GalleryCover } from './GalleryCover'
-import { daysLeft, fadeStyle, hashSeed, lifeLeft, phaseOf, vitalityOf, type GalleryPhase } from './galleryModel'
+import { daysLeft, fadeStyle, hashSeed, phaseOf, vitalityOf, type GalleryPhase } from './galleryModel'
 
 type Translate = (key: string, params?: Record<string, string | number>) => string
 
-/** Three cover shapes, picked per report, so the wall has a rhythm instead of a grid of equal tiles. */
-const ASPECTS = ['aspect-[4/5]', 'aspect-square', 'aspect-[3/4]'] as const
+/** Three print shapes, picked per report, so the wall has a rhythm instead of a grid of equal tiles. */
+const ASPECTS = ['aspect-[4/5]', 'aspect-[5/6]', 'aspect-[3/4]'] as const
 
 export function formatGalleryDate(at: number, locale: string, now: number): string {
     const date = new Date(at)
@@ -27,17 +27,9 @@ export function phaseText(item: GalleryItem, phase: GalleryPhase, now: number, t
     }
 }
 
-/** What is left of a timed work's period, as a hairline under its label. Works with no period get none. */
-function LifeLine(props: { left: number | null; ending: boolean }) {
-    if (props.left === null) return null
-    return (
-        <div className="mt-2 h-[2px] w-full overflow-hidden rounded-full bg-[var(--social-divider)]" aria-hidden="true">
-            <div
-                className={cn('h-full rounded-full', props.ending ? 'bg-[var(--social-warning)]' : 'bg-[var(--social-fg-subtle)]')}
-                style={{ width: `${Math.max(2, Math.round(props.left * 100))}%` }}
-            />
-        </div>
-    )
+/** A catalogue number: No. 07. */
+export function catalogueNumber(n: number): string {
+    return `No. ${String(n).padStart(2, '0')}`
 }
 
 export function StarButton(props: { starred: boolean; onToggle: () => void; className?: string; variant?: 'muted' | 'ghost' }) {
@@ -56,12 +48,27 @@ export function StarButton(props: { starred: boolean; onToggle: () => void; clas
     )
 }
 
+/** The star on a print: always there once starred; otherwise it shows when the pointer is over the print. */
+function PrintStar(props: { starred: boolean; onToggle: () => void }) {
+    return (
+        <StarButton
+            starred={props.starred}
+            onToggle={props.onToggle}
+            className={cn(
+                'absolute right-2 top-2 transition-opacity duration-150',
+                !props.starred && 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden'
+            )}
+        />
+    )
+}
+
 /**
- * One work on the wall: the cover, then a museum label (title, the report's conclusion, date and how long it stays).
- * A work near the end of its period loses colour; an expired one is grey.
+ * One work on the wall: a print, then a museum label (catalogue number, title, date). The period shows only when
+ * it is nearly over; a print near its end loses colour, an expired one is grey.
  */
 export function GalleryCard(props: {
     item: GalleryItem
+    number: number
     now: number
     hubUrl: (path: string) => string
     selected?: boolean
@@ -72,16 +79,17 @@ export function GalleryCard(props: {
     const { item, now } = props
     const phase = phaseOf(item, now)
     const aspect = ASPECTS[hashSeed(`${item.reportId}:aspect`) % ASPECTS.length]
-    const starred = item.starredAt !== null
+    const late = phase === 'ending' || phase === 'expired'
     return (
-        <article className="gallery-work mb-6 break-inside-avoid lg:mb-8" style={fadeStyle(vitalityOf(item, now))}>
+        <article className="gallery-work group mb-8 break-inside-avoid lg:mb-12" style={fadeStyle(vitalityOf(item, now))}>
             <div className="relative">
                 <button
                     type="button"
                     onClick={props.onOpen}
                     aria-current={props.selected ? 'true' : undefined}
+                    aria-label={item.title}
                     className={cn(
-                        'block w-full overflow-hidden rounded-2xl text-left outline-none ring-offset-2 ring-offset-[var(--social-surface)] focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)]',
+                        'gallery-print block w-full text-left outline-none ring-offset-4 ring-offset-[var(--gallery-wall)] focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)]',
                         props.selected && 'ring-2 ring-[var(--social-fg)]'
                     )}
                 >
@@ -92,58 +100,52 @@ export function GalleryCard(props: {
                         className={cn(aspect, 'w-full')}
                     />
                 </button>
-                <StarButton starred={starred} onToggle={props.onToggleStar} className="absolute right-2 top-2" />
+                <PrintStar starred={item.starredAt !== null} onToggle={props.onToggleStar} />
             </div>
-            <button type="button" onClick={props.onOpen} className="mt-3 block w-full px-0.5 text-left" tabIndex={-1}>
-                <FitText kind="title" lines={3} text={item.title} className="text-body font-semibold leading-snug text-[var(--social-fg)]" />
-                {item.lead ? (
-                    <FitText kind="preview" lines={2} text={item.lead} className="mt-1 text-footnote text-[var(--social-fg-muted)]" />
-                ) : null}
-                <div className="mt-2 flex items-center gap-1.5 text-caption text-[var(--social-fg-subtle)]">
-                    <span>{formatGalleryDate(item.createdAt, locale, now)}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className={phase === 'ending' ? 'text-[var(--social-warning)]' : undefined}>{phaseText(item, phase, now, t)}</span>
+            <button type="button" onClick={props.onOpen} className="mt-4 block w-full text-left" tabIndex={-1}>
+                <div className="text-caption tabular-nums tracking-wide text-[var(--social-fg-subtle)]">{catalogueNumber(props.number)}</div>
+                <FitText kind="title" lines={2} text={item.title} className="gallery-serif mt-1 text-body leading-snug text-[var(--social-fg)]" />
+                <div className="mt-1.5 text-caption text-[var(--social-fg-subtle)]">
+                    {formatGalleryDate(item.createdAt, locale, now)}
+                    {late ? (
+                        <span className={phase === 'ending' ? 'text-[var(--social-warning)]' : undefined}>{` · ${phaseText(item, phase, now, t)}`}</span>
+                    ) : null}
                 </div>
-                <LifeLine left={lifeLeft(item, now)} ending={phase === 'ending'} />
             </button>
         </article>
     )
 }
 
-/** The featured work at the top of the wall: a wide cover beside a large title and the report's conclusion. */
+/** The featured work: a wide print beside its key number, a large title and the report's conclusion. */
 export function FeaturedWork(props: {
     item: GalleryItem
+    number: number
     now: number
     hubUrl: (path: string) => string
     onOpen: () => void
     onToggleStar: () => void
 }) {
-    const { t, locale } = useTranslation()
+    const { locale } = useTranslation()
     const { item, now } = props
-    const phase = phaseOf(item, now)
     return (
-        <article className="gallery-work mb-10 grid items-end gap-5 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] md:gap-8 lg:mb-14">
+        <article className="gallery-work group mb-14 grid items-center gap-6 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] md:gap-12 lg:mb-20">
             <div className="relative">
-                <button type="button" onClick={props.onOpen} className="block w-full overflow-hidden rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)]">
+                <button type="button" onClick={props.onOpen} aria-label={item.title} className="gallery-print block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg-subtle)]">
                     <GalleryCover wide seed={item.reportId} imageUrl={item.coverPath ? props.hubUrl(item.coverPath) : null} className="aspect-[16/9] w-full" />
                 </button>
-                <StarButton starred={item.starredAt !== null} onToggle={props.onToggleStar} className="absolute right-3 top-3" />
+                <PrintStar starred={item.starredAt !== null} onToggle={props.onToggleStar} />
             </div>
             <button type="button" onClick={props.onOpen} className="block text-left" tabIndex={-1}>
-                <div className="text-caption uppercase tracking-wide text-[var(--social-fg-subtle)]">{t('gallery.featured')}</div>
+                <div className="text-caption tabular-nums tracking-wide text-[var(--social-fg-subtle)]">{catalogueNumber(props.number)}</div>
                 {item.keyStat ? (
-                    <div className="mt-3 flex items-baseline gap-2">
+                    <div className="mt-4 flex items-baseline gap-2">
                         <span className="gallery-serif text-display leading-none text-[var(--social-fg)]">{item.keyStat.value}</span>
                         <span className="text-footnote text-[var(--social-fg-muted)]">{item.keyStat.label}</span>
                     </div>
                 ) : null}
-                <h2 className="gallery-serif mt-3 text-title leading-snug text-[var(--social-fg)] xl:text-display">{item.title}</h2>
-                {item.lead ? <FitText kind="preview" lines={3} text={item.lead} className="mt-3 text-body leading-relaxed text-[var(--social-fg-muted)]" /> : null}
-                <div className="mt-4 flex items-center gap-1.5 text-caption text-[var(--social-fg-subtle)]">
-                    <span>{formatGalleryDate(item.createdAt, locale, now)}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{phaseText(item, phase, now, t)}</span>
-                </div>
+                <h2 className="gallery-serif mt-4 text-title leading-snug text-[var(--social-fg)]">{item.title}</h2>
+                {item.lead ? <FitText kind="preview" lines={3} text={item.lead} className="mt-3 text-footnote leading-relaxed text-[var(--social-fg-muted)]" /> : null}
+                <div className="mt-4 text-caption text-[var(--social-fg-subtle)]">{formatGalleryDate(item.createdAt, locale, now)}</div>
             </button>
         </article>
     )

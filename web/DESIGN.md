@@ -128,7 +128,7 @@ Rules:
 3. Filter chips and tags are one row that scrolls sideways (`flex-nowrap overflow-x-auto`), never a wrapped block above the list.
 4. Type ladder in a list column: page title 20 semibold → row title 15 → row meta 13 muted → section caption 12 uppercase. No other sizes.
 
-Exception: the report gallery (`/gallery`, `routes/gallery/`). It is a wall, not a list, so it has no list column: the works fill the page in columns, and a picked report slides in from the right over a soft scrim (`--scrim-soft`, `--shadow-panel`, `animate-panel-in`). On phones it is the wall, then the report full screen. Its covers are drawn from the report id with the `--orb-*` families; the serif (`.gallery-serif`) is only for the wall headline and the key numbers on covers.
+Exception: the report gallery (`/gallery`, `routes/gallery/`). It is a wall, not a list: no list column, no page header, one serif sentence as the title, filter chips that carry the counts, a search that also hangs reports. Works hang as risograph prints on warm paper (`--gallery-wall`, `--gallery-paper`, `--gallery-hang`): two `--riso-*` inks overprinted (`mix-blend-mode: multiply`), grain and halftone from shared SVG defs (`GalleryInkDefs`). Prints stay paper-coloured in dark mode, so the inks behave the same. Under each print only a museum label: catalogue number, title, date. A picked report slides in from the right over a soft scrim. The serif (`.gallery-serif`) is for the gallery only.
 
 ## 3. Components
 
