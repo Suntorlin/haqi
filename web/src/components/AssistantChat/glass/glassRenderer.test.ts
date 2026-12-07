@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createGlassRenderer, getGlassDebugState, glassPixelRatio, exposeGlassDebug, MAX_GLASS_TEXTURES } from './glassRenderer'
+import { createGlassRenderer, getGlassDebugState, glassPixelRatio, exposeGlassDebug, MAX_GLASS_TEXTURES, SOFTWARE_PIXEL_BUDGET, GLASS_FRAGMENT_SHADER, GLASS_LOOK_DARK, GLASS_LOOK_LIGHT, glassLookFor } from './glassRenderer'
 
 type Call = { name: string; args: unknown[] }
 
@@ -42,6 +42,7 @@ function fakeGL(opts: { compileOk?: boolean; renderer?: string } = {}) {
         getUniformLocation: (_p: unknown, name: string) => ({ name }),
         uniform1i: record('uniform1i'),
         uniform1f: record('uniform1f'),
+        uniform3f: record('uniform3f'),
         createTexture: (...args: unknown[]) => { calls.push({ name: 'createTexture', args }); return { id: ++texId } },
         deleteTexture: record('deleteTexture'),
         bindTexture: record('bindTexture'),
@@ -207,20 +208,25 @@ describe('unavailable state', () => {
 })
 
 describe('pixel ratio and debug handle', () => {
-    it('caps at 2, and at 1 on a large software screen', () => {
+    it('caps at 2 on a GPU, and keeps a software rasteriser under its pixel budget', () => {
         expect(glassPixelRatio(3, 390, 844, false)).toBe(2)
-        expect(glassPixelRatio(2, 1280, 800, true)).toBe(1)
-        expect(glassPixelRatio(2, 390, 844, true)).toBe(2)
+        expect(glassPixelRatio(2, 1280, 800, false)).toBe(2)
         expect(glassPixelRatio(NaN, 100, 100, false)).toBe(1)
+        for (const [w, h] of [[808, 536], [390, 844]]) {
+            const r = glassPixelRatio(2, w, h, true)
+            expect(w * h * r * r).toBeLessThanOrEqual(SOFTWARE_PIXEL_BUDGET)
+        }
+        expect(glassPixelRatio(2, 2560, 1440, true)).toBe(0.75)
+        expect(glassPixelRatio(1, 300, 300, true)).toBe(1)
     })
 
     it('resize uses the capped ratio for the drawing buffer', () => {
         const canvas = canvasWith(fakeGL({ renderer: 'Google SwiftShader' }))
         const r = createGlassRenderer(canvas, { devicePixelRatio: 2 })
-        expect(r.resize(1280, 800)).toBe(1)
-        expect(canvas.width).toBe(1280)
-        expect(r.resize(390, 844)).toBe(2)
-        expect(canvas.height).toBe(1688)
+        expect(r.resize(1280, 800)).toBe(0.75)
+        expect(canvas.width).toBe(960)
+        expect(r.resize(390, 844)).toBe(0.95)
+        expect(canvas.height).toBe(Math.round(844 * 0.95))
     })
 
     it('debug state follows the last renderer', () => {
@@ -234,5 +240,49 @@ describe('pixel ratio and debug handle', () => {
         expect(read().glass).toBeCloseTo(0.6)
         r.dispose()
         expect(read()).toMatchObject({ available: false, textureCount: 0 })
+    })
+})
+
+describe('look per theme', () => {
+    const lastUniform = (gl: ReturnType<typeof fakeGL>, name: string) =>
+        gl.calls.filter((c) => (c.name === 'uniform1f' || c.name === 'uniform3f') && (c.args[0] as { name: string }).name === name).at(-1)?.args.slice(1)
+
+    it('light look is the prototype: all factors 1, no glow, the old highlight and overscroll colours', () => {
+        expect(GLASS_LOOK_LIGHT).toEqual({ refraction: 1, dispersion: 1, highlight: 1, highlightColor: [1, 0.99, 1], shadow: 1, glow: 0, background: [0.955, 0.96, 0.975] })
+        const gl = fakeGL()
+        const r = createGlassRenderer(canvasWith(gl))
+        r.setTextures(page(), page(), page())
+        r.render(0.5, 1)
+        expect(lastUniform(gl, 'uRefract')).toEqual([1])
+        expect(lastUniform(gl, 'uGlow')).toEqual([0])
+        expect(lastUniform(gl, 'uHiColor')).toEqual([1, 0.99, 1])
+    })
+
+    it('dark look is stronger and is used from the next frame', () => {
+        expect(GLASS_LOOK_DARK.refraction).toBeGreaterThan(1)
+        expect(GLASS_LOOK_DARK.dispersion).toBeGreaterThan(1)
+        expect(GLASS_LOOK_DARK.highlight).toBeGreaterThan(1)
+        expect(GLASS_LOOK_DARK.glow).toBe(1)
+        const gl = fakeGL()
+        const r = createGlassRenderer(canvasWith(gl))
+        r.setTextures(page(), page(), page())
+        r.setLook(GLASS_LOOK_DARK)
+        r.render(0.5, 1)
+        expect(lastUniform(gl, 'uDisperse')).toEqual([GLASS_LOOK_DARK.dispersion])
+        expect(lastUniform(gl, 'uGlow')).toEqual([1])
+        r.setLook(GLASS_LOOK_LIGHT)
+        r.render(0.4, 1)
+        expect(lastUniform(gl, 'uGlow')).toEqual([0])
+    })
+
+    it('every look uniform is declared in the shader', () => {
+        for (const u of ['uRefract', 'uDisperse', 'uHighlight', 'uHiColor', 'uShadow', 'uGlow', 'uBg']) expect(GLASS_FRAGMENT_SHADER).toContain(`uniform ${u === 'uHiColor' || u === 'uBg' ? 'vec3' : 'float'} ${u};`)
+        expect(/^[\x00-\x7f]*$/.test(GLASS_FRAGMENT_SHADER)).toBe(true)
+    })
+
+    it('dark look takes the page colour for the overscroll background', () => {
+        expect(glassLookFor('dark', 'rgb(18, 18, 20)').background).toEqual([18 / 255, 18 / 255, 20 / 255])
+        expect(glassLookFor('dark', 'transparent')).toBe(GLASS_LOOK_DARK)
+        expect(glassLookFor('light', 'rgb(0, 0, 0)')).toBe(GLASS_LOOK_LIGHT)
     })
 })

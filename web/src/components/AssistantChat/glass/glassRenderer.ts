@@ -41,6 +41,9 @@ export interface GlassRenderer {
     render(position: number, glass: number): boolean
     /** Sets the drawing buffer for a CSS size; returns the pixel ratio used (snapshots must use the same one). */
     resize(cssWidth: number, cssHeight: number): number
+    /** Colours and strengths of the glass for the page theme; used from the next render. */
+    setLook(look: GlassLook): void
+    look(): GlassLook
     pixelRatio(): number
     /** Number of GL textures created so far (never more than 3). */
     textureCount(): number
@@ -51,11 +54,71 @@ export interface GlassRenderer {
 
 export const MAX_GLASS_TEXTURES = 3
 
-/** DPR cap: 2 on a GPU (iPhone 3x would use too much texture memory); 1 on a software rasteriser for large screens. */
+type RGB = readonly [number, number, number]
+
+/**
+ * How the glass edge looks on a page theme. All factors are 1 (and glow 0) for the light look, which is the
+ * prototype's look; the dark look raises what can be seen on a dark page and replaces shadow with light.
+ */
+export interface GlassLook {
+    /** Bend of the page under and on the edge (scales the UV offsets). */
+    refraction: number
+    /** Colour split across the edge (scales the spectral sample spread). */
+    dispersion: number
+    /** Strength of the bevel highlight and the Fresnel rim. */
+    highlight: number
+    /** Colour of the highlight. */
+    highlightColor: RGB
+    /** Strength of the shadow the page on top casts on the page below. */
+    shadow: number
+    /** 0 light page, 1 dark page: rim light on the page below, a bright edge line, a rim that shows at low glass. */
+    glow: number
+    /** Colour past the first and last page (overscroll). */
+    background: RGB
+}
+
+export const GLASS_LOOK_LIGHT: GlassLook = {
+    refraction: 1,
+    dispersion: 1,
+    highlight: 1,
+    highlightColor: [1, 0.99, 1],
+    shadow: 1,
+    glow: 0,
+    background: [0.955, 0.96, 0.975],
+}
+
+export const GLASS_LOOK_DARK: GlassLook = {
+    refraction: 1.35,
+    dispersion: 2.2,
+    highlight: 2.0,
+    highlightColor: [0.82, 0.9, 1],
+    shadow: 0.45,
+    glow: 1,
+    background: [0.07, 0.07, 0.08],
+}
+
+/** Look for a theme; `background` (CSS colour of the page) replaces the overscroll colour when it parses. */
+export function glassLookFor(theme: 'light' | 'dark', background?: string | null): GlassLook {
+    const base = theme === 'dark' ? GLASS_LOOK_DARK : GLASS_LOOK_LIGHT
+    if (theme === 'light' || !background) return base
+    const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(background)
+    if (!m) return base
+    return { ...base, background: [Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255] }
+}
+
+/** Device pixels a software rasteriser (no GPU) draws per frame: the shader runs on the CPU, and the page waits for it. */
+export const SOFTWARE_PIXEL_BUDGET = 300_000
+
+/**
+ * DPR cap: 2 on a GPU (iPhone 3x would use too much texture memory). On a software rasteriser the canvas keeps
+ * under SOFTWARE_PIXEL_BUDGET device pixels, down to 0.75 (below 1 is fine: the glass is only seen while the page moves).
+ */
 export function glassPixelRatio(deviceRatio: number, cssWidth: number, cssHeight: number, softwareRenderer: boolean): number {
-    const max = softwareRenderer && cssWidth * cssHeight > 400_000 ? 1 : 2
     const ratio = Number.isFinite(deviceRatio) && deviceRatio > 0 ? deviceRatio : 1
-    return Math.min(ratio, max)
+    if (!softwareRenderer) return Math.min(ratio, 2)
+    const area = Math.max(1, cssWidth * cssHeight)
+    const budget = Math.sqrt(SOFTWARE_PIXEL_BUDGET / area)
+    return Math.max(0.75, Math.min(ratio, 2, Math.floor(budget * 20) / 20))
 }
 
 export const GLASS_VERTEX_SHADER = `attribute vec2 aPos;
@@ -75,6 +138,13 @@ uniform float uGlass;
 uniform float uDir;
 uniform float uOverscroll;
 uniform float uTime;
+uniform float uRefract;
+uniform float uDisperse;
+uniform float uHighlight;
+uniform vec3 uHiColor;
+uniform float uShadow;
+uniform float uGlow;
+uniform vec3 uBg;
 
 vec4 sampleClamped(sampler2D tex, vec2 uv) {
   vec2 c = clamp(uv, vec2(0.0005), vec2(0.9995));
@@ -124,20 +194,20 @@ void main() {
     float rim = pow(1.0 - s, 2.0) * g;
     float signDir = pull < 0.0 ? -1.0 : 1.0;
     vec2 warpUv = vUv;
-    warpUv.x += pull * 0.55 + signDir * rim * 0.045;
-    warpUv.y += yc * rim * 0.09;
-    vec2 disp = vec2(signDir * 0.018 * rim, yc * 0.010 * rim);
+    warpUv.x += pull * 0.55 + signDir * rim * 0.045 * uRefract;
+    warpUv.y += yc * rim * 0.09 * uRefract;
+    vec2 disp = vec2(signDir * 0.018 * rim, yc * 0.010 * rim) * uDisperse;
     vec3 col = sampleSpectral(uPrevTex, warpUv, disp);
 
-    float fresnel = pow(1.0 - s, 4.5) * g;
+    float gH = mix(g, sqrt(g), uGlow);
+    float fresnel = pow(1.0 - s, 4.5) * gH;
     vec3 prism = vec3(0.45 + 0.55 * sin(vUv.y * 5.0 + 0.0),
                       0.55 + 0.45 * sin(vUv.y * 5.0 + 2.1),
                       0.65 + 0.35 * sin(vUv.y * 5.0 + 4.2));
-    col = mix(col, mix(vec3(1.0), prism, 0.45), fresnel * 0.24);
+    col = mix(col, mix(mix(vec3(1.0), uHiColor, uGlow), prism, 0.45), clamp(fresnel * 0.24 * uHighlight, 0.0, 1.0));
 
     float outMask = smoothstep(-0.002, 0.004, pull < 0.0 ? (-warpUv.x) : (warpUv.x - 1.0));
-    vec3 bg = vec3(0.955, 0.96, 0.975);
-    gl_FragColor = vec4(mix(col, bg, outMask), 1.0);
+    gl_FragColor = vec4(mix(col, uBg, outMask), 1.0);
     return;
   }
 
@@ -146,6 +216,8 @@ void main() {
 
   float edgeEnvelope = smoothstep(0.0, 0.06, uT) * smoothstep(1.0, 0.94, uT);
   float g = uGlass * (0.25 + 0.75 * edgeEnvelope);
+  // Highlight strength: on a dark page (uGlow 1) a weak glass still shows a clear rim.
+  float gH = mix(g, sqrt(g), uGlow);
 
   float arch = (0.25 - yc * yc) * 0.085 * g * uDir;
   float flare = (yc * yc) * 0.035 * g * (-uDir);
@@ -163,17 +235,19 @@ void main() {
     float wake = clamp(1.0 + d / wakeW, 0.0, 1.0);
     float wakePow = pow(wake, 2.4) * g;
 
-    vec2 wakeUv = pUv + vec2(-0.016 * wakePow, yc * 0.028 * wakePow);
-    vec2 wakeDisp = vec2(0.008 * wakePow, yc * 0.004 * wakePow);
+    vec2 wakeUv = pUv + vec2(-0.016 * wakePow, yc * 0.028 * wakePow) * uRefract;
+    vec2 wakeDisp = vec2(0.008 * wakePow, yc * 0.004 * wakePow) * uDisperse;
     vec3 baseCol = (wakePow > 0.01) ? sampleSpectral(uPrevTex, wakeUv, wakeDisp) : sampleClamped(uPrevTex, pUv).rgb;
     baseCol *= dimFactor;
 
     float shadow = exp(d * (22.0 - 8.0 * g)) * (0.14 + 0.06 * g) * smoothstep(0.0, 0.04, uT);
-    baseCol *= (1.0 - shadow);
+    baseCol *= (1.0 - shadow * uShadow);
 
-    float outerRim = pow(wake, 5.5) * g;
+    float outerRim = pow(wake, 5.5) * gH;
     vec3 caustic = vec3(0.42, 0.72, 1.0) * 0.55 + vec3(0.95, 0.45, 0.85) * 0.45;
-    baseCol += caustic * outerRim * 0.12;
+    baseCol += caustic * outerRim * 0.12 * uHighlight;
+    // Dark page: light spills from the glass edge onto the page below (a shadow cannot be seen on black).
+    baseCol += uHiColor * pow(wake, 3.0) * gH * 0.10 * uGlow;
     gl_FragColor = vec4(baseCol, 1.0);
     return;
   }
@@ -194,24 +268,24 @@ void main() {
 
   float effectiveSeam = mix(curvedSeam, seam, smoothS);
   vec2 topUv = vec2(vUv.x - effectiveSeam, vUv.y);
-  topUv.x += nx * 0.056 * g;
-  topUv.y += ny * 0.092 * g;
+  topUv.x += nx * 0.056 * g * uRefract;
+  topUv.y += ny * 0.092 * g * uRefract;
 
-  vec2 topDisp = vec2(0.028 * rim, ny * 0.020 * g);
+  vec2 topDisp = vec2(0.028 * rim, ny * 0.020 * g) * uDisperse;
   vec3 topCol = sampleSpectral(uNextTex, topUv, topDisp);
 
   float refractZone = clamp(1.0 - s / 0.78, 0.0, 1.0);
   float refractMask = pow(refractZone, 1.6) * 0.78 * g;
   vec3 finalCol = topCol;
   if (refractMask > 0.005) {
-    vec2 bgRefractUv = pUv + vec2(-nx * 0.072 * g, -ny * 0.080 * g);
-    vec2 bgDisp = vec2(-0.036 * rim, -ny * 0.024 * g);
+    vec2 bgRefractUv = pUv + vec2(-nx * 0.072 * g, -ny * 0.080 * g) * uRefract;
+    vec2 bgDisp = vec2(-0.036 * rim, -ny * 0.024 * g) * uDisperse;
     vec3 bgCol = sampleSpectral(uPrevTex, bgRefractUv, bgDisp) * (dimFactor * 0.96 + 0.04);
     finalCol = mix(topCol, bgCol, refractMask);
   }
 
-  float bevelRidge = exp(-pow((s - 0.13) / 0.10, 2.0)) * g * falloff;
-  float edgeSharp = pow(falloff, 5.2) * g;
+  float bevelRidge = exp(-pow((s - 0.13) / 0.10, 2.0)) * gH * falloff;
+  float edgeSharp = pow(falloff, 5.2) * gH;
   float phase = vUv.y * 5.6 + s * 11.0 + uT * 3.14159;
   vec3 spectrum = vec3(
     0.58 + 0.42 * sin(phase + 0.2),
@@ -219,11 +293,12 @@ void main() {
     0.66 + 0.34 * sin(phase + 4.4)
   );
 
-  finalCol = mix(finalCol, spectrum, bevelRidge * 0.28);
-  finalCol += vec3(1.0, 0.99, 1.0) * (bevelRidge * 0.20 + edgeSharp * 0.26);
+  finalCol = mix(finalCol, spectrum, clamp(bevelRidge * 0.28 * uHighlight, 0.0, 1.0));
+  finalCol += uHiColor * (bevelRidge * 0.20 + edgeSharp * 0.26) * uHighlight;
 
-  float rimLine = exp(-pow(s / 0.032, 2.0)) * g;
-  finalCol = mix(finalCol, spectrum * 0.76, rimLine * 0.34);
+  // The thin line on the very edge: a darker spectrum on a light page, a bright one on a dark page.
+  float rimLine = exp(-pow(s / 0.032, 2.0)) * gH;
+  finalCol = mix(finalCol, spectrum * mix(0.76, 1.35, uGlow), clamp(rimLine * 0.34 * mix(1.0, 1.8, uGlow), 0.0, 1.0));
 
   float aa = smoothstep(0.0, 0.0022, d);
   vec3 seamPrev = sampleClamped(uPrevTex, pUv).rgb * dimFactor;
@@ -242,6 +317,13 @@ interface Uniforms {
     uDir: WebGLUniformLocation | null
     uOverscroll: WebGLUniformLocation | null
     uTime: WebGLUniformLocation | null
+    uRefract: WebGLUniformLocation | null
+    uDisperse: WebGLUniformLocation | null
+    uHighlight: WebGLUniformLocation | null
+    uHiColor: WebGLUniformLocation | null
+    uShadow: WebGLUniformLocation | null
+    uGlow: WebGLUniformLocation | null
+    uBg: WebGLUniformLocation | null
 }
 
 const CONTEXT_OPTIONS: WebGLContextAttributes = {
@@ -310,6 +392,7 @@ export function createGlassRenderer(canvas: HTMLCanvasElement, options: GlassRen
     let dirSmooth = -1
     let lastGlass = 0
     let disposed = false
+    let look: GlassLook = GLASS_LOOK_LIGHT
     const startTime = typeof performance !== 'undefined' ? performance.now() : 0
 
     const fail = (why: GlassUnavailableReason, detail?: string) => {
@@ -352,7 +435,14 @@ export function createGlassRenderer(canvas: HTMLCanvasElement, options: GlassRen
                 uGlass: gl.getUniformLocation(prog, 'uGlass'),
                 uDir: gl.getUniformLocation(prog, 'uDir'),
                 uOverscroll: gl.getUniformLocation(prog, 'uOverscroll'),
-                uTime: gl.getUniformLocation(prog, 'uTime')
+                uTime: gl.getUniformLocation(prog, 'uTime'),
+                uRefract: gl.getUniformLocation(prog, 'uRefract'),
+                uDisperse: gl.getUniformLocation(prog, 'uDisperse'),
+                uHighlight: gl.getUniformLocation(prog, 'uHighlight'),
+                uHiColor: gl.getUniformLocation(prog, 'uHiColor'),
+                uShadow: gl.getUniformLocation(prog, 'uShadow'),
+                uGlow: gl.getUniformLocation(prog, 'uGlow'),
+                uBg: gl.getUniformLocation(prog, 'uBg')
             }
             gl.uniform1i(gl.getUniformLocation(prog, 'uPrevTex'), 0)
             gl.uniform1i(gl.getUniformLocation(prog, 'uNextTex'), 1)
@@ -499,6 +589,13 @@ export function createGlassRenderer(canvas: HTMLCanvasElement, options: GlassRen
                 g.uniform1f(uniforms.uDir, dirSmooth)
                 g.uniform1f(uniforms.uOverscroll, overscroll)
                 g.uniform1f(uniforms.uTime, ((typeof performance !== 'undefined' ? performance.now() : 0) - startTime) * 0.001)
+                g.uniform1f(uniforms.uRefract, look.refraction)
+                g.uniform1f(uniforms.uDisperse, look.dispersion)
+                g.uniform1f(uniforms.uHighlight, look.highlight)
+                g.uniform3f(uniforms.uHiColor, look.highlightColor[0], look.highlightColor[1], look.highlightColor[2])
+                g.uniform1f(uniforms.uShadow, look.shadow)
+                g.uniform1f(uniforms.uGlow, look.glow)
+                g.uniform3f(uniforms.uBg, look.background[0], look.background[1], look.background[2])
                 g.drawArrays(g.TRIANGLES, 0, 6)
                 lastGlass = glass
                 return true
@@ -521,6 +618,8 @@ export function createGlassRenderer(canvas: HTMLCanvasElement, options: GlassRen
             return ratio
         },
 
+        setLook(next) { look = next },
+        look: () => look,
         pixelRatio: () => ratio,
         textureCount: () => slots.length,
         glass: () => lastGlass,
