@@ -715,6 +715,8 @@ export default {
   'settings.behavior.sessionReopenPosition.bottom-if-unread.description': '没新消息就恢复位置，有新消息才跳到底部。',
   'settings.behavior.mobileQueueEmptyState': '空队列也显示队列条',
   'settings.behavior.mobileQueueEmptyState.description': '开启后，排队模式下即使没有排队的消息，输入框上方也显示队列条。',
+  'settings.behavior.glassFlip': '液态玻璃翻页',
+  'settings.behavior.glassFlip.description': '一问一页翻页时，移动中的页面边缘变成弯曲、折射的玻璃。停下后恢复原页面。默认关闭。',
   'settings.behavior.projectQuickCreate': '项目 + 快速创建',
   'settings.behavior.projectQuickCreate.description': '点击项目 + 直接创建。长按或右键进入详细创建页。',
   'settings.behavior.briefCardAdaptive': '简报卡片自适应高度',

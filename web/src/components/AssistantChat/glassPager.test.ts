@@ -402,4 +402,13 @@ describe('api', () => {
         const { pager }: { pager: GlassPager } = setup({ initial: 2 })
         expect(pager.state()).toMatchObject({ position: 2, glass: 0, target: 2, settled: true })
     })
+
+    it('jump stands on a page at once, mid-glide too, with no glass', () => {
+        const t = setup()
+        t.pager.key(1)
+        t.run(100)
+        t.pager.jump(3)
+        expect(t.pager.state()).toMatchObject({ position: 3, glass: 0, target: 3, settled: true })
+        expect(t.run(500).position).toBe(3)
+    })
 })
