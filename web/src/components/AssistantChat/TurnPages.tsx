@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Swiper, SwiperSlide } from 'swiper/react'
+import { EffectCreative } from 'swiper/modules'
 import type { Swiper as SwiperInstance } from 'swiper'
 import 'swiper/css'
+import 'swiper/css/effect-creative'
 import { createDragDriver, GLIDE_EASE, glideMs } from '@/components/AssistantChat/pagerDrag'
 
 import type { ApiClient } from '@/api/client'
@@ -406,8 +408,20 @@ const FLIP_MS = 380
 const WHEEL_IDLE_MS = 120
 /** After a trackpad flip, its inertia keeps sending events; they are ignored until the wheel is quiet this long. */
 const WHEEL_QUIET_MS = 160
-/** Neighbour pages fade to this opacity at one page away, so the strip between two pages reads as motion, not a gap. */
-const NEIGHBOUR_OPACITY = 0.4
+/**
+ * Stacked parallax (the iOS push and pop): the later page slides in whole from the right, over the
+ * earlier one; the earlier page backs off a fifth of the way, a little smaller and dimmer, as if one
+ * layer down. Going back runs the same motion in reverse. Every frame follows the finger.
+ */
+const STACK_EFFECT = {
+    limitProgress: 2,
+    prev: { translate: ['-20%', 0, -1], scale: 0.96, opacity: 0.55 },
+    next: { translate: ['100%', 0, 0] }
+}
+/** The glide may take longer on a wide page, so it still leaves at about the finger's speed. */
+function glideCapMs(width: number): number {
+    return Math.round(Math.min(820, Math.max(560, width * 0.8)))
+}
 
 function prefersReducedMotion(): boolean {
     return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -463,7 +477,7 @@ export function TurnPages(props: {
         if (!swiper) return
         const next = Math.max(0, Math.min(turns.length - 1, index))
         const remaining = Math.abs(-(swiper.slidesGrid[next] ?? 0) - swiper.translate)
-        goTo(next, true, glideMs(remaining, velocity))
+        goTo(next, true, glideMs(remaining, velocity, glideCapMs(swiper.width)))
     }, [swiper, turns.length, goTo])
 
     // Flip by step from the page the reader is on; key and wheel listeners read it through a ref.
@@ -562,17 +576,7 @@ export function TurnPages(props: {
         const moved = Math.abs(instance.touches.diff ?? 0)
         // Past a third of the page (or flicked) it flips: the rest of the page is left to go; else it springs back.
         const flips = moved >= instance.width * 0.3 || Math.abs(velocity) >= 450
-        instance.params.speed = prefersReducedMotion() ? 0 : glideMs(flips ? instance.width - moved : moved, velocity)
-    }, [])
-    // Neighbour pages fade with their distance from the middle, and fade on the glide's clock.
-    const onProgress = useCallback((instance: SwiperInstance) => {
-        for (const slide of instance.slides) {
-            const progress = Math.min(1, Math.abs((slide as HTMLElement & { progress?: number }).progress ?? 0))
-            slide.style.opacity = String(1 - progress * (1 - NEIGHBOUR_OPACITY))
-        }
-    }, [])
-    const onSetTransition = useCallback((instance: SwiperInstance, duration: number) => {
-        for (const slide of instance.slides) slide.style.transition = `opacity ${duration}ms ${GLIDE_EASE}`
+        instance.params.speed = prefersReducedMotion() ? 0 : glideMs(flips ? instance.width - moved : moved, velocity, glideCapMs(instance.width))
     }, [])
     // Sideways two-finger swipes over the pages (not over a frame): take them before the browser turns
     // them into Back / Forward.
@@ -710,16 +714,21 @@ export function TurnPages(props: {
                     simulateTouch={false}
                     // Do not cancel touchstart: that would also stop a page from scrolling up and down.
                     touchStartPreventDefault={false}
-                    watchSlidesProgress
+                    modules={[EffectCreative]}
+                    effect="creative"
+                    creativeEffect={STACK_EFFECT}
                     onSwiper={setSwiper}
                     onSlideChange={onSlideChange}
                     onSliderMove={onSliderMove}
                     onTouchEnd={onTouchEnd}
-                    onProgress={onProgress}
-                    onSetTransition={onSetTransition}
                 >
                     {turns.map((turn, index) => (
-                        <SwiperSlide key={turn.id} className="!h-full">
+                        <SwiperSlide
+                            key={turn.id}
+                            // Opaque, with a soft edge: the page on top hides the one below it.
+                            className="!h-full bg-[var(--social-surface)] shadow-[-12px_0_32px_-12px_rgba(0,0,0,0.12)]"
+                            style={{ transitionTimingFunction: GLIDE_EASE }}
+                        >
                             <section
                                 data-turn-index={index}
                                 data-turn-id={turn.id}

@@ -29,10 +29,10 @@ const GLIDE_MAX_MS = 640
 /** A release slower than this glides as if it were this fast (a slow drag still settles briskly). */
 const GLIDE_FLOOR_VELOCITY = 900 // px/s
 
-export function glideMs(remainingPx: number, velocity: number): number {
+export function glideMs(remainingPx: number, velocity: number, maxMs: number = GLIDE_MAX_MS): number {
     const speed = Math.max(Math.abs(velocity), GLIDE_FLOOR_VELOCITY) / 1000 // px/ms
     const ms = (GLIDE_SLOPE * Math.abs(remainingPx)) / speed
-    return Math.round(Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, ms)))
+    return Math.round(Math.min(maxMs, Math.max(GLIDE_MIN_MS, ms)))
 }
 
 export function rubberBand(overshoot: number, width: number): number {
@@ -73,12 +73,15 @@ export function createDragDriver(target: DragTarget, onRelease: (direction: -1 |
     // Velocity comes from the travel over the last VELOCITY_WINDOW_MS, not from two neighbouring events:
     // browsers deliver wheel events in bursts, and a burst would read as a huge speed.
     let drag: { base: number; dx: number; t: number; samples: Array<{ t: number; dx: number }> } | null = null
+    // Each sample is the travel right after an event. The first event's travel has no time span of its
+    // own, so speed is measured between samples; a lone event counts as one 60 Hz frame.
     const velocityOf = (d: NonNullable<typeof drag>, now: number): number => {
         const recent = d.samples.filter((s) => now - s.t <= VELOCITY_WINDOW_MS)
         const first = recent[0]
-        if (!first) return 0
-        const span = Math.max(16, now - first.t)
-        return ((d.dx - first.dx) / span) * 1000
+        const last = recent[recent.length - 1]
+        if (!first || !last) return 0
+        if (recent.length < 2) return (last.dx / 16) * 1000
+        return ((last.dx - first.dx) / Math.max(8, last.t - first.t)) * 1000
     }
     const place = () => {
         if (!drag) return
@@ -99,16 +102,16 @@ export function createDragDriver(target: DragTarget, onRelease: (direction: -1 |
         },
         begin() {
             const now = performance.now()
-            drag = { base: target.getTranslate(), dx: 0, t: now, samples: [{ t: now, dx: 0 }] }
+            drag = { base: target.getTranslate(), dx: 0, t: now, samples: [] }
         },
         move(delta: number) {
             if (!drag) this.begin()
             const d = drag!
             const now = performance.now()
-            d.samples.push({ t: d.t, dx: d.dx })
-            if (d.samples.length > 12) d.samples.shift()
             d.t = now
             d.dx += delta
+            d.samples.push({ t: now, dx: d.dx })
+            if (d.samples.length > 12) d.samples.shift()
             place()
         },
         end() {
