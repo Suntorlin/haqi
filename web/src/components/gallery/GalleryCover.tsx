@@ -1,178 +1,275 @@
-import { useId, useMemo, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { FitText } from '@/components/ui/FitText'
 import { cn } from '@/lib/utils'
 import { hashSeed, seededRandom } from './galleryModel'
 
-/** The 18 avatar orb families (index.css `--orb-<family>-<slot>`): each cover paints with one family. */
-const FAMILIES = 18
+/**
+ * Covers are risograph prints: two inks on paper, overprinted (multiply) so they make a third colour where they
+ * cross, with a little grain, rough edges and a slightly missed registration. The pairs below are ones a riso
+ * shop would print together.
+ */
+const INK_PAIRS: ReadonlyArray<readonly [string, string]> = [
+    ['--riso-pink', '--riso-blue'],
+    ['--riso-yellow', '--riso-teal'],
+    ['--riso-orange', '--riso-federal'],
+    ['--riso-pink', '--riso-yellow'],
+    ['--riso-blue', '--riso-orange'],
+    ['--riso-mint', '--riso-red'],
+    ['--riso-sunflower', '--riso-purple'],
+    ['--riso-green', '--riso-pink'],
+    ['--riso-yellow', '--riso-blue'],
+    ['--riso-red', '--riso-teal']
+]
 
-type Region = { x: number; y: number; w: number; h: number }
-type Paint = { c: [string, string, string, string]; ink: string }
-type Composition = (rnd: () => number, r: Region, paint: Paint, clipId: string) => ReactNode
+/** Inks dark enough to print a screenshot in: a light ink would wash it out. */
+const DARK_INKS = ['--riso-blue', '--riso-federal', '--riso-teal', '--riso-purple', '--riso-green', '--riso-pink'] as const
 
-function pick<T>(rnd: () => number, list: readonly T[]): T {
-    return list[Math.floor(rnd() * list.length)] as T
-}
+const GRAIN = 'url(#gallery-riso-grain)'
+const HALFTONE = 'url(#gallery-riso-halftone)'
 
-/** Bauhaus: one large disc, a half disc against it, a bar and a dot, tied by one thin line. */
-const bauhaus: Composition = (rnd, r, { c, ink }) => {
-    const m = Math.min(r.w, r.h)
-    const cx = r.x + r.w * (0.32 + rnd() * 0.36)
-    const cy = r.y + r.h * (0.36 + rnd() * 0.22)
-    const big = m * (0.3 + rnd() * 0.08)
-    const half = m * (0.2 + rnd() * 0.08)
-    const angle = pick(rnd, [0, 90, 180, 270])
-    const hx = cx + (rnd() > 0.5 ? 1 : -1) * big * 0.75
-    const hy = cy + big * 0.55
-    const vertical = rnd() > 0.5
-    const barX = r.x + r.w * (0.08 + rnd() * 0.12)
+/** The shared print effects. Rendered once per page; every cover refers to them by id. */
+export function GalleryInkDefs() {
     return (
-        <>
-            {vertical
-                ? <rect x={rnd() > 0.5 ? barX : r.x + r.w - barX + r.x - m * 0.08} y={r.y + r.h * 0.12} width={m * 0.08} height={r.h * 0.72} fill={c[3]} />
-                : <rect x={r.x + r.w * 0.1} y={r.y + r.h * (0.78 + rnd() * 0.08)} width={r.w * 0.8} height={m * 0.07} fill={c[3]} />}
-            <circle cx={cx} cy={cy} r={big} fill={c[0]} />
-            <path d={`M ${hx - half} ${hy} A ${half} ${half} 0 0 1 ${hx + half} ${hy} Z`} fill={c[1]} transform={`rotate(${angle} ${hx} ${hy})`} />
-            <circle cx={r.x + r.w * (0.15 + rnd() * 0.7)} cy={r.y + r.h * (0.1 + rnd() * 0.15)} r={m * 0.045} fill={ink} />
-            <line x1={r.x} y1={r.y + r.h * (0.2 + rnd() * 0.5)} x2={r.x + r.w} y2={r.y + r.h * (0.3 + rnd() * 0.5)} stroke={ink} strokeWidth={0.5} />
-        </>
+        <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">
+            <defs>
+                <filter id="gallery-riso-grain" x="-4%" y="-4%" width="108%" height="108%">
+                    <feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="2" seed="7" result="noise" />
+                    <feDisplacementMap in="SourceGraphic" in2="noise" scale="0.9" xChannelSelector="R" yChannelSelector="G" result="rough" />
+                    {/* Ink misses the paper where the noise is high: small white specks, like a real drum. */}
+                    <feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -4.5 0 0 0 3.9" result="speckle" />
+                    <feComposite in="rough" in2="speckle" operator="in" />
+                </filter>
+                <pattern id="gallery-riso-dots" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(22)">
+                    <circle cx="1.2" cy="1.2" r="0.72" fill="white" />
+                </pattern>
+                <mask id="gallery-riso-halftone" maskUnits="userSpaceOnUse" x="-100" y="-100" width="400" height="400">
+                    <rect x="-100" y="-100" width="400" height="400" fill="url(#gallery-riso-dots)" />
+                </mask>
+            </defs>
+        </svg>
     )
 }
 
-/** Rings: thick concentric arcs out of one corner, in the family's four colours. */
-const rings: Composition = (rnd, r, { c, ink }, clipId) => {
-    const corner = pick(rnd, [[0, 0], [1, 0], [0, 1], [1, 1]] as const)
-    const ox = r.x + corner[0] * r.w
-    const oy = r.y + corner[1] * r.h
-    const step = Math.max(r.w, r.h) * (0.1 + rnd() * 0.03)
-    const order = [0, 1, 2, 3].sort(() => rnd() - 0.5)
-    const count = 7
-    return (
-        <g clipPath={`url(#${clipId})`}>
-            {Array.from({ length: count }, (_, i) => count - i).map((n) => (
-                <circle key={n} cx={ox} cy={oy} r={n * step} fill={c[order[n % 4] as number]} />
-            ))}
-            <circle cx={ox} cy={oy} r={step * 0.45} fill={ink} />
-        </g>
-    )
+type Canvas = { W: number; H: number }
+type Inks = { a: string; b: string; k: string }
+type Composition = (rnd: () => number, canvas: Canvas, inks: Inks) => { a: ReactNode; b: ReactNode; k?: ReactNode }
+
+/** A smooth closed shape through points around a centre: Matisse's cut paper. */
+function blob(rnd: () => number, cx: number, cy: number, rx: number, ry: number, points = 7, wobble = 0.32): string {
+    const pts = Array.from({ length: points }, (_, i) => {
+        const angle = (i / points) * Math.PI * 2 + rnd() * 0.4
+        const r = 1 - wobble / 2 + rnd() * wobble
+        return [cx + Math.cos(angle) * rx * r, cy + Math.sin(angle) * ry * r] as const
+    })
+    const at = (i: number) => pts[(i + points) % points] as readonly [number, number]
+    let d = `M ${at(0)[0].toFixed(2)} ${at(0)[1].toFixed(2)}`
+    for (let i = 0; i < points; i += 1) {
+        const [x0, y0] = at(i - 1)
+        const [x1, y1] = at(i)
+        const [x2, y2] = at(i + 1)
+        const [x3, y3] = at(i + 2)
+        const c1 = [x1 + (x2 - x0) / 6, y1 + (y2 - y0) / 6]
+        const c2 = [x2 - (x3 - x1) / 6, y2 - (y3 - y1) / 6]
+        d += ` C ${c1[0]!.toFixed(2)} ${c1[1]!.toFixed(2)} ${c2[0]!.toFixed(2)} ${c2[1]!.toFixed(2)} ${x2.toFixed(2)} ${y2.toFixed(2)}`
+    }
+    return `${d} Z`
 }
 
-/** Horizon: soft colour fields stacked like a Rothko, with a low sun on one edge. */
-const horizon: Composition = (rnd, r, { c }, clipId) => {
-    const split = 0.38 + rnd() * 0.24
-    const inset = r.w * 0.07
-    const top = r.h * split
-    const sunR = Math.min(r.w, r.h) * (0.14 + rnd() * 0.06)
-    return (
-        <g clipPath={`url(#${clipId})`}>
-            <rect x={r.x + inset} y={r.y + inset} width={r.w - inset * 2} height={top - inset * 1.4} rx={3} fill={c[0]} filter={`url(#${clipId}-soft)`} />
-            <rect x={r.x + inset} y={r.y + top} width={r.w - inset * 2} height={r.h - top - inset} rx={3} fill={c[3]} filter={`url(#${clipId}-soft)`} />
-            <rect x={r.x + inset} y={r.y + top - inset * 0.25} width={r.w - inset * 2} height={inset * 0.5} fill={c[1]} opacity={0.85} />
-            <circle cx={r.x + r.w * (0.25 + rnd() * 0.5)} cy={r.y + top} r={sunR} fill={c[2]} />
-        </g>
-    )
+/** A low sun over a striped sea; the sun's glow is a halftone. */
+const sunSea: Composition = (rnd, { W, H }, { a, b, k }) => {
+    const cx = W * (0.32 + rnd() * 0.36)
+    const cy = H * (0.3 + rnd() * 0.08)
+    const r = W * (0.22 + rnd() * 0.06)
+    const top = H * 0.48
+    const rows = 6
+    const step = (H * 0.92 - top) / rows
+    return {
+        a: (
+            <>
+                <circle cx={cx} cy={cy} r={r * 1.55} fill={a} mask={HALFTONE} />
+                <circle cx={cx} cy={cy} r={r} fill={a} />
+            </>
+        ),
+        b: Array.from({ length: rows }, (_, i) => (
+            <rect key={i} x={W * 0.04 + (i % 2) * W * 0.06 * rnd()} y={top + i * step} width={W * (0.92 - (i % 2) * 0.12 * rnd())} height={step * (0.42 + rnd() * 0.25)} fill={b} />
+        )),
+        k: <rect x={W * 0.04} y={top - 0.5} width={W * 0.92} height={0.6} fill={k} />
+    }
 }
 
-/** Grid: a quiet grid of quarter discs, dots and squares, one cell enlarged. */
-const grid: Composition = (rnd, r, { c, ink }) => {
-    const cols = 4
-    const rows = Math.max(3, Math.round((r.h / r.w) * cols))
-    const cw = r.w / cols
-    const ch = r.h / rows
-    const size = Math.min(cw, ch) * 0.78
-    const hero = { col: Math.floor(rnd() * (cols - 1)), row: Math.floor(rnd() * (rows - 1)) }
-    const cells: ReactNode[] = []
+/** Two discs that cross: where they overlap the inks make a third colour. */
+const venn: Composition = (rnd, { W, H }, { a, b, k }) => {
+    const r = W * (0.27 + rnd() * 0.05)
+    const cy = H * (0.4 + rnd() * 0.1)
+    const gap = r * (0.7 + rnd() * 0.35)
+    const vertical = rnd() > 0.6
+    const [ax, ay, bx, by] = vertical
+        ? [W / 2, cy - gap / 2, W / 2, cy + gap / 2]
+        : [W / 2 - gap / 2, cy, W / 2 + gap / 2, cy + r * 0.2]
+    return {
+        a: (
+            <>
+                <circle cx={ax} cy={ay} r={r} fill={a} />
+                <rect x={W * 0.06} y={H * 0.82} width={W * 0.88} height={H * 0.1} fill={a} mask={HALFTONE} />
+            </>
+        ),
+        b: <circle cx={bx} cy={by} r={r * (0.85 + rnd() * 0.2)} fill={b} />,
+        k: <circle cx={W * (0.12 + rnd() * 0.76)} cy={H * (0.08 + rnd() * 0.08)} r={W * 0.035} fill={k} />
+    }
+}
+
+/** Cut paper: two large leaves and a few small pieces, scattered like Matisse's late work. */
+const cutouts: Composition = (rnd, { W, H }, { a, b, k }) => {
+    const big = Array.from({ length: 2 }, (_, i) => blob(rnd, W * (0.3 + i * 0.4 + (rnd() - 0.5) * 0.1), H * (0.32 + i * 0.3), W * 0.24, H * 0.2, 8, 0.55))
+    const small = Array.from({ length: 4 }, () => blob(rnd, W * (0.1 + rnd() * 0.8), H * (0.1 + rnd() * 0.8), W * 0.07, W * 0.07, 6, 0.6))
+    const leaf = blob(rnd, W * (0.45 + rnd() * 0.15), H * 0.55, W * 0.11, H * 0.36, 9, 0.7)
+    return {
+        a: big.map((d, i) => <path key={i} d={d} fill={a} />),
+        b: (
+            <>
+                <path d={leaf} fill={b} />
+                {small.map((d, i) => <path key={i} d={d} fill={b} />)}
+            </>
+        ),
+        k: small.slice(0, 1).map((d, i) => <path key={i} d={d} fill={k} transform={`translate(${W * 0.12} ${-H * 0.06}) scale(0.6)`} />)
+    }
+}
+
+/** Arches stacked from the bottom edge, inks taking turns, under a small black sun. */
+const arches: Composition = (rnd, { W, H }, { a, b, k }) => {
+    const cx = W * (0.4 + rnd() * 0.2)
+    const base = H * 0.94
+    const count = 5
+    const r0 = W * 0.46
+    const step = r0 / (count + 0.6)
+    return {
+        a: (
+            <>
+                <rect x={W * 0.04} y={H * 0.04} width={W * 0.92} height={H * 0.34} fill={a} mask={HALFTONE} />
+                {Array.from({ length: count }, (_, i) => i).filter((i) => i % 2 === 0).map((i) => {
+                    const r = r0 - i * step
+                    return <path key={i} d={`M ${cx - r} ${base} A ${r} ${r} 0 0 1 ${cx + r} ${base} Z`} fill={a} />
+                })}
+            </>
+        ),
+        b: Array.from({ length: count }, (_, i) => i).filter((i) => i % 2 === 1).map((i) => {
+            const r = r0 - i * step
+            return <path key={i} d={`M ${cx - r} ${base} A ${r} ${r} 0 0 1 ${cx + r} ${base} Z`} fill={b} />
+        }),
+        k: <circle cx={W * (0.2 + rnd() * 0.6)} cy={H * (0.16 + rnd() * 0.08)} r={W * 0.07} fill={k} />
+    }
+}
+
+/** A rhythm of bars, like a waveform or a skyline, crossed by one band in the other ink. */
+const rhythm: Composition = (rnd, { W, H }, { a, b, k }) => {
+    const count = 9
+    const gap = W * 0.025
+    const bw = (W * 0.92 - gap * (count - 1)) / count
+    const floor = H * 0.9
+    return {
+        a: Array.from({ length: count }, (_, i) => {
+            const h = H * (0.18 + rnd() * 0.6)
+            return <rect key={i} x={W * 0.04 + i * (bw + gap)} y={floor - h} width={bw} height={h} fill={a} />
+        }),
+        b: (
+            <>
+                <rect x={W * 0.04} y={H * (0.4 + rnd() * 0.15)} width={W * 0.92} height={H * 0.13} fill={b} />
+                <circle cx={W * (0.25 + rnd() * 0.5)} cy={H * 0.18} r={W * 0.13} fill={b} mask={HALFTONE} />
+            </>
+        ),
+        k: <rect x={W * 0.04} y={floor} width={W * 0.92} height={0.7} fill={k} />
+    }
+}
+
+/** A grid of quarter discs turned every way, two inks alternating. */
+const quarters: Composition = (rnd, { W, H }, { a, b }) => {
+    const cols = W > H * 1.2 ? 6 : 3
+    const size = (W * 0.92) / cols
+    const rows = Math.max(1, Math.floor((H * 0.92) / size))
+    const top = (H - rows * size) / 2
+    const cells: Array<{ node: ReactNode; ink: 'a' | 'b' }> = []
     for (let row = 0; row < rows; row += 1) {
         for (let col = 0; col < cols; col += 1) {
-            const inHero = (col === hero.col || col === hero.col + 1) && (row === hero.row || row === hero.row + 1)
-            if (inHero) continue
-            const x = r.x + col * cw + (cw - size) / 2
-            const y = r.y + row * ch + (ch - size) / 2
-            const fill = c[Math.floor(rnd() * 4)] as string
-            const kind = Math.floor(rnd() * 5)
-            const key = `${row}-${col}`
-            if (kind === 0) cells.push(<path key={key} d={`M ${x} ${y + size} A ${size} ${size} 0 0 1 ${x + size} ${y} L ${x + size} ${y + size} Z`} fill={fill} />)
-            else if (kind === 1) cells.push(<circle key={key} cx={x + size / 2} cy={y + size / 2} r={size / 2} fill={fill} />)
-            else if (kind === 2) cells.push(<rect key={key} x={x + size * 0.1} y={y + size * 0.1} width={size * 0.8} height={size * 0.8} fill={fill} />)
-            else if (kind === 3) cells.push(<circle key={key} cx={x + size / 2} cy={y + size / 2} r={size * 0.12} fill={ink} />)
+            const x = W * 0.04 + col * size
+            const y = top + row * size
+            const turn = Math.floor(rnd() * 4) * 90
+            const ink = rnd() > 0.5 ? 'a' : 'b'
+            const halftone = rnd() > 0.82
+            cells.push({
+                ink,
+                node: (
+                    <path
+                        key={`${row}-${col}`}
+                        d={`M ${x} ${y + size} A ${size} ${size} 0 0 1 ${x + size} ${y} L ${x + size} ${y + size} Z`}
+                        transform={`rotate(${turn} ${x + size / 2} ${y + size / 2})`}
+                        fill={ink === 'a' ? a : b}
+                        mask={halftone ? HALFTONE : undefined}
+                    />
+                )
+            })
         }
     }
-    const hx = r.x + hero.col * cw + cw * 0.08
-    const hy = r.y + hero.row * ch + ch * 0.08
-    const hs = Math.min(cw, ch) * 1.84
-    return (
-        <>
-            {cells}
-            <path d={`M ${hx} ${hy + hs} A ${hs} ${hs} 0 0 1 ${hx + hs} ${hy} L ${hx + hs} ${hy + hs} Z`} fill={c[0]} />
-        </>
-    )
+    return { a: cells.filter((c) => c.ink === 'a').map((c) => c.node), b: cells.filter((c) => c.ink === 'b').map((c) => c.node) }
 }
 
-const COMPOSITIONS: readonly Composition[] = [bauhaus, rings, horizon, grid]
+const COMPOSITIONS: readonly Composition[] = [sunSea, venn, cutouts, arches, rhythm, quarters]
 
 /**
- * A report's cover: an abstract composition drawn from its id, so each report keeps the same picture. With a key
- * number the picture keeps to the top and the number sits large on the paper below it, like a poster.
- * `wide` lays it out for the 16:9 featured work.
+ * A report's print: drawn from its id, so each report keeps the same picture. The key number is printed over it in
+ * black ink. `wide` is the 16:9 featured print. With an image, the image sits in the mat like a photograph.
  */
 export function GalleryCover(props: {
     seed: string
     keyStat?: { value: string; label: string } | null
     imageUrl?: string | null
     wide?: boolean
+    /** Paper margin around the art; off for tiny thumbnails. */
+    mat?: boolean
     className?: string
 }) {
-    const clipId = `gc${useId().replace(/[^a-zA-Z0-9]/g, '')}`
-    const W = props.wide ? 160 : 100
-    const H = props.wide ? 90 : 125
-    const hasNumber = Boolean(props.keyStat) && !props.wide
+    const W = props.wide ? 178 : 100
+    const H = 100 * (props.wide ? 1 : 1.25)
+    const withNumber = Boolean(props.keyStat) && !props.imageUrl && !props.wide
     const art = useMemo(() => {
         const hash = hashSeed(props.seed)
         const rnd = seededRandom(hash)
-        const family = hash % FAMILIES
-        const paint: Paint = {
-            c: [0, 1, 2, 3].map((slot) => `var(--orb-${family}-${slot})`) as Paint['c'],
-            ink: 'var(--social-fg)'
-        }
-        const compose = COMPOSITIONS[Math.floor(hash / FAMILIES) % COMPOSITIONS.length] as Composition
-        const region: Region = hasNumber
-            ? { x: 8, y: 8, w: W - 16, h: H * 0.6 }
-            : { x: 8, y: 8, w: W - 16, h: H - 16 }
-        return { family, node: compose(rnd, region, paint, clipId), region }
-    }, [props.seed, hasNumber, W, H, clipId])
-
-    if (props.imageUrl) {
-        return (
-            <div className={cn('relative overflow-hidden bg-[var(--social-muted)]', props.className)}>
-                <img src={props.imageUrl} alt="" loading="lazy" className="gallery-cover-img h-full w-full object-cover" />
-            </div>
-        )
-    }
+        const pair = INK_PAIRS[hash % INK_PAIRS.length] as readonly [string, string]
+        const inks: Inks = { a: `var(${pair[0]})`, b: `var(${pair[1]})`, k: 'var(--riso-black)' }
+        // Its own hash: the ink pair and the picture do not move together.
+        const compose = COMPOSITIONS[hashSeed(`${props.seed}:form`) % COMPOSITIONS.length] as Composition
+        // The second drum never lands exactly on the first.
+        const shift = { x: (rnd() - 0.5) * 1.4, y: (rnd() - 0.5) * 1.4 }
+        // With a key number the picture keeps to the top and the number gets clear paper below it.
+        const artH = withNumber ? H * 0.7 : H
+        return { layers: compose(rnd, { W, H: artH }, inks), shift, photoInk: `var(${DARK_INKS[hash % DARK_INKS.length]})` }
+    }, [props.seed, W, H, withNumber])
+    const mat = props.mat ?? true
 
     return (
-        <div
-            className={cn('gallery-grain relative overflow-hidden', props.className)}
-            style={{ background: `color-mix(in oklab, var(--orb-${art.family}-2) 16%, var(--social-surface))` }}
-        >
-            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMin slice" className="gallery-cover-art absolute inset-0 h-full w-full" aria-hidden="true">
-                <defs>
-                    <clipPath id={clipId}>
-                        <rect x={art.region.x} y={art.region.y} width={art.region.w} height={art.region.h} rx={2} />
-                    </clipPath>
-                    <filter id={`${clipId}-soft`} x="-10%" y="-10%" width="120%" height="120%">
-                        <feGaussianBlur stdDeviation="0.9" />
-                    </filter>
-                </defs>
-                {art.node}
-            </svg>
-            {hasNumber && props.keyStat ? (
-                <div className="absolute inset-x-0 bottom-0 px-3 pb-2.5 md:px-3.5 md:pb-3">
-                    <div className="gallery-serif text-title leading-none text-[var(--social-fg)] md:text-display">{props.keyStat.value}</div>
-                    {props.keyStat.label ? (
-                        <FitText kind="preview" lines={1} text={props.keyStat.label} className="mt-1 text-caption text-[var(--social-fg-muted)]" />
-                    ) : null}
-                </div>
-            ) : null}
+        <div className={cn('gallery-grain relative overflow-hidden bg-[var(--gallery-paper)]', mat && 'p-[6%]', props.className)}>
+            <div className="relative h-full w-full overflow-hidden">
+                {props.imageUrl ? (
+                    // A screenshot is printed in one ink: grey first, then the ink lightens its darks.
+                    <>
+                        <img src={props.imageUrl} alt="" loading="lazy" className="gallery-cover-img h-full w-full object-cover object-top grayscale contrast-150 brightness-90" />
+                        <div className="gallery-ink-screen absolute inset-0" style={{ background: art.photoInk }} />
+                    </>
+                ) : (
+                    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio={withNumber ? 'xMidYMin slice' : 'xMidYMid slice'} className="gallery-cover-art absolute inset-0 h-full w-full" aria-hidden="true">
+                        <g className="gallery-ink" filter={GRAIN}>{art.layers.a}</g>
+                        <g className="gallery-ink" filter={GRAIN} transform={`translate(${art.shift.x} ${art.shift.y})`}>{art.layers.b}</g>
+                        {art.layers.k ? <g className="gallery-ink" filter={GRAIN}>{art.layers.k}</g> : null}
+                    </svg>
+                )}
+                {withNumber && props.keyStat ? (
+                    <div className="gallery-ink absolute inset-x-0 bottom-0 px-[6%] pb-[5%] text-[var(--riso-black)]">
+                        <div className="gallery-serif text-title leading-none md:text-display">{props.keyStat.value}</div>
+                        {props.keyStat.label ? (
+                            <FitText kind="preview" lines={1} text={props.keyStat.label} className="mt-1 text-caption" />
+                        ) : null}
+                    </div>
+                ) : null}
+            </div>
         </div>
     )
 }

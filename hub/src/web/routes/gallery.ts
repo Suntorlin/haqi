@@ -151,6 +151,18 @@ export function createGalleryRoutes(options: {
         })
     })
 
+    /** A report seen by its share link (a chat turn's report): is it on the wall? */
+    app.get('/gallery/by-token/:token', (c) => {
+        const namespace = c.get('namespace')
+        const share = reports.getShareByToken(c.req.param('token'))
+        const report = share ? reports.getReportByNamespace(share.reportId, namespace) : null
+        if (!report) {
+            return c.json({ error: 'Report not found' }, 404)
+        }
+        const entry = reports.getGalleryEntry(report.id)
+        return c.json({ reportId: report.id, inGallery: entry !== null, starred: entry?.starredAt != null })
+    })
+
     app.put('/gallery/:reportId', async (c) => {
         const namespace = c.get('namespace')
         const report = reports.getReportByNamespace(c.req.param('reportId'), namespace)

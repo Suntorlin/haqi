@@ -1449,6 +1449,10 @@ export class ApiClient {
         return await this.request(`/api/gallery/candidates?${params.toString()}`)
     }
 
+    async getGalleryByToken(token: string): Promise<{ reportId: string; inGallery: boolean; starred: boolean }> {
+        return await this.request(`/api/gallery/by-token/${encodeURIComponent(token)}`)
+    }
+
     async putGalleryEntry(reportId: string, input: import('../types/api').GalleryEntryInput): Promise<{ item: import('../types/api').GalleryItem }> {
         return await this.request(`/api/gallery/${encodeURIComponent(reportId)}`, {
             method: 'PUT',

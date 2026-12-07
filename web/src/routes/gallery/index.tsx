@@ -1,8 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMatchRoute, useNavigate } from '@tanstack/react-router'
-import { FeaturedWork, GalleryCard } from '@/components/gallery/GalleryCard'
-import { GalleryAddDialog } from '@/components/gallery/GalleryAddDialog'
-import { GalleryCover } from '@/components/gallery/GalleryCover'
+import { catalogueNumber, FeaturedWork, formatGalleryDate, GalleryCard } from '@/components/gallery/GalleryCard'
+import { GalleryCover, GalleryInkDefs } from '@/components/gallery/GalleryCover'
 import { GalleryReaderPage, GalleryReaderPanel } from '@/components/gallery/GalleryReader'
 import {
     countPhases,
@@ -14,60 +13,53 @@ import {
 } from '@/components/gallery/galleryModel'
 import { LoadingState } from '@/components/LoadingState'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
-import { PlusCircleIcon, PlusIcon } from '@/components/mobile/icons'
-import { MobilePageHeader, MobileTabBar } from '@/components/mobile/MobileTabBar'
+import { MobileTabBar } from '@/components/mobile/MobileTabBar'
 import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/Chip'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { IconButton } from '@/components/ui/IconButton'
-import { useGallery, useGalleryActions } from '@/hooks/queries/useGallery'
+import { FitText } from '@/components/ui/FitText'
+import { useGallery, useGalleryActions, useGalleryCandidates } from '@/hooks/queries/useGallery'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import { useMinuteClock } from '@/hooks/useMinuteClock'
 import { useAppContext } from '@/lib/app-context'
 import { useTranslation } from '@/lib/use-translation'
-import type { GalleryItem } from '@/types/api'
+import type { GalleryCandidate, GalleryItem } from '@/types/api'
 
 const FILTERS: readonly GalleryFilter[] = ['onShow', 'starred', 'ending', 'expired']
 
-/** Three small covers fanned out: the empty wall's picture. */
-function EmptyWallArt() {
-    return (
-        <div className="relative h-24 w-40" aria-hidden="true">
-            <GalleryCover seed="haqi-gallery-a" className="absolute left-4 top-2 h-20 w-16 -rotate-6 rounded-md" />
-            <GalleryCover seed="haqi-gallery-c" className="absolute right-4 top-2 h-20 w-16 rotate-6 rounded-md" />
-            <GalleryCover seed="haqi-gallery-b" className="absolute left-12 top-0 h-24 w-16 rounded-md" />
-        </div>
-    )
+/** The search waits for a pause in typing before it asks the hub. */
+function useDebounced(value: string, ms: number): string {
+    const [debounced, setDebounced] = useState(value)
+    useEffect(() => {
+        const timer = window.setTimeout(() => setDebounced(value), ms)
+        return () => window.clearTimeout(timer)
+    }, [value, ms])
+    return debounced
 }
 
-/** The wall's opening: what the gallery is, how many works hang, and how many are near their end. */
-function WallHeading(props: { counts: ReturnType<typeof countPhases>; onAdd: () => void; showAdd: boolean }) {
-    const { t } = useTranslation()
+/** A report not on the wall yet: a small print, its title, and one button that hangs it. */
+function CandidateRow(props: { candidate: GalleryCandidate; now: number; pending: boolean; onHang: () => void }) {
+    const { t, locale } = useTranslation()
+    const { candidate } = props
     return (
-        <header className="mb-6 flex items-end justify-between gap-4 lg:mb-8">
-            <div className="min-w-0">
-                <div className="text-caption uppercase tracking-wide text-[var(--social-fg-subtle)]">{t('gallery.eyebrow')}</div>
-                <h1 className="gallery-serif mt-2 text-display leading-tight text-[var(--social-fg)]">
-                    {t('gallery.headline', { n: props.counts.onShow })}
-                </h1>
-                <p className="mt-2 text-footnote text-[var(--social-fg-muted)]">
-                    {t('gallery.summary', { starred: props.counts.starred, ending: props.counts.ending, expired: props.counts.expired })}
-                </p>
+        <li className="flex items-center gap-4 py-3">
+            <GalleryCover seed={candidate.reportId} mat={false} className="gallery-print h-16 w-[52px] shrink-0" />
+            <div className="min-w-0 flex-1">
+                <FitText kind="title" lines={2} text={candidate.title} className="gallery-serif text-body text-[var(--social-fg)]" />
+                <div className="mt-0.5 text-caption text-[var(--social-fg-subtle)]">{formatGalleryDate(candidate.createdAt, locale, props.now)}</div>
             </div>
-            {props.showAdd ? (
-                <Button onClick={props.onAdd} className="shrink-0">
-                    <PlusIcon className="mr-1.5 h-4 w-4" />
-                    {t('gallery.add')}
-                </Button>
-            ) : null}
-        </header>
+            <Button size="sm" variant="secondary" disabled={props.pending || candidate.inGallery} onClick={props.onHang} className="shrink-0">
+                {candidate.inGallery ? t('gallery.hung') : t('gallery.hang')}
+            </Button>
+        </li>
     )
 }
 
 /**
- * The report gallery: reports worth keeping, hung as works on a wall. Each has a period it stays on show; starred
+ * The report gallery: reports worth keeping, hung as prints on a wall. Each has a period it stays on show; starred
  * works never expire. While on show, a report's share links keep opening past their own expiry.
- * Phone: the wall, or one report full screen. Desktop: the wall, with the report sliding in from the right.
+ * Hanging a report: search the wall (titles, or a pasted report link) and hang one of the reports not on it, or
+ * hang it from its chat turn. Phone: the wall, or one report full screen. Desktop: the report slides in.
  */
 export default function GalleryPage() {
     const { api } = useAppContext()
@@ -80,26 +72,35 @@ export default function GalleryPage() {
     const { put, remove } = useGalleryActions(api)
     const [filter, setFilter] = useState<GalleryFilter>('onShow')
     const [query, setQuery] = useState('')
-    const [adding, setAdding] = useState(false)
+    const debounced = useDebounced(query.trim(), 250)
 
     const match = matchRoute({ to: '/gallery/$reportId' })
     const selectedId = match ? match.reportId : null
     const selected = selectedId ? items.find((item) => item.reportId === selectedId) ?? null : null
 
+    // Catalogue numbers follow the order works were hung, so a work keeps its number whatever the filter.
+    const numbers = useMemo(() => new Map(
+        [...items].sort((a, b) => a.addedAt - b.addedAt).map((item, index) => [item.reportId, index + 1])
+    ), [items])
     const counts = useMemo(() => countPhases(items, now), [items, now])
     const visible = useMemo(() => {
         const needle = query.trim().toLowerCase()
         return sortForWall(items).filter((item) => matchesFilter(item, filter, now)
             && (!needle || item.title.toLowerCase().includes(needle) || (item.lead ?? '').toLowerCase().includes(needle)))
     }, [items, filter, query, now])
-    // The first work leads the wall when the whole show is in view: the latest starred work, or the newest.
     const featured = filter === 'onShow' && !query.trim() && visible.length >= 3 ? visible[0] ?? null : null
     const wall = featured ? visible.slice(1) : visible
+
+    // Reports not on the wall: what the search finds, or the latest ones while the wall is empty.
+    const wallEmpty = !isLoading && !error && items.length === 0
+    const showCandidates = debounced.length > 0 || wallEmpty
+    const { candidates } = useGalleryCandidates(api, debounced, showCandidates)
 
     const hubUrl = (path: string) => api?.hubUrl(path) ?? path
     const open = (item: GalleryItem) => navigate({ to: '/gallery/$reportId', params: { reportId: item.reportId } })
     const close = () => navigate({ to: '/gallery' })
     const toggleStar = (item: GalleryItem) => put.mutate({ reportId: item.reportId, input: { starred: item.starredAt === null } })
+    const hang = (reportId: string) => put.mutate({ reportId, input: {} })
     const actionsFor = (item: GalleryItem) => ({
         onToggleStar: () => toggleStar(item),
         onSetPeriod: (period: GalleryPeriod) => put.mutate({ reportId: item.reportId, input: { expiresInDays: periodDays(period) } }),
@@ -114,66 +115,50 @@ export default function GalleryPage() {
         return <GalleryReaderPage item={selected} now={now} hubUrl={hubUrl} onBack={close} {...actionsFor(selected)} />
     }
 
-    const empty = !isLoading && !error && items.length === 0
-
     return (
-        <div className="relative flex h-full min-h-0 flex-col bg-[var(--social-surface)]">
-            {isMobile ? (
-                <MobilePageHeader
-                    title={t('gallery.title')}
-                    actions={(
-                        <IconButton className="text-[var(--social-fg)]" label={t('gallery.add')} onClick={() => setAdding(true)}>
-                            <PlusCircleIcon className="h-[24px] w-[24px]" />
-                        </IconButton>
-                    )}
-                />
-            ) : null}
+        <div className="gallery-wall relative flex h-full min-h-0 flex-col">
+            <GalleryInkDefs />
             <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className="mx-auto w-full max-w-[1320px] px-4 pb-12 pt-4 lg:px-10 lg:pt-12">
+                <div className="mx-auto w-full max-w-[1320px] px-5 pb-16 pt-[calc(env(safe-area-inset-top)+28px)] lg:px-12 lg:pt-16">
+                    <h1 className="gallery-serif text-title leading-snug text-[var(--social-fg)] lg:text-display">{t('gallery.headline')}</h1>
+                    <div className="mb-10 mt-6 flex flex-col gap-3 lg:mb-14 lg:mt-8 lg:flex-row lg:items-center lg:justify-between">
+                        {items.length > 0 ? (
+                            <div role="tablist" className="flex flex-nowrap gap-2 overflow-x-auto">
+                                {FILTERS.map((key) => (
+                                    <Chip key={key} selected={filter === key} onClick={() => setFilter(key)} role="tab" aria-selected={filter === key}>
+                                        {`${t(`gallery.filter.${key}`)} ${counts[key]}`}
+                                    </Chip>
+                                ))}
+                            </div>
+                        ) : <span />}
+                        <div className="lg:w-80">
+                            <MobileSearchField value={query} onChange={setQuery} placeholder={t('gallery.search')} />
+                        </div>
+                    </div>
+
                     {isLoading ? (
                         <LoadingState className="flex w-full justify-center py-24" />
                     ) : error ? (
                         <EmptyState variant="page" title={t('gallery.loadFailed')} subtitle={error} />
-                    ) : empty ? (
-                        <EmptyState
-                            variant="page"
-                            illustration={<EmptyWallArt />}
-                            title={t('gallery.empty.title')}
-                            subtitle={t('gallery.empty.subtitle')}
-                            action={{ label: t('gallery.add'), onClick: () => setAdding(true) }}
-                        />
                     ) : (
                         <>
-                            <WallHeading counts={counts} onAdd={() => setAdding(true)} showAdd={!isMobile} />
-                            <div className="mb-8 flex flex-col gap-3 lg:mb-10 lg:flex-row lg:items-center lg:justify-between">
-                                <div role="tablist" className="flex flex-nowrap gap-2 overflow-x-auto">
-                                    {FILTERS.map((key) => (
-                                        <Chip key={key} selected={filter === key} onClick={() => setFilter(key)} role="tab" aria-selected={filter === key}>
-                                            {`${t(`gallery.filter.${key}`)} ${counts[key]}`}
-                                        </Chip>
-                                    ))}
-                                </div>
-                                <div className="lg:w-72">
-                                    <MobileSearchField value={query} onChange={setQuery} placeholder={t('gallery.search')} />
-                                </div>
-                            </div>
                             {featured ? (
                                 <FeaturedWork
                                     item={featured}
+                                    number={numbers.get(featured.reportId) ?? 1}
                                     now={now}
                                     hubUrl={hubUrl}
                                     onOpen={() => open(featured)}
                                     onToggleStar={() => toggleStar(featured)}
                                 />
                             ) : null}
-                            {wall.length === 0 && !featured ? (
-                                <EmptyState title={t('gallery.emptyFilter')} />
-                            ) : (
-                                <div className="columns-2 gap-3 md:columns-3 md:gap-6 xl:columns-4 xl:gap-8">
+                            {wall.length > 0 ? (
+                                <div className="columns-2 gap-4 md:columns-3 md:gap-8 xl:columns-4 xl:gap-12">
                                     {wall.map((item) => (
                                         <GalleryCard
                                             key={item.reportId}
                                             item={item}
+                                            number={numbers.get(item.reportId) ?? 0}
                                             now={now}
                                             hubUrl={hubUrl}
                                             selected={item.reportId === selectedId}
@@ -182,16 +167,46 @@ export default function GalleryPage() {
                                         />
                                     ))}
                                 </div>
-                            )}
+                            ) : !featured && !showCandidates ? (
+                                <EmptyState title={t('gallery.emptyFilter')} />
+                            ) : null}
+                            {showCandidates ? (
+                                <section className="mt-6 max-w-2xl">
+                                    <h2 className="text-caption uppercase tracking-wide text-[var(--social-fg-subtle)]">
+                                        {wallEmpty && !debounced ? t('gallery.candidates.recent') : t('gallery.candidates.title')}
+                                    </h2>
+                                    {candidates.length === 0 ? (
+                                        <p className="py-4 text-footnote text-[var(--social-fg-muted)]">{t('gallery.candidates.none')}</p>
+                                    ) : (
+                                        <ul className="divide-y divide-[var(--social-divider)]">
+                                            {candidates.map((candidate) => (
+                                                <CandidateRow
+                                                    key={candidate.reportId}
+                                                    candidate={candidate}
+                                                    now={now}
+                                                    pending={put.isPending && put.variables?.reportId === candidate.reportId}
+                                                    onHang={() => hang(candidate.reportId)}
+                                                />
+                                            ))}
+                                        </ul>
+                                    )}
+                                </section>
+                            ) : null}
                         </>
                     )}
                 </div>
             </div>
             {isMobile ? <MobileTabBar active="gallery" /> : null}
             {!isMobile && selected ? (
-                <GalleryReaderPanel item={selected} now={now} hubUrl={hubUrl} onClose={close} {...actionsFor(selected)} />
+                <GalleryReaderPanel
+                    item={selected}
+                    number={catalogueNumber(numbers.get(selected.reportId) ?? 0)}
+                    now={now}
+                    hubUrl={hubUrl}
+                    onClose={close}
+                    {...actionsFor(selected)}
+                />
             ) : null}
-            <GalleryAddDialog api={api} open={adding} onOpenChange={setAdding} />
         </div>
     )
 }
