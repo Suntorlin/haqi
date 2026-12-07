@@ -73,7 +73,8 @@ export type GlassFlipDebug = {
 }
 
 export type GlassFlip = {
-    wheel: (deltaX: number) => void
+    /** `timeStamp`: the wheel event's timeStamp; left out (a frame's forwarded wheel), the time of the call. */
+    wheel: (deltaX: number, timeStamp?: number) => void
     key: (delta: -1 | 1) => void
     goTo: (index: number, smooth: boolean) => void
     /** Touch in screen or client coordinates; returns what the gesture became. */
@@ -351,7 +352,7 @@ export function createGlassFlip(options: GlassFlipOptions): GlassFlip {
 
     const debugName = options.debugName === undefined ? '__haqiGlass' : options.debugName
     const controller: GlassFlip = {
-        wheel: (dx) => { pager.wheel(dx); kick() },
+        wheel: (dx, timeStamp) => { pager.wheel(dx, timeStamp); kick() },
         key: (delta) => { pager.key(delta); kick() },
         goTo: (index, smooth) => {
             if (smooth) { pager.goTo(index); kick(); return }
