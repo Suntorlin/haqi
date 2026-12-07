@@ -24,12 +24,14 @@ import {
     updateReport
 } from './reports'
 import {
+    countGalleryCandidatesByDay,
     getGalleryEntry,
     isEntryOnShow,
     listGallery,
     listGalleryCandidates,
     putGalleryEntry,
-    removeGalleryEntry
+    removeGalleryEntry,
+    type CandidateFilter
 } from './reportGallery'
 
 const DEFAULT_SHARE_TOKEN_BYTES = 24
@@ -201,8 +203,12 @@ export class ReportStore {
         return removeGalleryEntry(this.db, reportId, namespace)
     }
 
-    listGalleryCandidates(namespace: string, options: { query?: string | null; limit: number }): StoredReport[] {
+    listGalleryCandidates(namespace: string, options: CandidateFilter & { limit: number; before?: number | null }): StoredReport[] {
         return listGalleryCandidates(this.db, namespace, options)
+    }
+
+    countGalleryCandidatesByDay(namespace: string, options: CandidateFilter & { tzOffsetMinutes: number }): Array<{ day: string; count: number }> {
+        return countGalleryCandidatesByDay(this.db, namespace, options)
     }
 
     /** True while the report is on show in the gallery: its share links keep opening past their own expiry. */
