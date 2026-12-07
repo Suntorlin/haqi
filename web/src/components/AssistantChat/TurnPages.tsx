@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Swiper, SwiperSlide } from 'swiper/react'
 import type { Swiper as SwiperInstance } from 'swiper'
 import 'swiper/css'
-import { createDragDriver } from '@/components/AssistantChat/pagerDrag'
+import { createDragDriver, GLIDE_EASE, glideMs } from '@/components/AssistantChat/pagerDrag'
 
 import type { ApiClient } from '@/api/client'
 import { dedupeAndSortMessages, TurnDetailThread } from '@/components/AssistantChat/BriefTurnList'
@@ -400,12 +400,14 @@ function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking:
  * "一问一页": one page per turn, the question on top and the turn's report under it. Swipe sideways
  * between turns; the dots (or the header button) open the turn list.
  */
-/** A page flip: 280ms, eased out without overshoot (DESIGN.md 2.5). */
-const FLIP_MS = 280
-/** A trackpad swipe has ended when no wheel event came for this long. */
+/** A page flip from a key or a button; drags and swipes glide for a time that matches their speed. */
+const FLIP_MS = 380
+/** A trackpad drag that has not decided to flip ends (and springs back) when no wheel event came for this long. */
 const WHEEL_IDLE_MS = 120
-/** After a trackpad flip, the swipe's inertia keeps sending events; ignore them this long. */
-const WHEEL_TAIL_MS = 300
+/** After a trackpad flip, its inertia keeps sending events; they are ignored until the wheel is quiet this long. */
+const WHEEL_QUIET_MS = 160
+/** Neighbour pages fade to this opacity at one page away, so the strip between two pages reads as motion, not a gap. */
+const NEIGHBOUR_OPACITY = 0.4
 
 function prefersReducedMotion(): boolean {
     return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -451,11 +453,18 @@ export function TurnPages(props: {
     // Swiper owns the page strip: touch drag with velocity, edge resistance, interruptible glides. The
     // counter follows the target page at once and never the page a glide passes over.
     const [swiper, setSwiper] = useState<SwiperInstance | null>(null)
-    const goTo = useCallback((index: number, smooth: boolean) => {
+    const goTo = useCallback((index: number, smooth: boolean, ms: number = FLIP_MS) => {
         const next = Math.max(0, Math.min(turns.length - 1, index))
         setCurrent(next)
-        swiper?.slideTo(next, smooth && !prefersReducedMotion() ? FLIP_MS : 0)
+        swiper?.slideTo(next, smooth && !prefersReducedMotion() ? ms : 0)
     }, [turns.length, swiper])
+    /** After a drag: the glide time follows the release speed and the distance still to go. */
+    const glideTo = useCallback((index: number, velocity: number) => {
+        if (!swiper) return
+        const next = Math.max(0, Math.min(turns.length - 1, index))
+        const remaining = Math.abs(-(swiper.slidesGrid[next] ?? 0) - swiper.translate)
+        goTo(next, true, glideMs(remaining, velocity))
+    }, [swiper, turns.length, goTo])
 
     // Flip by step from the page the reader is on; key and wheel listeners read it through a ref.
     const currentRef = useRef(current)
@@ -506,19 +515,65 @@ export function TurnPages(props: {
         minTranslate: () => swiper.maxTranslate(),
         maxTranslate: () => swiper.minTranslate(),
         width: () => swiper.width
-    }, (direction) => goTo(currentRef.current + direction, true)) : null, [swiper, goTo])
-    const wheelRef = useRef<{ idle: number; tailUntil: number }>({ idle: 0, tailUntil: 0 })
+    }, (direction, velocity) => glideTo(currentRef.current + direction, velocity)) : null, [swiper, glideTo])
+    // A trackpad never says when the fingers lift: its inertia goes on sending smaller and smaller events.
+    // So the drag commits the moment it is far or fast enough, and the inertia after it is ignored; it no
+    // longer leaves the strip hanging between two pages while the inertia dies out.
+    const wheelRef = useRef<{ idle: number; quiet: number; tail: boolean; lastDx: number }>({ idle: 0, quiet: 0, tail: false, lastDx: 0 })
     const feedWheel = useCallback((dx: number) => {
         if (!driver || overlayRef.current) return
-        const now = performance.now()
-        if (now < wheelRef.current.tailUntil) return
+        const wheel = wheelRef.current
+        const quietLater = () => {
+            window.clearTimeout(wheel.quiet)
+            wheel.quiet = window.setTimeout(() => { wheel.tail = false }, WHEEL_QUIET_MS)
+        }
+        if (wheel.tail) {
+            // Inertia only slows down; a sharply bigger event is a new swipe.
+            const newSwipe = Math.abs(dx) > Math.max(4, Math.abs(wheel.lastDx) * 1.5)
+            wheel.lastDx = dx
+            if (!newSwipe) { quietLater(); return }
+            wheel.tail = false
+        }
+        wheel.lastDx = dx
         driver.move(-dx)
-        window.clearTimeout(wheelRef.current.idle)
-        wheelRef.current.idle = window.setTimeout(() => {
+        window.clearTimeout(wheel.idle)
+        if (driver.decision() !== 0) {
             driver.end()
-            wheelRef.current.tailUntil = performance.now() + WHEEL_TAIL_MS
-        }, WHEEL_IDLE_MS)
+            wheel.tail = true
+            quietLater()
+            return
+        }
+        wheel.idle = window.setTimeout(() => driver.end(), WHEEL_IDLE_MS)
     }, [driver])
+    // A finger on the pages: Swiper decides where to go; we only set how long the glide takes.
+    const touchSampleRef = useRef<Array<{ t: number; x: number }>>([])
+    const onSliderMove = useCallback((instance: SwiperInstance) => {
+        const samples = touchSampleRef.current
+        samples.push({ t: performance.now(), x: instance.translate })
+        if (samples.length > 4) samples.shift()
+    }, [])
+    const onTouchEnd = useCallback((instance: SwiperInstance) => {
+        const samples = touchSampleRef.current
+        touchSampleRef.current = []
+        const first = samples[0]
+        const last = samples[samples.length - 1]
+        const fresh = last && performance.now() - last.t < 100
+        const velocity = first && last && fresh && last.t > first.t ? ((last.x - first.x) / (last.t - first.t)) * 1000 : 0
+        const moved = Math.abs(instance.touches.diff ?? 0)
+        // Past a third of the page (or flicked) it flips: the rest of the page is left to go; else it springs back.
+        const flips = moved >= instance.width * 0.3 || Math.abs(velocity) >= 450
+        instance.params.speed = prefersReducedMotion() ? 0 : glideMs(flips ? instance.width - moved : moved, velocity)
+    }, [])
+    // Neighbour pages fade with their distance from the middle, and fade on the glide's clock.
+    const onProgress = useCallback((instance: SwiperInstance) => {
+        for (const slide of instance.slides) {
+            const progress = Math.min(1, Math.abs((slide as HTMLElement & { progress?: number }).progress ?? 0))
+            slide.style.opacity = String(1 - progress * (1 - NEIGHBOUR_OPACITY))
+        }
+    }, [])
+    const onSetTransition = useCallback((instance: SwiperInstance, duration: number) => {
+        for (const slide of instance.slides) slide.style.transition = `opacity ${duration}ms ${GLIDE_EASE}`
+    }, [])
     // Sideways two-finger swipes over the pages (not over a frame): take them before the browser turns
     // them into Back / Forward.
     useEffect(() => {
@@ -644,7 +699,7 @@ export function TurnPages(props: {
             <div ref={pagerRef} className="flex min-h-0 flex-1">
                 <Swiper
                     className="h-full w-full"
-                    style={{ '--swiper-wrapper-transition-timing-function': 'cubic-bezier(0.2, 0.8, 0.2, 1)' } as React.CSSProperties}
+                    style={{ '--swiper-wrapper-transition-timing-function': GLIDE_EASE } as React.CSSProperties}
                     initialSlide={Math.max(0, turns.length - 1)}
                     speed={FLIP_MS}
                     threshold={0}
@@ -655,8 +710,13 @@ export function TurnPages(props: {
                     simulateTouch={false}
                     // Do not cancel touchstart: that would also stop a page from scrolling up and down.
                     touchStartPreventDefault={false}
+                    watchSlidesProgress
                     onSwiper={setSwiper}
                     onSlideChange={onSlideChange}
+                    onSliderMove={onSliderMove}
+                    onTouchEnd={onTouchEnd}
+                    onProgress={onProgress}
+                    onSetTransition={onSetTransition}
                 >
                     {turns.map((turn, index) => (
                         <SwiperSlide key={turn.id} className="!h-full">
