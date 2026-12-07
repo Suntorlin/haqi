@@ -25,6 +25,11 @@ export interface SnapshotOptions {
     background?: string
     /** Skip path 1 (tests, or a caller that knows the browser taints). */
     painterOnly?: boolean
+    /**
+     * Awaited before each heavy step (cloning the page, painting its frames). A caller in the middle of an
+     * animation resolves it in idle time, so the steps fall between frames.
+     */
+    waitIdle?: () => Promise<void>
 }
 
 export type SnapshotMethod = 'foreign-object' | 'painter'
@@ -238,7 +243,7 @@ function paintText(pc: PaintContext, node: Text, cs: CSSStyleDeclaration): void 
     const doc = node.ownerDocument
     const range = doc.createRange()
     range.selectNodeContents(node)
-    const rects = Array.from(range.getClientRects())
+    const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
     if (!rects.length || !rects.some((r) => visible(pc, r))) return
     const { ctx } = pc
     ctx.font = fontOf(cs)
@@ -251,32 +256,52 @@ function paintText(pc: PaintContext, node: Text, cs: CSSStyleDeclaration): void 
         const baseline = r.top + (r.height + size * 0.72) / 2
         ctx.fillText(s, r.left - pc.originX, baseline - pc.originY)
     }
-    if (rects.length === 1) {
-        drawLine(text, rects[0])
+    // One box per line (a line split in parts, e.g. by bidi text, joins into one).
+    const lines: DOMRect[] = []
+    for (const r of rects) {
+        const last = lines[lines.length - 1]
+        if (last && Math.abs(r.top - last.top) <= Math.max(2, r.height / 2)) {
+            const left = Math.min(last.left, r.left)
+            lines[lines.length - 1] = new DOMRect(left, last.top, Math.max(last.right, r.right) - left, Math.max(last.height, r.height))
+        } else lines.push(r)
+    }
+    if (lines.length === 1) {
+        drawLine(text, lines[0])
         return
     }
-    // Wrapped text: find where each line starts by walking characters (one range per character).
-    let start = 0
-    let lineTop = -Infinity
-    let lineRect: DOMRect | null = null
-    for (let i = 0; i < text.length; i++) {
-        range.setStart(node, i)
-        range.setEnd(node, i + 1)
-        const r = range.getBoundingClientRect()
-        if (r.width === 0 && r.height === 0) continue
-        if (lineRect && Math.abs(r.top - lineTop) > Math.max(2, r.height / 2)) {
-            drawLine(text.slice(start, i), lineRect)
-            start = i
-            lineRect = null
+    // Wrapped text: where each line starts. Character tops grow with the offset, so a binary search finds the
+    // first character of a line in a few layout reads (one per character was most of the picture time).
+    const topAt = (i: number): number => {
+        for (let k = i; k < Math.min(text.length, i + 4); k++) {
+            range.setStart(node, k)
+            range.setEnd(node, k + 1)
+            const r = range.getBoundingClientRect()
+            if (r.width !== 0 || r.height !== 0) return r.top
         }
-        if (!lineRect) {
-            lineTop = r.top
-            lineRect = r
-        } else {
-            lineRect = new DOMRect(lineRect.left, lineRect.top, r.right - lineRect.left, Math.max(lineRect.height, r.height))
-        }
+        return Infinity
     }
-    if (lineRect) drawLine(text.slice(start), lineRect)
+    const starts: number[] = [0]
+    const startOf = (line: number): number => {
+        if (line >= lines.length) return text.length
+        for (let li = starts.length; li <= line; li++) {
+            const threshold = lines[li].top - Math.max(2, lines[li].height / 2)
+            let lo = starts[li - 1] + 1
+            let hi = text.length
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1
+                if (topAt(mid) >= threshold) hi = mid
+                else lo = mid + 1
+            }
+            starts.push(lo)
+        }
+        return starts[line]
+    }
+    const bottom = pc.originY + pc.height
+    for (let li = 0; li < lines.length; li++) {
+        if (lines[li].top >= bottom) break
+        if (!visible(pc, lines[li])) continue
+        drawLine(text.slice(startOf(li), startOf(li + 1)), lines[li])
+    }
 }
 
 function paintElement(pc: PaintContext, el: Element): void {
@@ -480,8 +505,9 @@ function cloneForSvg(el: HTMLElement, origin: DOMRect, holes: FrameHole[]): HTML
     return clone
 }
 
-async function foreignObjectSnapshot(el: HTMLElement, w: number, h: number, ratio: number, background: string): Promise<SnapshotResult> {
+async function foreignObjectSnapshot(el: HTMLElement, w: number, h: number, ratio: number, background: string, waitIdle?: () => Promise<void>): Promise<SnapshotResult> {
     const doc = el.ownerDocument
+    if (waitIdle) await waitIdle()
     const origin = el.getBoundingClientRect()
     const holes: FrameHole[] = []
     const clone = cloneForSvg(el, origin, holes)
@@ -502,6 +528,7 @@ async function foreignObjectSnapshot(el: HTMLElement, w: number, h: number, rati
     ctx.fillRect(0, 0, w, h)
     ctx.drawImage(img, 0, 0, w, h)
     let blurred = 0
+    if (waitIdle && holes.length) await waitIdle()
     for (const hole of holes) {
         if (hole.x + hole.w < 0 || hole.y + hole.h < 0 || hole.x > w || hole.y > h) continue
         const pc: PaintContext = { ctx, originX: origin.left, originY: origin.top, width: w, height: h, background, blurred: 0, nodes: 0, depth: 0 }
@@ -524,7 +551,7 @@ export async function snapshotSection(el: HTMLElement, options: SnapshotOptions 
         const background = options.background ?? effectiveBackground(el)
         if (!options.painterOnly && await canUseForeignObject()) {
             try {
-                return await foreignObjectSnapshot(el, w, h, ratio, background)
+                return await foreignObjectSnapshot(el, w, h, ratio, background, options.waitIdle)
             } catch {
                 // Fall through to the painter.
             }
