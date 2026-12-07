@@ -138,37 +138,79 @@ function candidateWhere(filter: CandidateFilter): { sql: string; params: Array<s
     return { sql: parts.join(' AND '), params }
 }
 
-/** Reports not yet in the gallery, newest written first. `before` pages on: reports written before that time. */
+/** Where the previous page of candidates ended: the last report's time, and its id to break ties. */
+export type CandidateCursor = { at: number; id: string }
+
+/** Reports not yet in the gallery, newest written first (ties by id). `before` pages on after the given report. */
 export function listGalleryCandidates(
     db: Database,
     namespace: string,
-    options: CandidateFilter & { limit: number; before?: number | null }
+    options: CandidateFilter & { limit: number; before?: CandidateCursor | null }
 ): StoredReport[] {
-    const where = candidateWhere({ ...options, until: options.before != null ? Math.min(options.before, options.until ?? Infinity) : options.until })
+    const where = candidateWhere(options)
+    const cursor = options.before
+        ? { sql: ' AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?))', params: [options.before.at, options.before.at, options.before.id] }
+        : { sql: '', params: [] }
     const rows = db.prepare(`
         SELECT r.id, r.namespace, r.session_id, r.task_id, r.title, r.status, substr(r.markdown, 1, ${HEAD_CHARS}) AS head,
                r.metadata, r.created_at, r.updated_at,
                r.id AS report_id, 0 AS added_at, NULL AS expires_at, NULL AS starred_at
         FROM reports r
-        WHERE ${where.sql}
-        ORDER BY r.created_at DESC
+        WHERE ${where.sql}${cursor.sql}
+        ORDER BY r.created_at DESC, r.id DESC
         LIMIT ?
-    `).all(namespace, ...where.params, options.limit) as DbGalleryReportRow[]
+    `).all(namespace, ...where.params, ...cursor.params, options.limit) as DbGalleryReportRow[]
     return rows.map(toReport)
 }
 
-/** How many reports not yet in the gallery were written each day, in the reader's time zone (offset in minutes east of UTC). */
-export function countGalleryCandidatesByDay(
+/** Bucket size for the time strip: a quarter hour, so the reader's browser can put every bucket in its own local day. */
+export const CANDIDATE_BUCKET_MS = 15 * 60 * 1000
+
+/** How many reports not yet in the gallery were written in each quarter hour (bucket start in ms), newest first. */
+export function countGalleryCandidatesByBucket(
     db: Database,
     namespace: string,
-    options: CandidateFilter & { tzOffsetMinutes: number }
-): Array<{ day: string; count: number }> {
+    options: CandidateFilter
+): Array<{ at: number; count: number }> {
     const where = candidateWhere(options)
     return db.prepare(`
-        SELECT date(r.created_at / 1000 + ? * 60, 'unixepoch') AS day, count(*) AS count
+        SELECT (r.created_at / ${CANDIDATE_BUCKET_MS}) * ${CANDIDATE_BUCKET_MS} AS at, count(*) AS count
         FROM reports r
         WHERE ${where.sql}
-        GROUP BY day
-        ORDER BY day DESC
-    `).all(options.tzOffsetMinutes, namespace, ...where.params) as Array<{ day: string; count: number }>
+        GROUP BY at
+        ORDER BY at DESC
+    `).all(namespace, ...where.params) as Array<{ at: number; count: number }>
+}
+
+/** What a gallery card needs besides the report, for many reports in three queries: links, images and pages. */
+export type GalleryExtras = {
+    shares: Array<{ token: string; createdAt: number; expiresAt: number | null; revokedAt: number | null }>
+    assets: Array<{ id: string; mimeType: string }>
+    hasPage: boolean
+}
+
+export function listGalleryExtras(db: Database, namespace: string, reportIds: readonly string[]): Map<string, GalleryExtras> {
+    const extras = new Map<string, GalleryExtras>(reportIds.map((id) => [id, { shares: [], assets: [], hasPage: false }]))
+    if (reportIds.length === 0) return extras
+    const marks = reportIds.map(() => '?').join(',')
+    const shares = db.prepare(`
+        SELECT report_id, token, created_at, expires_at, revoked_at FROM report_shares
+        WHERE namespace = ? AND report_id IN (${marks}) ORDER BY created_at DESC
+    `).all(namespace, ...reportIds) as Array<{ report_id: string; token: string; created_at: number; expires_at: number | null; revoked_at: number | null }>
+    for (const row of shares) {
+        extras.get(row.report_id)?.shares.push({ token: row.token, createdAt: row.created_at, expiresAt: row.expires_at, revokedAt: row.revoked_at })
+    }
+    const assets = db.prepare(`
+        SELECT report_id, id, mime_type FROM report_assets
+        WHERE namespace = ? AND report_id IN (${marks}) ORDER BY created_at ASC
+    `).all(namespace, ...reportIds) as Array<{ report_id: string; id: string; mime_type: string }>
+    for (const row of assets) {
+        extras.get(row.report_id)?.assets.push({ id: row.id, mimeType: row.mime_type })
+    }
+    const pages = db.prepare(`SELECT report_id FROM report_pages WHERE report_id IN (${marks})`).all(...reportIds) as Array<{ report_id: string }>
+    for (const row of pages) {
+        const entry = extras.get(row.report_id)
+        if (entry) entry.hasPage = true
+    }
+    return extras
 }

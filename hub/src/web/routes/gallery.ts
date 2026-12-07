@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import type { Store, StoredGalleryEntry, StoredReport } from '../../store'
+import { isEntryOnShow, type GalleryExtras } from '../../store/reportGallery'
 import type { WebAppEnv } from '../middleware/auth'
 import type { ReportPublicBaseUrlSettings } from '../../config/reportPublicBaseUrl'
 
@@ -21,16 +22,15 @@ const candidatesQuerySchema = z.object({
     /** Written at or after / before these times (ms). */
     since: z.coerce.number().int().nonnegative().optional(),
     until: z.coerce.number().int().nonnegative().optional(),
-    /** The next page: reports written before this time. */
-    before: z.coerce.number().int().nonnegative().optional()
+    /** The next page: reports after this one (its time, and its id to break ties). */
+    beforeAt: z.coerce.number().int().nonnegative().optional(),
+    beforeId: z.string().min(1).max(255).optional()
 })
 
-const candidateDaysQuerySchema = z.object({
+const candidateBucketsQuerySchema = z.object({
     q: z.string().max(500).optional(),
     since: z.coerce.number().int().nonnegative().optional(),
-    until: z.coerce.number().int().nonnegative().optional(),
-    /** The reader's offset from UTC in minutes (UTC+8 = 480), so days start at local midnight. */
-    tz: z.coerce.number().int().min(-840).max(840).optional()
+    until: z.coerce.number().int().nonnegative().optional()
 })
 
 /** A share link pasted into the search box: the gallery looks the report up by its token. */
@@ -96,25 +96,21 @@ export function createGalleryRoutes(options: {
     const reports = options.store.reports
 
     /**
-     * The link a gallery card opens: the report's newest link that is not revoked. A report on show keeps that link
-     * open past its expiry, so the gallery makes one only when the report never had one.
+     * The link a gallery card opens: the report's newest link that opens now (not revoked, and not expired unless the
+     * report is on show). When none opens, for example a work whose period is over, the gallery makes a new one.
      */
-    const shareTokenFor = (report: StoredReport, userId: number): string => {
-        const existing = reports.listSharesByNamespace(report.id, report.namespace)
-            .sort((a, b) => b.createdAt - a.createdAt)[0]
-        if (existing) return existing.token
+    const shareTokenFor = (report: StoredReport, entry: StoredGalleryEntry, extras: GalleryExtras, userId: number): string => {
+        const now = Date.now()
+        const onShow = isEntryOnShow(entry, now)
+        const open = extras.shares.find((share) => share.revokedAt === null && (share.expiresAt === null || share.expiresAt > now || onShow))
+        if (open) return open.token
         return reports.createShare({ reportId: report.id, namespace: report.namespace, createdBy: `user:${userId}` }).token
     }
 
-    const coverPath = (report: StoredReport, token: string): string | null => {
-        const image = reports.listAssetsByNamespace(report.id, report.namespace)
-            .find((asset) => asset.mimeType.toLowerCase().startsWith('image/'))
-        return image ? `/share/r/${encodeURIComponent(token)}/assets/${encodeURIComponent(image.id)}` : null
-    }
-
-    const toItem = (report: StoredReport, entry: StoredGalleryEntry, requestUrl: string, userId: number) => {
-        const token = shareTokenFor(report, userId)
+    const toItem = (report: StoredReport, entry: StoredGalleryEntry, extras: GalleryExtras, requestUrl: string, userId: number) => {
+        const token = shareTokenFor(report, entry, extras, userId)
         const sharePath = `/share/r/${encodeURIComponent(token)}`
+        const image = extras.assets.find((asset) => asset.mimeType.toLowerCase().startsWith('image/'))
         return {
             reportId: report.id,
             sessionId: report.sessionId,
@@ -122,12 +118,12 @@ export function createGalleryRoutes(options: {
             status: report.status,
             createdAt: report.createdAt,
             updatedAt: report.updatedAt,
-            hasPage: reports.hasPage(report.id),
+            hasPage: extras.hasPage,
             lead: leadOf(report.markdown),
             keyStat: keyStatOf(report.markdown),
             stats: statsOf(report.markdown),
-            assetCount: reports.listAssetsByNamespace(report.id, report.namespace).length,
-            coverPath: coverPath(report, token),
+            assetCount: extras.assets.length,
+            coverPath: image ? `${sharePath}/assets/${encodeURIComponent(image.id)}` : null,
             sharePath,
             shareUrl: toAbsoluteUrl(requestUrl, sharePath, options.getReportPublicBaseUrl().value),
             addedAt: entry.addedAt,
@@ -136,10 +132,19 @@ export function createGalleryRoutes(options: {
         }
     }
 
+    /** One work, with its links, images and page looked up in the same batch way as the list. */
+    const itemFor = (report: StoredReport, entry: StoredGalleryEntry, requestUrl: string, userId: number) => {
+        const extras = reports.listGalleryExtras(report.namespace, [report.id]).get(report.id) ?? { shares: [], assets: [], hasPage: false }
+        return toItem(report, entry, extras, requestUrl, userId)
+    }
+
     app.get('/gallery', (c) => {
         const namespace = c.get('namespace')
-        const items = reports.listGallery(namespace)
-            .map(({ entry, report }) => toItem(report, entry, c.req.url, c.get('userId')))
+        const works = reports.listGallery(namespace)
+        const extras = reports.listGalleryExtras(namespace, works.map(({ report }) => report.id))
+        const items = works.map(({ entry, report }) => toItem(
+            report, entry, extras.get(report.id) ?? { shares: [], assets: [], hasPage: false }, c.req.url, c.get('userId')
+        ))
         return c.json({ items })
     })
 
@@ -163,7 +168,9 @@ export function createGalleryRoutes(options: {
                 limit,
                 since: parsed.data.since ?? null,
                 until: parsed.data.until ?? null,
-                before: parsed.data.before ?? null
+                before: parsed.data.beforeAt !== undefined && parsed.data.beforeId
+                    ? { at: parsed.data.beforeAt, id: parsed.data.beforeId }
+                    : null
             })
 
         return c.json({
@@ -180,19 +187,21 @@ export function createGalleryRoutes(options: {
         })
     })
 
-    /** How the reports not on the wall spread over the days: the picker draws them as a strip of bars. */
-    app.get('/gallery/candidates/days', (c) => {
-        const parsed = candidateDaysQuerySchema.safeParse(c.req.query())
+    /**
+     * How the reports not on the wall spread over time, in quarter hours: the browser sums them into its own local
+     * days (daylight saving and half-hour zones included) for the time strip.
+     */
+    app.get('/gallery/candidates/buckets', (c) => {
+        const parsed = candidateBucketsQuerySchema.safeParse(c.req.query())
         if (!parsed.success) {
             return c.json({ error: 'Invalid query' }, 400)
         }
-        const days = reports.countGalleryCandidatesByDay(c.get('namespace'), {
+        const buckets = reports.countGalleryCandidatesByBucket(c.get('namespace'), {
             query: parsed.data.q ?? null,
             since: parsed.data.since ?? null,
-            until: parsed.data.until ?? null,
-            tzOffsetMinutes: parsed.data.tz ?? 0
+            until: parsed.data.until ?? null
         })
-        return c.json({ days })
+        return c.json({ buckets })
     })
 
     /** A report seen by its share link (a chat turn's report): is it on the wall? */
@@ -229,7 +238,7 @@ export function createGalleryRoutes(options: {
             starred: parsed.data.starred
         })
         const full = reports.getReportByNamespace(report.id, namespace) ?? report
-        return c.json({ item: toItem(full, entry, c.req.url, c.get('userId')) }, isNew ? 201 : 200)
+        return c.json({ item: itemFor(full, entry, c.req.url, c.get('userId')) }, isNew ? 201 : 200)
     })
 
     app.delete('/gallery/:reportId', (c) => {

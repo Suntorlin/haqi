@@ -119,3 +119,9 @@ export function seededRandom(seed: number): () => number {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
 }
+
+/** A local day: YYYY-MM-DD in the browser's time zone. */
+export function localDayKey(at: number): string {
+    const date = new Date(at)
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}

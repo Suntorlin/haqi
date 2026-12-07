@@ -97,22 +97,39 @@ describe('gallery', () => {
         expect(await look()).toEqual({ reportId: report.id, inGallery: true, starred: true })
     })
 
-    it('pages candidates by when they were written and counts them by local day', async () => {
+    it('pages candidates without losing reports written in the same millisecond, and counts them in quarter hours', async () => {
         const { store, app } = setup()
-        const day = Date.UTC(2026, 11, 7, 2) // 10:00 in UTC+8
-        const ids = [0, 1, 2].map((i) => {
+        const at = Date.UTC(2026, 11, 7, 2)
+        const db = (store as unknown as { db: { prepare: (sql: string) => { run: (...a: unknown[]) => void } } }).db
+        const ids = [0, 0, 0, 1].map((daysBack, i) => {
             const report = store.reports.createReport({ namespace: 'default', title: `r${i}`, markdown: '' })
-            ;(store as unknown as { db: { prepare: (sql: string) => { run: (...a: unknown[]) => void } } }).db
-                .prepare('UPDATE reports SET created_at = ? WHERE id = ?').run(day - i * 86_400_000, report.id)
+            db.prepare('UPDATE reports SET created_at = ? WHERE id = ?').run(at - daysBack * 86_400_000, report.id)
             return report.id
         })
+        const range = `since=${at - 2 * 86_400_000}&until=${at + 1}`
         const get = async (path: string) => await (await app.request(`http://localhost/api/gallery/${path}`)).json() as Record<string, Array<Record<string, unknown>>>
-        const first = (await get(`candidates?since=${day - 2 * 86_400_000}&until=${day + 1}&limit=2`)).candidates!
-        expect(first.map((c) => c.reportId)).toEqual([ids[0], ids[1]])
-        const next = (await get(`candidates?since=${day - 2 * 86_400_000}&until=${day + 1}&limit=2&before=${first[1]!.createdAt}`)).candidates!
-        expect(next.map((c) => c.reportId)).toEqual([ids[2]])
-        const { days } = await get(`candidates/days?since=${day - 2 * 86_400_000}&until=${day + 1}&tz=480`)
-        expect(days).toEqual([{ day: '2026-12-07', count: 1 }, { day: '2026-12-06', count: 1 }, { day: '2026-12-05', count: 1 }])
+        const seen: string[] = []
+        let cursor = ''
+        for (let page = 0; page < 4; page += 1) {
+            const list = (await get(`candidates?${range}&limit=2${cursor}`)).candidates!
+            seen.push(...list.map((c) => String(c.reportId)))
+            const last = list[list.length - 1]
+            if (!last || list.length < 2) break
+            cursor = `&beforeAt=${last.createdAt}&beforeId=${last.reportId}`
+        }
+        expect(seen.sort()).toEqual([...ids].sort())
+        const { buckets } = await get(`candidates/buckets?${range}`)
+        expect(buckets).toEqual([{ at, count: 3 }, { at: at - 86_400_000, count: 1 }])
+    })
+
+    it('gives an expired work a link that opens', async () => {
+        const { store, app, report, put } = setup()
+        const old = store.reports.createShare({ reportId: report.id, namespace: 'default', expiresAt: Date.now() - 1000 })
+        await put({})
+        store.reports.putGalleryEntry({ reportId: report.id, namespace: 'default', expiresAt: Date.now() - 1000 })
+        const { items } = await (await app.request('http://localhost/api/gallery')).json() as { items: Array<{ sharePath: string }> }
+        expect(items[0]!.sharePath).not.toContain(old.token)
+        expect((await app.request(`http://localhost${items[0]!.sharePath}`)).status).toBe(200)
     })
 
     it('does not reach a report in another namespace', async () => {
