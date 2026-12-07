@@ -28,22 +28,25 @@ export function SessionTagManagerDialog(props: {
                     <DialogTitle>{t('dialog.tagManager.title')}</DialogTitle>
                     <DialogDescription>{t('dialog.tagManager.description')}</DialogDescription>
                 </DialogHeader>
-                <ListGroup className="mt-4 max-h-[60vh] overflow-y-auto">
-                    {props.tags.map(({ tag, count }) => (
-                        <ListRow
-                            key={tag}
-                            title={`#${tag}`}
-                            subtitle={t('dialog.tagManager.count', { n: count })}
-                            trailing={(
-                                <Switch
-                                    checked={!hidden.has(tag)}
-                                    onCheckedChange={(shown) => setShown(tag, shown)}
-                                    ariaLabel={t('dialog.tagManager.show', { tag })}
-                                />
-                            )}
-                        />
-                    ))}
-                </ListGroup>
+                {/* The scroll box wraps the group: the group's own rounded box clips (overflow-hidden), so it cannot scroll itself. */}
+                <div className="mt-4 max-h-[60vh] overflow-y-auto overscroll-contain">
+                    <ListGroup>
+                        {props.tags.map(({ tag, count }) => (
+                            <ListRow
+                                key={tag}
+                                title={`#${tag}`}
+                                subtitle={t('dialog.tagManager.count', { n: count })}
+                                trailing={(
+                                    <Switch
+                                        checked={!hidden.has(tag)}
+                                        onCheckedChange={(shown) => setShown(tag, shown)}
+                                        ariaLabel={t('dialog.tagManager.show', { tag })}
+                                    />
+                                )}
+                            />
+                        ))}
+                    </ListGroup>
+                </div>
             </DialogContent>
         </Dialog>
     )
