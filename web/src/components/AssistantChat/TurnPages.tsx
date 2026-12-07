@@ -513,10 +513,13 @@ export function TurnPages(props: {
     // So the drag commits the moment it is far or fast enough, and the inertia after it is ignored; it no
     // longer leaves the strip hanging between two pages while the inertia dies out.
     const wheelRef = useRef<{ idle: number; quiet: number; tail: boolean; lastDx: number }>({ idle: 0, quiet: 0, tail: false, lastDx: 0 })
-    const feedWheel = useCallback((dx: number) => {
+    // `timeStamp`: event.timeStamp of a wheel on the pages. The glass engine judges lift and inertia on it, so
+    // events that a busy main thread delivers late in a burst still read as one swipe. A frame's forwarded
+    // wheel has no time stamp on this page's clock (the frame's clock starts elsewhere): the time of the call.
+    const feedWheel = useCallback((dx: number, timeStamp?: number) => {
         if (overlayRef.current) return
         if (glassRef.current) {
-            glassRef.current.wheel(dx)
+            glassRef.current.wheel(dx, timeStamp)
             return
         }
         if (!driver) return
@@ -580,7 +583,7 @@ export function TurnPages(props: {
         const onWheel = (event: WheelEvent) => {
             if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return
             event.preventDefault()
-            feedWheel(event.deltaX)
+            feedWheel(event.deltaX, event.timeStamp)
         }
         pager.addEventListener('wheel', onWheel, { passive: false })
         return () => pager.removeEventListener('wheel', onWheel)

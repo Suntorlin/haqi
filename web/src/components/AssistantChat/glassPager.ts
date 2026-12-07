@@ -5,7 +5,12 @@
  *
  * Rules kept from the prototype:
  * 1. Trackpad: the swipe flips the moment it is far or fast enough; the inertia that follows only extends
- *    a quiet window (it never cancels the glide nor flips again); a clearly bigger event is a new swipe.
+ *    a quiet window (it never cancels the glide nor flips again). One swipe flips one page. A new swipe
+ *    needs a quiet gap (WHEEL_COOLDOWN_MS without events) or, once the stream has slowed to half its
+ *    peak, 3 events that each beat all of the 3 before them and add up to 1.8x their travel. One
+ *    jittered or merged inertia event never counts.
+ *    Times are the events' own time stamps (event.timeStamp), so a busy main thread that delivers a
+ *    burst late is not read as lifted fingers; a lift that a late burst proves wrong is taken back.
  * 2. Velocity is travel over time across a short window of events, not the size of one event.
  * 3. The glide follows cubic-bezier(0.33, 0.5, 0.6, 1) (Newton-Raphson); its time comes from the distance
  *    left and the release speed, 280–820 ms; a key or a button uses a fixed time.
@@ -57,8 +62,11 @@ export type GlassPager = {
     touchStart: (x: number, y: number) => boolean
     touchMove: (x: number, y: number) => MoveResult
     touchEnd: () => void
-    /** Trackpad horizontal wheel delta (deltaX > 0 goes to the next page). */
-    wheel: (deltaX: number) => void
+    /**
+     * Trackpad horizontal wheel delta (deltaX > 0 goes to the next page). `timeStamp`: the event's
+     * time (event.timeStamp, same clock as `now`); left out, the time of the call is used.
+     */
+    wheel: (deltaX: number, timeStamp?: number) => void
     /** ← (-1) or → (1), and the prev / next buttons. */
     key: (delta: -1 | 1) => void
     /** Glide to a page (dots, links). */
@@ -110,9 +118,24 @@ export const WHEEL_IDLE_MS = 105
 /** Quiet window after a flip; each inertia event extends it. */
 export const WHEEL_COOLDOWN_MS = 160
 const WHEEL_IDLE_COOLDOWN_MS = 260
-/** A new swipe during the quiet window: clearly bigger than the last event, and not tiny. */
-const NEW_IMPULSE_RATIO = 1.45
+/**
+ * A new swipe during the quiet window. Inertia slows down; fingers that swipe again speed up. So compare the
+ * latest IMPULSE_SPAN events with the IMPULSE_SPAN before them: a new swipe when the latest ones all go the
+ * same way, each is bigger than every one before them, together they are NEW_IMPULSE_RATIO x the travel of
+ * the ones before, and the latest is over NEW_IMPULSE_MIN px. Only after the travel of 3 events in a row
+ * fell to IMPULSE_ARM_RATIO of its peak, or one event fell to IMPULSE_DROP_RATIO of the peak's mean (a
+ * swipe that is still speeding up is the same swipe).
+ * Sizes are per 16 ms (an event 32 ms after the last counts half), so an event that Chrome merged from two
+ * frames is not a jump. macOS inertia jitters ±30%: one big event is noise; three that all beat the three
+ * before, by 1.8x in sum, are fingers.
+ */
+const IMPULSE_SPAN = 3
+/** Event sizes are compared per frame of this length. */
+const FRAME_MS = 16
+const NEW_IMPULSE_RATIO = 1.8
 const NEW_IMPULSE_MIN = 14
+const IMPULSE_ARM_RATIO = 0.5
+const IMPULSE_DROP_RATIO = 0.35
 
 const RUBBER = 0.55
 const EPS = 0.0005
@@ -223,10 +246,17 @@ type WheelGesture = {
     startPos: number
     baseIndex: number
     travel: number
+    /** Time stamp of the latest event (any event, in a gesture or in the quiet window). */
     lastT: number
-    lastAbsDx: number
     cooldownUntil: number
     samples: Sample[]
+    /** The latest events, newest last (at most 2 x IMPULSE_SPAN). */
+    recent: Array<{ dx: number; t: number; size: number }>
+    /** Largest travel of IMPULSE_SPAN events in a row since the gesture began, and whether the stream has since fallen to half of it. */
+    peak: number
+    armed: boolean
+    /** The last lift that sprang back: taken back when a later event proves the fingers never lifted. */
+    lifted: { startPos: number; baseIndex: number; travel: number; samples: Sample[] } | null
 }
 
 export function createGlassPager(options: GlassPagerOptions): GlassPager {
@@ -246,7 +276,8 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
     let decay: Decay | null = null
     let drag: Drag | null = null
     const wheel: WheelGesture = {
-        active: false, startPos: 0, baseIndex: 0, travel: 0, lastT: 0, lastAbsDx: 0, cooldownUntil: 0, samples: [],
+        active: false, startPos: 0, baseIndex: 0, travel: 0, lastT: 0, cooldownUntil: 0, samples: [],
+        recent: [], peak: 0, armed: true, lifted: null,
     }
 
     const maxIdx = () => count - 1
@@ -305,6 +336,7 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
     function pointerDown(x: number, y: number, source: PointerSource = 'touch'): boolean {
         if (source === 'touch' && x <= EDGE_RESERVE_PX) return false
         const t = clock()
+        wheel.lifted = null
         // A drag during a glide decides relative to the glide's target page (rule 4), like the trackpad.
         const baseIndex = glideBase()
         // A press stops the glide where it is; release finishes it if no drag happens (rule 6).
@@ -391,20 +423,100 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
         dragging = false
     }
 
-    function wheelInput(deltaX: number): void {
+    /** The event's time stamp when it is usable (same clock, not in the future); else the time of the call. */
+    function eventTime(timeStamp: number | undefined): number {
+        const now = clock()
+        if (timeStamp === undefined || !Number.isFinite(timeStamp) || timeStamp <= 0 || timeStamp > now + 1) return now
+        // Never earlier than the event before it: the gesture's own time only moves forward.
+        return Math.max(timeStamp, wheel.lastT)
+    }
+
+    /** Remember an event for the new-swipe test. */
+    function noteEvent(dx: number, t: number): void {
+        // Size per 16 ms frame: a merged event (two frames, 32 ms after the last one) counts as one frame's worth.
+        const prev = wheel.recent[wheel.recent.length - 1]
+        const gap = prev ? clamp(t - prev.t, FRAME_MS, 4 * FRAME_MS) : FRAME_MS
+        const size = (Math.abs(dx) * FRAME_MS) / gap
+        wheel.recent.push({ dx, t, size })
+        if (wheel.recent.length > 2 * IMPULSE_SPAN) wheel.recent.shift()
+        // Travel of the latest IMPULSE_SPAN events: one merged frame does not make a peak or a slowdown.
+        let level = 0
+        for (const e of wheel.recent.slice(-IMPULSE_SPAN)) level += e.size
+        if (level > wheel.peak) wheel.peak = level
+        else if (level <= wheel.peak * IMPULSE_ARM_RATIO) wheel.armed = true
+        // One sharp drop (fingers that stopped): further below the mean than ±30% jitter can reach.
+        else if (size <= (wheel.peak / IMPULSE_SPAN) * IMPULSE_DROP_RATIO) wheel.armed = true
+    }
+
+    /** The latest events speed up against the ones before them (see NEW_IMPULSE_RATIO). */
+    function isNewImpulse(): boolean {
+        const r = wheel.recent
+        if (!wheel.armed || r.length < 2 * IMPULSE_SPAN) return false
+        const before = r.slice(0, IMPULSE_SPAN).map((e) => e.size)
+        const latest = r.slice(IMPULSE_SPAN)
+        const sign = Math.sign(latest[0].dx)
+        if (latest.some((e) => Math.sign(e.dx) !== sign)) return false
+        const sizes = latest.map((e) => e.size)
+        const sum = (v: number[]) => v.reduce((a, b) => a + b, 0)
+        return Math.min(...sizes) > Math.max(...before)
+            && sum(sizes) >= NEW_IMPULSE_RATIO * sum(before)
+            && Math.abs(latest[latest.length - 1].dx) > NEW_IMPULSE_MIN
+    }
+
+    function wheelInput(deltaX: number, timeStamp?: number): void {
         if (deltaX === 0) return
-        const t = clock()
-        const absDx = Math.abs(deltaX)
+        const t = eventTime(timeStamp)
+        const gap = t - wheel.lastT
+
+        // A lift that sprang back, then events that follow the last one closely in event time: the fingers
+        // never lifted (the main thread was busy and delivered them late). Take the lift back.
+        const lifted = wheel.lifted
+        wheel.lifted = null
+        if (!wheel.active && lifted && gap >= 0 && gap < WHEEL_IDLE_MS) {
+            if (glide) pos = currentGlidePos(t)
+            glide = null
+            decay = null
+            wheel.active = true
+            wheel.startPos = lifted.startPos
+            wheel.baseIndex = lifted.baseIndex
+            wheel.travel = lifted.travel
+            wheel.samples = lifted.samples
+            wheel.cooldownUntil = 0
+            dragging = true
+            noteEvent(deltaX, t)
+            applyWheel(deltaX, t)
+            return
+        }
+
+        noteEvent(deltaX, t)
         if (!wheel.active && t < wheel.cooldownUntil) {
-            const isNewImpulse = absDx > wheel.lastAbsDx * NEW_IMPULSE_RATIO && absDx > NEW_IMPULSE_MIN
-            wheel.lastAbsDx = absDx
-            if (!isNewImpulse) {
+            if (!isNewImpulse()) {
+                // Inertia (or noise): it only extends the quiet window.
+                wheel.lastT = t
                 wheel.cooldownUntil = t + WHEEL_COOLDOWN_MS
                 return
             }
+            // A new swipe: it started with the first of the latest events.
+            const events = wheel.recent.slice(IMPULSE_SPAN)
+            wheel.recent = []
+            wheel.cooldownUntil = 0
+            for (const e of events) {
+                if (!wheel.active && e.t < wheel.cooldownUntil) {
+                    // It flipped before the last of them: the rest belong to the same swipe.
+                    wheel.cooldownUntil = e.t + WHEEL_COOLDOWN_MS
+                    continue
+                }
+                applyWheel(e.dx, e.t)
+            }
+            for (const e of events) noteEvent(e.dx, e.t)
+            return
         }
-        wheel.lastAbsDx = absDx
+        applyWheel(deltaX, t)
+    }
 
+    /** An event that moves the page: starts a gesture when none is on, and flips once it is far or fast enough. */
+    function applyWheel(deltaX: number, t: number): void {
+        const absDx = Math.abs(deltaX)
         if (!wheel.active) {
             if (glide) pos = currentGlidePos(t)
             wheel.active = true
@@ -413,11 +525,11 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
             wheel.travel = 0
             wheel.samples = []
             wheel.lastT = t
+            wheel.peak = 0
             glide = null
             decay = null
             dragging = true
         }
-
         wheel.travel -= deltaX
         placeWithRubber(wheel.startPos - wheel.travel / width)
         pushSample(wheel.samples, wheel.travel, t)
@@ -432,6 +544,8 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
         if (far || flicked) {
             endWheel()
             wheel.cooldownUntil = t + WHEEL_COOLDOWN_MS
+            // The swipe goes on (fingers, then inertia): no new swipe until it has slowed down.
+            wheel.armed = false
             animateTo(clamp(wheel.baseIndex + (travel < 0 ? 1 : -1), 0, maxIdx()), -v / width, t, true)
         }
     }
@@ -446,6 +560,11 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
         const quick = Math.abs(v) >= WHEEL_FLICK_VELOCITY && Math.abs(travel) >= WHEEL_MIN_FLICK_PX
         if (far || quick) to = clamp(wheel.baseIndex + (travel < 0 ? 1 : -1), 0, maxIdx())
         wheel.cooldownUntil = t + WHEEL_IDLE_COOLDOWN_MS
+        wheel.armed = true
+        // Sprang back: keep the gesture, in case late events show the fingers were still moving.
+        wheel.lifted = to === wheel.baseIndex
+            ? { startPos: wheel.startPos, baseIndex: wheel.baseIndex, travel, samples: wheel.samples }
+            : null
         animateTo(to, -v / width, t, true)
     }
 
@@ -454,6 +573,7 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
     function key(delta: -1 | 1): void {
         const t = clock()
         if (drag || wheel.active) return
+        wheel.lifted = null
         if (glide) pos = currentGlidePos(t)
         animateTo(clamp(glideBase() + delta, 0, maxIdx()), 0, t)
     }
@@ -461,6 +581,7 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
     function goTo(index: number): void {
         const t = clock()
         if (drag) return
+        wheel.lifted = null
         if (wheel.active) endWheel()
         if (glide) pos = currentGlidePos(t)
         animateTo(index, 0, t)
@@ -468,6 +589,7 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
 
     function jump(index: number): void {
         drag = null
+        wheel.lifted = null
         if (wheel.active) endWheel()
         dragging = false
         glide = null
@@ -526,6 +648,8 @@ export function createGlassPager(options: GlassPagerOptions): GlassPager {
 
         // Never rest between two pages (rule 6).
         if (!dragging && !drag && !glide && Math.abs(pos - Math.round(pos)) > EPS) animateTo(nearest(pos), 0, t)
+        // A press that stopped a glide within EPS of a page: stand on the page itself.
+        else if (!dragging && !drag && !glide && pos >= 0 && pos <= maxIdx() && pos !== Math.round(pos)) pos = Math.round(pos)
 
         return state()
     }
