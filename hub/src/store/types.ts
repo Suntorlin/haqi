@@ -523,3 +523,18 @@ export type StoredEmployeeReview = {
     createdAt: number
     reviewedAt: number | null
 }
+
+/** A report on show in the gallery. expiresAt null = until removed; starredAt set = starred, never expires. */
+export type StoredGalleryEntry = {
+    reportId: string
+    namespace: string
+    addedAt: number
+    expiresAt: number | null
+    starredAt: number | null
+}
+
+/** A report as the gallery lists it: the report without its full markdown, plus its gallery entry. */
+export type StoredGalleryReport = {
+    entry: StoredGalleryEntry
+    report: StoredReport
+}

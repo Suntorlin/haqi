@@ -30,6 +30,7 @@ import {
     loadPreviewPage,
     loadReviewLoopDetailPage,
     loadReviewLoopsIndexPage,
+    loadGalleryPage,
     loadScheduledDetailPage,
     loadSessionChat,
     loadSettingsPage
@@ -125,6 +126,7 @@ const NewTaskForm = lazy(() => loadNewTaskForm().then((m) => ({ default: m.NewTa
 const MemoryPage = lazyRouteComponent(loadMemoryPage, 'MemoryPage')
 const SettingsPage = lazyRouteComponent(loadSettingsPage)
 const ScheduledDetailPage = lazyRouteComponent(loadScheduledDetailPage)
+const GalleryPage = lazyRouteComponent(loadGalleryPage)
 const EmployeeDetailPage = lazyRouteComponent(loadEmployeeDetailPage)
 const GroupDetailPage = lazyRouteComponent(loadGroupDetailPage)
 const FilesPage = lazyRouteComponent(loadFilesPage)
@@ -1918,6 +1920,19 @@ const scheduledDetailRoute = createRoute({
     component: ScheduledDetailPage,
 })
 
+/** The report gallery. The page reads the picked report from the child route and shows it itself. */
+const galleryRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/gallery',
+    component: GalleryPage,
+})
+
+const galleryDetailRoute = createRoute({
+    getParentRoute: () => galleryRoute,
+    path: '$reportId',
+    component: () => null,
+})
+
 const employeesRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/employees',
@@ -2007,6 +2022,9 @@ export const routeTree = rootRoute.addChildren([
     employeesRoute.addChildren([
         employeesIndexRoute,
         employeeDetailRoute,
+    ]),
+    galleryRoute.addChildren([
+        galleryDetailRoute,
     ]),
     settingsRoute,
 ])

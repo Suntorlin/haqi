@@ -995,3 +995,46 @@ export type VisibilityPayload = {
 }
 
 export type SyncEvent = ProtocolSyncEvent
+
+/** A report on show in the gallery (GET /api/gallery). Paths are on the hub; the share link opens while on show. */
+export type GalleryItem = {
+    reportId: string
+    sessionId: string | null
+    title: string
+    status: string
+    createdAt: number
+    updatedAt: number
+    hasPage: boolean
+    /** The report's first paragraph: its conclusion. */
+    lead: string | null
+    /** The key number of its first stats block. */
+    keyStat: { value: string; label: string } | null
+    /** The report's first image, when it has one. */
+    coverPath: string | null
+    sharePath: string
+    shareUrl: string
+    addedAt: number
+    /** null = on show until removed. */
+    expiresAt: number | null
+    /** Set = starred: on show whatever the period says. */
+    starredAt: number | null
+}
+
+export type GalleryResponse = { items: GalleryItem[] }
+
+/** A recent report that can go into the gallery. */
+export type GalleryCandidate = {
+    reportId: string
+    title: string
+    status: string
+    createdAt: number
+    updatedAt: number
+    lead: string | null
+    keyStat: { value: string; label: string } | null
+    inGallery: boolean
+}
+
+export type GalleryCandidatesResponse = { candidates: GalleryCandidate[] }
+
+/** Change a gallery entry. expiresInDays: null = until removed; left out = keep. */
+export type GalleryEntryInput = { expiresInDays?: number | null; starred?: boolean }

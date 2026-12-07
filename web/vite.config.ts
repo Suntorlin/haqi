@@ -47,6 +47,11 @@ export default defineConfig({
             '/socket.io': {
                 target: hubTarget,
                 ws: true
+            },
+            // Report share pages: the app shows them in frames (turn pages, the gallery reader).
+            '/share': {
+                target: hubTarget,
+                changeOrigin: true
             }
         }
     },

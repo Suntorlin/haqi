@@ -27,6 +27,7 @@ import { createMemoryRoutes } from './routes/memory'
 import { createMemoriesRoutes } from './routes/memories'
 import { createReportsRoutes } from './routes/reports'
 import { createPublicReportsRoutes } from './routes/publicReports'
+import { createGalleryRoutes } from './routes/gallery'
 import { createReportNotesRoutes } from './routes/reportNotes'
 import type { ReportPublicBaseUrlSettings } from '../config/reportPublicBaseUrl'
 import { createSessionTaskRoutes } from './routes/sessionTasks'
@@ -181,6 +182,11 @@ function createWebApp(options: {
         dataDir: options.dataDir,
         fallbackPublicUrl: options.fallbackPublicUrl,
         getHandoffService: () => options.getSyncEngine()?.getHandoffService() ?? null
+    }))
+
+    app.route('/api', createGalleryRoutes({
+        store: options.store,
+        getReportPublicBaseUrl: () => reportPublicBaseUrlState.value
     }))
 
     app.route('/api', createReportNotesRoutes({ store: options.store, getSyncEngine: options.getSyncEngine }))
