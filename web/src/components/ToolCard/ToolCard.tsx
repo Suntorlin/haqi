@@ -742,12 +742,8 @@ function ToolCardInner(props: ToolCardProps) {
     })()
 
     return (
-        <Card
-            className={cn(
-                'overflow-hidden',
-                chatContext.layout === 'social' && 'bg-transparent'
-            )}
-        >
+        // A white card on the canvas (Spaces 7); a transparent card would show only its shadow as a grey band.
+        <Card className="overflow-hidden">
             <CardHeader className={cn('space-y-0', isCompact ? 'p-3' : 'p-3')}>
                 {isCompact ? (
                     isTurnChangesTool ? (

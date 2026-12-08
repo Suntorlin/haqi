@@ -31,7 +31,7 @@ export function RoundCard({ round, isLatest }: { round: ReviewRound; isLatest: b
     const actionVariant = verdictAction ? verdictActionVariant[verdictAction] : undefined
 
     return (
-        <Card className={cn('min-w-0 overflow-hidden', isLatest && 'border-[var(--social-fg-subtle)]')}>
+        <Card className={cn('min-w-0 overflow-hidden', isLatest && 'ring-1 ring-[var(--social-control-border)]')}>
             {/* Header */}
             <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-[var(--social-divider)] bg-[var(--social-muted)] px-4 py-3">
                 <span className="shrink-0 text-body font-semibold text-[var(--social-fg)]">{t('loops.round.title', { n: round.round })}</span>

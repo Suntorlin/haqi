@@ -512,7 +512,7 @@ export function SocialAssistantMessage() {
         <MessagePrimitive.Root ref={rootRef} className="group/turn flex min-w-0 max-w-full flex-col gap-2" data-happy-message-id={messageId} data-sz-item="">
             {separatorAt !== undefined ? <ChatTimeSeparator at={separatorAt} /> : null}
             {/* One-to-one chat: no avatar beside replies, the header already shows who this is. */}
-            <div className="flex min-w-0 flex-col gap-2 overflow-x-hidden">
+            <div className="-mx-4 flex min-w-0 flex-col gap-2 overflow-x-hidden px-4">
                 {isCliOutput ? (
                     <CliOutputBlock text={content.find((part) => part.type === 'text')?.text ?? ''} />
                 ) : isRunning ? (

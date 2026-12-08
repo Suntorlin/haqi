@@ -33,8 +33,8 @@ export function HappyAssistantMessage() {
         return parts.length > 0 && parts.every((part) => part.type === 'tool-call')
     })
     const rootClass = toolOnly
-        ? 'py-1 min-w-0 max-w-full overflow-x-hidden'
-        : 'px-1 min-w-0 max-w-full overflow-x-hidden'
+        ? '-mx-4 min-w-0 overflow-x-hidden px-4 py-1'
+        : '-mx-4 min-w-0 overflow-x-hidden px-5'
 
     if (isCliOutput) {
         return (
