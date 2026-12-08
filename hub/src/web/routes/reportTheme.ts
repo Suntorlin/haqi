@@ -28,7 +28,7 @@ export const REPORT_CSS = String.raw`
 --hint-bg:#2d2614;--hint-fg:#f3dc9b;--note:#3a3216;--mark:#2b2614;--accent:#c9a23f;
 --ok-bg:#163a26;--ok-fg:#8fe0b0;--warn-bg:#3a2c10;--warn-fg:#f4c46a;--bad-bg:#3d1a1d;--bad-fg:#ff9aa1;--info-bg:#18264a;--info-fg:#9cb8ff;
 --pri-bg:#f2f2f5;--pri-fg:#111114;--shadow:0 0 0 .5px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.35)}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
+*{box-sizing:border-box}html{scroll-behavior:smooth}button{padding:0}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/24px -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"PingFang SC","Noto Sans CJK SC",sans-serif;-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration-color:var(--muted);text-underline-offset:2px}
 .layout{max-width:900px;margin:0 auto;padding:40px 24px 120px}
@@ -223,7 +223,7 @@ html.embed .tw{margin-right:0;padding-right:0}
 .decbar .dst{flex:1;min-width:120px;font-size:13px;color:var(--muted);line-height:20px}
 .decbar .btn{min-height:40px}
 /* contents on a phone: a sticky bar names the part you are reading; tap it for the list */
-.secbar{display:none;position:sticky;top:0;z-index:15;background:color-mix(in srgb,var(--card) 92%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line2)}
+.secbar{display:none;position:sticky;top:0;z-index:15;background:color-mix(in srgb,var(--card) 92%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:inset 0 -1px 0 var(--line2)}
 .secbar>button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 16px;border:0;background:none;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;text-align:left}
 .secbar>button b{flex:1;min-width:0;font-weight:500;font-size:15px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:24px}
 .secbar>button::after{content:"";width:8px;height:8px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);margin-top:-4px}

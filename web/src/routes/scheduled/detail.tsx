@@ -190,7 +190,7 @@ export default function ScheduledDetailPage() {
             )}
             <div className="min-h-0 flex-1 overflow-y-auto">
                 {/* Wide desktop panes put the run history beside the settings, so it shows without scrolling. */}
-                <div className="mx-auto w-full max-w-content px-4 pb-10 pt-4 xl:grid xl:max-w-[1240px] xl:grid-cols-2 xl:items-start xl:gap-6 xl:px-6">
+                <div className="mx-auto w-full max-w-content px-5 pb-10 pt-4 xl:grid xl:max-w-[1240px] xl:grid-cols-2 xl:items-start xl:gap-6 xl:px-6">
                     <div className="flex flex-col gap-5">
                         <div className="flex flex-col gap-2">
                             <div className="flex gap-2">
