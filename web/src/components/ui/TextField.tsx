@@ -20,10 +20,10 @@ export const TextField = React.forwardRef<HTMLInputElement, TextFieldProps>(
     ({ variant = 'field', leading, trailing, invalid, className, wrapperClassName, ...props }, ref) => (
         <div
             className={cn(
-                'flex h-11 min-w-0 items-center gap-1.5 transition-shadow duration-150 focus-within:ring-2 focus-within:ring-[var(--social-fg-subtle)]',
+                'flex h-11 min-w-0 items-center gap-2 transition-shadow duration-150 focus-within:ring-2 focus-within:ring-[var(--social-fg-subtle)]',
                 variant === 'pill'
-                    ? 'rounded-full bg-[var(--social-muted)] pl-4 pr-1.5'
-                    : 'rounded-xl border bg-[var(--social-surface)] pl-3.5 pr-1.5',
+                    ? 'rounded-full bg-[var(--social-muted)] pl-4 pr-2'
+                    : 'rounded-xl border bg-[var(--social-surface)] pl-4 pr-2',
                 variant === 'field' && (invalid ? 'border-[var(--social-danger)]' : 'border-[var(--social-border)]'),
                 props.disabled && 'opacity-50',
                 wrapperClassName
@@ -40,7 +40,7 @@ export const TextField = React.forwardRef<HTMLInputElement, TextFieldProps>(
                 )}
                 {...props}
             />
-            {trailing ? <span className="flex shrink-0 items-center gap-0.5">{trailing}</span> : null}
+            {trailing ? <span className="flex shrink-0 items-center gap-1">{trailing}</span> : null}
         </div>
     )
 )

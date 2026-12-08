@@ -189,7 +189,7 @@ export default function EmployeesListPage(props: {
     const panel = variant === 'panel'
 
     return (
-        <div className="flex h-full min-h-0 flex-col bg-[var(--social-surface)]">
+        <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
             <MobilePageHeader
                 contentWidth={!panel}
                 title={t('employees.title')}

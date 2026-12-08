@@ -108,7 +108,7 @@ function A(props: ComponentPropsWithoutRef<'a'>) {
 }
 
 function Paragraph(props: ComponentPropsWithoutRef<'p'>) {
-    return <p {...props} className={cn('aui-md-p leading-relaxed break-words [overflow-wrap:anywhere]', props.className)} />
+    return <p {...props} className={cn('aui-md-p leading-6 break-words [overflow-wrap:anywhere]', props.className)} />
 }
 
 function Blockquote(props: ComponentPropsWithoutRef<'blockquote'>) {
