@@ -1,7 +1,7 @@
 /**
  * The one look of every HAQI report: the markdown share page uses it, and a full HTML page links it from
- * /share/r/_kit/report.css and /share/r/_kit/report.js. A page is a white document card on a grey ground, with a
- * table of contents beside it once it has three sections. Every block takes a note; the reader copies the
+ * /share/r/_kit/report.css and /share/r/_kit/report.js. A page sits on the reading canvas (Spaces 7, v1.2.2: white,
+ * dark #1c1c1f; no card), with a table of contents beside it once it has three sections. Every block takes a note; the reader copies the
  * notes and the picked decisions back to the agent in one go.
  */
 
@@ -11,19 +11,19 @@ export const REPORT_KIT_JS_PATH = '/share/r/_kit/report.js'
 // Keep this CSS ASCII: the bundler writes other characters of a String.raw template as \u escapes, which CSS reads wrong.
 export const REPORT_CSS = String.raw`
 :root{color-scheme:light dark;
---bg:#f2f2f4;--card:#fff;--fg:#111114;--fg2:#3c3c43;--muted:#68686f;--line:#e4e4e9;--line2:#f0f0f2;
+--bg:#fff;--card:#fff;--fg:#111114;--fg2:#3c3c43;--muted:#68686f;--line:#e4e4e9;--line2:#f0f0f2;
 --soft:#efeff3;--soft2:#efeff3;--hover:#f8f8f9;--code:#efeff3;
 --hint-bg:#fff8e1;--hint-fg:#5b4a14;--note:#fff1b8;--mark:#fff6d6;--accent:#ffd166;
 --ok-bg:#cdebd8;--ok-fg:#106d3f;--warn-bg:#fdecc8;--warn-fg:#a33a0d;--bad-bg:#fde2e4;--bad-fg:#b42639;--info-bg:#e3ecff;--info-fg:#1f4fbf;
 --pri-bg:#111114;--pri-fg:#ffffff;--shadow:0 1px 3px rgba(20,20,40,.04),0 10px 30px rgba(20,20,40,.06)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){
---bg:#0c0c0e;--card:#1c1c1f;--fg:#f2f2f5;--fg2:#d4d4da;--muted:#a6a6ae;--line:#34343a;--line2:#2a2a2f;
+--bg:#1c1c1f;--card:#1c1c1f;--fg:#f2f2f5;--fg2:#d4d4da;--muted:#a6a6ae;--line:#34343a;--line2:#2a2a2f;
 --soft:#2a2a2f;--soft2:#34343a;--hover:#2a2a2f;--code:#2a2a2f;
 --hint-bg:#2d2614;--hint-fg:#f3dc9b;--note:#3a3216;--mark:#2b2614;--accent:#c9a23f;
 --ok-bg:#163a26;--ok-fg:#8fe0b0;--warn-bg:#3a2c10;--warn-fg:#f4c46a;--bad-bg:#3d1a1d;--bad-fg:#ff9aa1;--info-bg:#18264a;--info-fg:#9cb8ff;
 --pri-bg:#f2f2f5;--pri-fg:#111114;--shadow:0 0 0 .5px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.35)}}
 :root[data-theme=dark]{
---bg:#0c0c0e;--card:#1c1c1f;--fg:#f2f2f5;--fg2:#d4d4da;--muted:#a6a6ae;--line:#34343a;--line2:#2a2a2f;
+--bg:#1c1c1f;--card:#1c1c1f;--fg:#f2f2f5;--fg2:#d4d4da;--muted:#a6a6ae;--line:#34343a;--line2:#2a2a2f;
 --soft:#2a2a2f;--soft2:#34343a;--hover:#2a2a2f;--code:#2a2a2f;
 --hint-bg:#2d2614;--hint-fg:#f3dc9b;--note:#3a3216;--mark:#2b2614;--accent:#c9a23f;
 --ok-bg:#163a26;--ok-fg:#8fe0b0;--warn-bg:#3a2c10;--warn-fg:#f4c46a;--bad-bg:#3d1a1d;--bad-fg:#ff9aa1;--info-bg:#18264a;--info-fg:#9cb8ff;
@@ -37,7 +37,8 @@ nav.toc{position:sticky;top:24px;align-self:start;font-size:13px;max-height:calc
 nav.toc a{display:block;color:var(--muted);text-decoration:none;padding:4px 12px;border-radius:8px}
 nav.toc a:hover,nav.toc a.on{background:var(--soft2);color:var(--fg)}
 nav.toc .cnt{float:right;background:var(--accent);color:#111114;border-radius:999px;padding:0 8px;font-size:12px;line-height:20px}
-.doc{background:var(--card);border-radius:24px;box-shadow:var(--shadow);padding:40px 48px;min-width:0}
+/* reading canvas: the document is the page itself, not a card on a ground */
+.doc{background:none;border-radius:0;box-shadow:none;padding:40px 48px;min-width:0}
 h1{font-weight:400;font-size:20px;line-height:32px;letter-spacing:0;margin:0 0 12px}
 h2{font-weight:500;font-size:16px;letter-spacing:0;margin:48px 0 8px;padding-top:8px;border-top:1px solid var(--line2);line-height:24px}
 h3{font-weight:500;font-size:16px;margin:28px 0 8px;line-height:24px}
@@ -205,10 +206,9 @@ tr.nrow td{border-top:0;padding:0 0 8px}
 @media (hover:none) and (max-width:900px){.doc{padding:24px 16px 24px}.tw{margin-right:0;padding-right:0}}
 
 /* embedded in the app (?embed=1): no ground, card, contents or note bar; the app frames it */
-html.embed{--card:#fff}html.embed[data-theme=dark]{--card:#09090b}
-@media (prefers-color-scheme:dark){html.embed:not([data-theme=light]){--card:#09090b}}
-html.embed body{background:var(--card)}
-html.embed .layout,html.embed .layout.has-toc{display:block;max-width:none;padding:0 16px 24px}
+/* transparent: the page shows the app's reading canvas through the frame, so no second ground shows (Spaces 7) */
+html.embed,html.embed body{background:transparent}
+html.embed .layout,html.embed .layout.has-toc{display:block;max-width:none;padding:0 16px}
 html.embed nav.toc{display:none}
 /* inside the app: the frame grows with the page, and like the app it shows no scrollbars; tables and code still scroll sideways */
 html.embed,html.embed *{scrollbar-width:none}
@@ -250,8 +250,9 @@ if(EMBED)Array.prototype.forEach.call(document.querySelectorAll('a[href^="#"]'),
 var doc=document.querySelector('.doc');if(!doc)return;
 // the app sizes its frame to the page and takes quotes into its composer
 function toApp(msg){try{parent.postMessage(msg,'*')}catch(e){}}
-if(EMBED){var postH=function(){toApp({type:'haqi-report-height',h:Math.ceil(document.documentElement.scrollHeight)})};
-  if(window.ResizeObserver)new ResizeObserver(postH).observe(document.body);window.addEventListener('load',postH);postH();
+if(EMBED){var lastH=0,postH=function(){var h=Math.ceil(doc.getBoundingClientRect().bottom+(window.scrollY||0));if(h>0&&h!==lastH){lastH=h;toApp({type:'haqi-report-height',h:h})}};
+  // the document's own bottom: documentElement.scrollHeight never drops below the frame, so a short reply kept a blank tail
+  if(window.ResizeObserver)new ResizeObserver(postH).observe(doc);window.addEventListener('load',postH);postH();
   // the frame holds the wheel and the keys: pass sideways swipes and arrow keys to the app, which flips pages
   if(!window.__haqiFrameBridge){window.__haqiFrameBridge=1;
   var sideScroll=function(el,dx){for(;el&&el!==document.body&&el.nodeType===1;el=el.parentElement){if(el.scrollWidth>el.clientWidth+1){var ox=getComputedStyle(el).overflowX;if((ox==='auto'||ox==='scroll')&&(dx<0?el.scrollLeft>0:el.scrollLeft+el.clientWidth<el.scrollWidth-1))return true}}return false};
@@ -552,7 +553,8 @@ render();
 export const EMBED_PAGE_JS = String.raw`(function(){
 function toApp(m){try{parent.postMessage(m,'*')}catch(e){}}
 var st=document.createElement('style');st.textContent='html,html *{scrollbar-width:none}html ::-webkit-scrollbar{display:none;width:0;height:0}html{overflow-y:hidden}';(document.head||document.documentElement).appendChild(st);
-var last=0;function postH(){var h=Math.min(200000,Math.ceil(document.documentElement.scrollHeight));if(Math.abs(h-last)>1){last=h;toApp({type:'haqi-report-height',h:h})}}
+var last=0;function contentH(){var b=document.body;if(!b)return document.documentElement.scrollHeight;var cs=getComputedStyle(b);return b.getBoundingClientRect().bottom+(window.scrollY||0)+(parseFloat(cs.marginBottom)||0)}
+function postH(){var h=Math.min(200000,Math.ceil(contentH()));if(h>0&&Math.abs(h-last)>1){last=h;toApp({type:'haqi-report-height',h:h})}}
 if(window.ResizeObserver){var ro=new ResizeObserver(postH);ro.observe(document.documentElement);if(document.body)ro.observe(document.body)}
 window.addEventListener('load',postH);document.addEventListener('DOMContentLoaded',postH);postH();
 Array.prototype.forEach.call(document.images||[],function(im){if(!im.complete)im.addEventListener('load',postH)});
