@@ -22,7 +22,7 @@ export const DialogContent = React.forwardRef<
         <DialogPrimitive.Content
             ref={ref}
             className={cn(
-                'app-dialog-content fixed left-1/2 top-1/2 z-[80] w-[calc(100vw-24px)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-[var(--social-muted)] p-4 shadow-[var(--shadow-float)]',
+                'app-dialog-content fixed left-1/2 top-1/2 z-[80] w-[calc(100vw-24px)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-[var(--social-surface)] p-4 shadow-[var(--shadow-float)]',
                 className
             )}
             onPointerDownOutside={(event) => {
