@@ -118,6 +118,7 @@
     --social-surface: #ffffff;         /* --bg-surface: cards, sheets, menus, inputs */
     --social-muted: rgba(17, 17, 20, 0.07);   /* --bg-fill: pill inputs, segmented track, secondary buttons */
     --social-hover: rgba(17, 17, 20, 0.04);   /* row hover / press */
+    --social-selected: #ffffff;        /* the open row in a list on the canvas: a white card, secondary text keeps 4.95:1 */
     --social-border: rgba(17, 17, 20, 0.1);   /* --border-hairline */
     --social-divider: rgba(17, 17, 20, 0.1);
     --social-control-border: #8a8a91;  /* --border-control: text-field edge (3:1) */
@@ -187,6 +188,7 @@
     --social-surface: #1c1c1f;
     --social-muted: rgba(255, 255, 255, 0.06);
     --social-hover: rgba(255, 255, 255, 0.05);
+    --social-selected: rgba(255, 255, 255, 0.06);
     --social-border: rgba(255, 255, 255, 0.09);
     --social-divider: rgba(255, 255, 255, 0.09);
     --social-control-border: #7c7c84;
@@ -684,9 +686,12 @@ html.social-app {
     }
 }
 
-.social-pressable:active,
-.social-pressable[aria-current="page"] {
+.social-pressable:active {
     background-color: var(--social-muted);
+}
+
+.social-pressable[aria-current="page"] {
+    background-color: var(--social-selected);
 }
 
 /* Matte orb avatars: dim a little more on dark backgrounds; offline sessions fade out. */

@@ -596,7 +596,7 @@ function SessionItem(props: {
                 {isFeed ? (
                     <FeedRow
                         {...longPressHandlers}
-                        className={cn('session-list-item focus-visible:outline-none', sortable && 'max-lg:pr-12', waitingTotal > 0 && 'bg-[var(--social-muted)]/60')}
+                        className={cn('session-list-item focus-visible:outline-none', sortable && 'max-lg:pr-12', waitingTotal > 0 && 'bg-[var(--social-surface)]/60')}
                         style={{ WebkitTouchCallout: 'none' }}
                         aria-current={selected ? 'page' : undefined}
                         avatar={(
@@ -631,7 +631,7 @@ function SessionItem(props: {
                     <button
                         type="button"
                         {...longPressHandlers}
-                        className={`session-list-item flex w-full flex-col text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg)] select-none ${isCompact ? 'gap-1 px-3 py-2' : 'gap-2 px-3 py-3'} ${selected ? 'bg-[var(--social-muted)]' : ''}`}
+                        className={`session-list-item flex w-full flex-col text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--social-fg)] select-none ${isCompact ? 'gap-1 px-3 py-2' : 'gap-2 px-3 py-3'} ${selected ? 'bg-[var(--social-selected)]' : ''}`}
                         style={{ WebkitTouchCallout: 'none' }}
                         aria-current={selected ? 'page' : undefined}
                     >
@@ -945,7 +945,7 @@ function FamilyChildRow(props: {
                 aria-current={props.selected ? 'page' : undefined}
                 className={cn(
                     'flex w-full items-center gap-2 border-l-2 border-[var(--social-border)] py-2 pl-3 pr-2 text-left text-footnote transition-colors hover:bg-[var(--social-hover)]',
-                    props.selected && 'bg-[var(--social-muted)]',
+                    props.selected && 'bg-[var(--social-selected)]',
                     (child.state === 'done' || child.state === 'idle' || child.state === 'stopped') && !props.selected && 'text-[var(--social-fg-muted)]'
                 )}
             >
