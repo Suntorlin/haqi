@@ -220,13 +220,15 @@ describe('rule 3: glide curve and duration', () => {
         expect(easeGlide(1)).toBe(1)
     })
 
-    it('times the glide from distance and speed, within 280–820 ms', () => {
+    it('times the glide from distance and speed, within 220–520 ms', () => {
         expect(glideMs(10, 3000)).toBe(GLIDE_MIN_MS)
         expect(glideMs(1200, 100)).toBe(GLIDE_MAX_MS)
         // 300 px at 1500 px/s: 1.55 x 300 / 1.5 = 310 ms.
         expect(glideMs(300, 1500)).toBe(310)
-        // A slower release glides longer.
-        expect(glideMs(300, 100)).toBeGreaterThan(glideMs(300, 1500))
+        // A slower release glides longer (above the 1500 px/s floor).
+        expect(glideMs(300, 1500)).toBeGreaterThan(glideMs(300, 3000))
+        // Below the floor every release glides as if at 1500 px/s.
+        expect(glideMs(300, 100)).toBe(glideMs(300, 1500))
     })
 
     it('a key flip takes a fixed time', () => {
@@ -283,7 +285,8 @@ describe('rule 4: a new swipe during a glide', () => {
         const t = setup()
         swipe(t, -150, { steps: 6, ms: 16 })
         t.pager.touchEnd()
-        t.run(48)
+        // Still in the first half of the (now quicker) glide when the second swipe starts.
+        t.run(32)
         expect(t.pager.state().position).toBeLessThan(0.5)
         swipe(t, -150, { steps: 6, ms: 16 })
         t.pager.touchEnd()
