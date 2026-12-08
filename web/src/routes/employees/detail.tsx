@@ -58,7 +58,8 @@ function OverviewSection(props: {
             <ListGroup>
                 <ListRow
                     title={t('employees.detail.active')}
-                    subtitle={t(`employees.status.${employee.status}`)}
+                    // The switch already says on / off; only a status the switch cannot show gets a subtitle (Spaces 12).
+                    subtitle={employee.status === 'active' || employee.status === 'paused' ? undefined : t(`employees.status.${employee.status}`)}
                     trailing={(
                         <Switch
                             checked={employee.status === 'active'}
@@ -485,7 +486,7 @@ export default function EmployeeDetailPage() {
                 <DesktopPaneHeader avatar={<Orb seed={employee.id} size={36} muted={employee.status !== 'active'} />} title={name} subtitle={employee.directory} />
             )}
             <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className="mx-auto w-full max-w-content px-4 pb-10 pt-4">
+                <div className="mx-auto w-full max-w-content px-5 pb-10 pt-4">
                     <div className="flex flex-col gap-5">
                         <div className="flex flex-col gap-2">
                             <TextField

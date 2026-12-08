@@ -257,7 +257,7 @@ export function MemoryPage() {
                         value={activeTag}
                         options={[{ value: '', label: t('memoryPage.tagAll') }, ...levelTags.map((tag) => ({ value: tag, label: `#${tag}` }))]}
                         onChange={setTagFilter}
-                        className="-mx-4 flex-nowrap overflow-x-auto px-4 py-2"
+                        className="-mx-5 flex-nowrap overflow-x-auto px-5 py-2"
                     />
                 ) : null}
                 {scopes.map((scope) => (
@@ -315,7 +315,7 @@ export function MemoryPage() {
                 onChange={setTab}
                 className={sticky
                     ? 'sticky top-0 z-10 -mx-4 flex-nowrap overflow-x-auto bg-[var(--social-canvas)] px-4 py-2 [scrollbar-width:none]'
-                    : '-mx-4 flex-nowrap overflow-x-auto px-4 py-2 [scrollbar-width:none]'}
+                    : '-mx-5 flex-nowrap overflow-x-auto px-5 py-2 [scrollbar-width:none]'}
             />
             {employees.length > 0 ? (
                 <ChoiceChips
@@ -327,7 +327,7 @@ export function MemoryPage() {
                         ...employees.map((employee) => ({ value: employee.id, label: `${employee.emoji ? `${employee.emoji} ` : ''}${employee.name}` }))
                     ]}
                     onChange={setEmployeeFilter}
-                    className="-mx-4 flex-nowrap overflow-x-auto px-4 py-2 [scrollbar-width:none]"
+                    className="-mx-5 flex-nowrap overflow-x-auto px-5 py-2 [scrollbar-width:none]"
                 />
             ) : null}
         </>
@@ -425,11 +425,11 @@ export function MemoryPage() {
             {isMobile ? <MobilePageHeader title={t('memoryPage.title')} subtitle={subtitle} actions={settingsButton} /> : null}
             {tab === 'graph' ? (
                 <div className="flex min-h-0 flex-1 flex-col">
-                    <div className="mx-auto w-full max-w-content px-4">
+                    <div className="mx-auto w-full max-w-content px-5">
                         {desktopTitle}
                         {chips(false)}
                     </div>
-                    <div className="min-h-0 flex-1 px-4 pb-4 pt-1">
+                    <div className="min-h-0 flex-1 px-5 pb-4 pt-1">
                         {memories.length === 0 ? empty : (
                             <Suspense fallback={<div className="flex h-full items-center justify-center text-footnote text-[var(--social-fg-muted)]">{t('memoryPage.graph.loading')}</div>}>
                                 <MemoryGraph memories={memories} links={links} onOpen={setOpenId} mobile={isMobile} />
@@ -445,7 +445,7 @@ export function MemoryPage() {
                             ? 'min-h-0 w-[44%] min-w-[400px] max-w-[600px] shrink-0 overflow-y-auto border-r border-[var(--social-border)]'
                             : 'min-h-0 flex-1 overflow-y-auto'}
                     >
-                        <div className={paneDetail ? 'px-5 pb-8' : 'mx-auto max-w-content px-4 pb-8'}>
+                        <div className={paneDetail ? 'px-5 pb-8' : 'mx-auto max-w-content px-5 pb-8'}>
                             {desktopTitle}
                             <div className="pt-1">
                                 <MobileSearchField value={search} onChange={setSearch} placeholder={t('memoryPage.search.placeholder')} />

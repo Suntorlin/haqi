@@ -102,14 +102,17 @@ export function ClaudeAccountRow({ api, machineId, selection, onChange, disabled
     const current = value ? profiles.find(p => p.id === value)?.email ?? value : machineDefaultLabel(t, machineLogin?.email)
 
     return (
-        <SettingsSelectRow
-            title={t('newSession.claudeAccount')}
-            subtitle={value ? undefined : failedHint}
-            valueLabel={current}
-            disabled={disabled}
-            options={options}
-            value={value}
-            onChange={(accountId) => onChange(accountId ? { accountId, automatic: pool.autoSwitch } : undefined)}
-        />
+        <>
+            <SettingsSelectRow
+                title={t('newSession.claudeAccount')}
+                valueLabel={current}
+                disabled={disabled}
+                options={options}
+                value={value}
+                onChange={(accountId) => onChange(accountId ? { accountId, automatic: pool.autoSwitch } : undefined)}
+            />
+            {/* A dead machine login is an alert on its own full-width line (Spaces .s-alert), not a squeezed subtitle. */}
+            {!value && failedHint ? <div className="px-4 py-3 text-footnote">{failedHint}</div> : null}
+        </>
     )
 }

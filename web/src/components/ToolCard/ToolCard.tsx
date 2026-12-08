@@ -784,7 +784,8 @@ function ToolCardInner(props: ToolCardProps) {
                                         />
                                     </div>
                                     <Badge variant={statusBadgeTone}>
-                                        <StatusIcon state={props.block.tool.state} />
+                                        {/* A status Badge brings its own shape; only the running spinner is added. */}
+                                        {statusBadgeTone === 'default' ? <StatusIcon state={props.block.tool.state} /> : null}
                                         {statusLabel}
                                     </Badge>
                                     <span className="shrink-0 text-[var(--social-fg-muted)]">
@@ -829,7 +830,8 @@ function ToolCardInner(props: ToolCardProps) {
                                                 />
                                             </div>
                                             <Badge variant={statusBadgeTone}>
-                                                <StatusIcon state={props.block.tool.state} />
+                                                {/* A status Badge brings its own shape; only the running spinner is added. */}
+                                                {statusBadgeTone === 'default' ? <StatusIcon state={props.block.tool.state} /> : null}
                                                 {statusLabel}
                                             </Badge>
                                             <span className="shrink-0 text-[var(--social-fg-muted)]">
@@ -878,7 +880,8 @@ function ToolCardInner(props: ToolCardProps) {
                                             />
                                         </div>
                                         <Badge variant={statusBadgeTone}>
-                                            <StatusIcon state={props.block.tool.state} />
+                                            {/* A status Badge brings its own shape; only the running spinner is added. */}
+                                            {statusBadgeTone === 'default' ? <StatusIcon state={props.block.tool.state} /> : null}
                                             {statusLabel}
                                         </Badge>
                                         {hasBody ? (
