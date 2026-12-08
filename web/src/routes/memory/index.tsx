@@ -257,7 +257,7 @@ export function MemoryPage() {
                         value={activeTag}
                         options={[{ value: '', label: t('memoryPage.tagAll') }, ...levelTags.map((tag) => ({ value: tag, label: `#${tag}` }))]}
                         onChange={setTagFilter}
-                        className="-mx-4 flex-nowrap overflow-x-auto px-4"
+                        className="-mx-4 flex-nowrap overflow-x-auto px-4 py-2"
                     />
                 ) : null}
                 {scopes.map((scope) => (
@@ -314,7 +314,7 @@ export function MemoryPage() {
                 options={tabs}
                 onChange={setTab}
                 className={sticky
-                    ? 'sticky top-0 z-10 -mx-4 flex-nowrap overflow-x-auto bg-[var(--social-surface)] px-4 py-2 [scrollbar-width:none]'
+                    ? 'sticky top-0 z-10 -mx-4 flex-nowrap overflow-x-auto bg-[var(--social-canvas)] px-4 py-2 [scrollbar-width:none]'
                     : '-mx-4 flex-nowrap overflow-x-auto px-4 py-2 [scrollbar-width:none]'}
             />
             {employees.length > 0 ? (
@@ -327,7 +327,7 @@ export function MemoryPage() {
                         ...employees.map((employee) => ({ value: employee.id, label: `${employee.emoji ? `${employee.emoji} ` : ''}${employee.name}` }))
                     ]}
                     onChange={setEmployeeFilter}
-                    className="-mx-4 flex-nowrap overflow-x-auto px-4 pb-2 [scrollbar-width:none]"
+                    className="-mx-4 flex-nowrap overflow-x-auto px-4 py-2 [scrollbar-width:none]"
                 />
             ) : null}
         </>
@@ -421,7 +421,7 @@ export function MemoryPage() {
     const detailTitle = open?.status === 'pending' ? t('memoryPage.status.pending') : t('memoryPage.detail.title')
 
     return (
-        <div className="flex h-full min-h-0 flex-col bg-[var(--social-surface)]">
+        <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
             {isMobile ? <MobilePageHeader title={t('memoryPage.title')} subtitle={subtitle} actions={settingsButton} /> : null}
             {tab === 'graph' ? (
                 <div className="flex min-h-0 flex-1 flex-col">
@@ -470,7 +470,7 @@ export function MemoryPage() {
                             ) : null}
                             <div className="pt-3">{body}</div>
                             {selected && selected.size > 0 ? (
-                                <div className={`sticky bottom-0 z-10 mt-4 flex gap-2 border-t border-[var(--social-border)] bg-[var(--social-surface)] py-3 ${paneDetail ? '-mx-5 px-5' : '-mx-4 px-4'}`}>
+                                <div className={`sticky bottom-0 z-10 mt-4 flex gap-2 border-t border-[var(--social-border)] bg-[var(--social-canvas)] py-3 ${paneDetail ? '-mx-5 px-5' : '-mx-4 px-4'}`}>
                                     <Button variant="secondary" className="flex-1" disabled={action.isPending} onClick={() => setArchiveOpen(true)}>{t('memoryPage.select.archive', { count: selected.size })}</Button>
                                     <Button className="flex-1" disabled={action.isPending || selected.size < 2} onClick={() => {
                                         action.reset()
@@ -495,7 +495,6 @@ export function MemoryPage() {
                                     className="h-full py-0"
                                     illustration={<Orb seed="haqi" size={76} />}
                                     title={t('memoryPage.pane.emptyTitle')}
-                                    subtitle={t('memoryPage.pane.emptyHint')}
                                 />
                             )}
                         </div>

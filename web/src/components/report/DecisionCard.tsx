@@ -19,7 +19,7 @@ function OptionBlock(props: { option: DecisionOption; selected: boolean; onSelec
             onClick={props.onSelect}
             aria-pressed={props.selected}
             className={cn(
-                'flex w-full items-start gap-3 rounded-xl border bg-[var(--social-surface)] px-3.5 py-3 text-left transition-colors',
+                'flex w-full items-start gap-3 rounded-xl border bg-[var(--social-surface)] px-4 py-3 text-left transition-colors',
                 props.selected ? 'border-[var(--social-fg)]' : 'border-[var(--social-border)]'
             )}
         >
@@ -28,12 +28,12 @@ function OptionBlock(props: { option: DecisionOption; selected: boolean; onSelec
                     <span className="text-body font-semibold text-[var(--social-fg)]">{option.label}</span>
                     {option.recommended ? <Badge className="h-5 px-2">{t('report.option.recommended')}</Badge> : null}
                 </span>
-                {option.good ? <span className="mt-1 block text-footnote leading-relaxed text-[var(--social-fg-muted)]">{t('report.option.good', { text: option.good })}</span> : null}
-                {option.cost ? <span className={cn('block text-footnote leading-relaxed text-[var(--social-fg-muted)]', !option.good && 'mt-1')}>{t('report.option.cost', { text: option.cost })}</span> : null}
+                {option.good ? <span className="mt-1 block text-footnote leading-5 text-[var(--social-fg-muted)]">{t('report.option.good', { text: option.good })}</span> : null}
+                {option.cost ? <span className={cn('block text-footnote leading-5 text-[var(--social-fg-muted)]', !option.good && 'mt-1')}>{t('report.option.cost', { text: option.cost })}</span> : null}
             </span>
             <span
                 className={cn(
-                    'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2',
+                    'mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2',
                     props.selected ? 'border-[var(--social-fg)] bg-[var(--social-fg)] text-[var(--social-surface)]' : 'border-[var(--social-border)]'
                 )}
             >
@@ -86,10 +86,10 @@ export function DecisionCard(props: {
                     {source.meta ? <span className="text-caption text-[var(--social-fg-subtle)]">{source.meta}</span> : null}
                 </div>
             ) : null}
-            <div className={cn('text-headline font-semibold leading-snug text-[var(--social-fg)]', props.showSource && source && 'mt-2.5')}>
+            <div className={cn('text-headline font-semibold text-[var(--social-fg)]', props.showSource && source && 'mt-2')}>
                 {decision.question}
             </div>
-            {decision.context ? <div className="mt-1 text-footnote leading-relaxed text-[var(--social-fg-muted)]">{decision.context}</div> : null}
+            {decision.context ? <div className="mt-1 text-footnote leading-5 text-[var(--social-fg-muted)]">{decision.context}</div> : null}
             {decision.basis && decision.basis.length > 0 ? (
                 <ul className="mt-2 flex flex-col gap-1">
                     {decision.basis.map((fact) => (
@@ -106,7 +106,7 @@ export function DecisionCard(props: {
                 ))}
             </div>
             {decision.asked ? (
-                <div className="mt-3 rounded-xl bg-[var(--social-surface)] px-3.5 py-2.5 text-footnote text-[var(--social-fg-muted)]">
+                <div className="mt-3 rounded-xl bg-[var(--social-surface)] px-4 py-3 text-footnote text-[var(--social-fg-muted)]">
                     {t('report.decision.asked', { text: decision.asked })}
                 </div>
             ) : null}
@@ -129,7 +129,7 @@ export function DecisionCard(props: {
             ) : (
                 <div className="mt-3 flex gap-2">
                     {/* An option label can be long: the button wraps instead of pushing the page wider than the screen. */}
-                    <Button className="h-auto min-h-11 min-w-0 flex-1 whitespace-normal py-2.5 leading-snug" onClick={() => props.onAnswer(choice)}>{t('report.decision.pick', { label: choice.label })}</Button>
+                    <Button className="h-auto min-h-11 min-w-0 flex-1 whitespace-normal py-3 leading-5" onClick={() => props.onAnswer(choice)}>{t('report.decision.pick', { label: choice.label })}</Button>
                     {props.onAsk ? <Button variant="ghost" onClick={() => setAsking(true)}>{t('report.decision.ask')}</Button> : null}
                 </div>
             )}
@@ -164,7 +164,7 @@ export function DecisionConfirmation(props: { label: string }) {
 export function Checklist(props: { items: CheckItem[] }) {
     const { t } = useTranslation()
     return (
-        <div className="divide-y divide-[var(--social-divider)] overflow-hidden rounded-2xl border border-[var(--social-border)]">
+        <div className="divide-y divide-[var(--social-divider)] overflow-hidden rounded-3xl bg-[var(--social-surface)] shadow-[var(--shadow-card)]">
             {props.items.map((item) => {
                 const content = (
                     <>
@@ -173,9 +173,9 @@ export function Checklist(props: { items: CheckItem[] }) {
                             <FitText
                                 kind={item.onClick ? 'title' : 'value'}
                                 text={item.title}
-                                className={cn('text-body leading-snug', item.state === 'done' ? 'text-[var(--social-fg-muted)]' : 'text-[var(--social-fg)]')}
+                                className={cn('text-body ', item.state === 'done' ? 'text-[var(--social-fg-muted)]' : 'text-[var(--social-fg)]')}
                             />
-                            {item.subtitle ? <span className="mt-0.5 block text-footnote leading-snug text-[var(--social-fg-muted)]">{item.subtitle}</span> : null}
+                            {item.subtitle ? <span className="mt-1 block text-footnote text-[var(--social-fg-muted)]">{item.subtitle}</span> : null}
                         </span>
                         {item.waiting ? (
                             <Badge variant="warning">{t('report.check.waiting')}</Badge>

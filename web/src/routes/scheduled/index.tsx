@@ -34,7 +34,7 @@ function useNextText(schedule: ScheduledTask, now: number): string | null {
 
 function ScheduleBadges(props: { schedule: ScheduledTask }) {
     return (
-        <span className="flex shrink-0 items-center gap-1.5">
+        <span className="flex shrink-0 items-center gap-2">
             {props.schedule.enabled ? null : <PausedBadge />}
             {props.schedule.lastRun ? <RunStatusBadge status={props.schedule.lastRun.status} /> : null}
         </span>
@@ -108,7 +108,7 @@ export default function ScheduledListPage(props: {
     const panel = variant === 'panel'
 
     return (
-        <div className="flex h-full min-h-0 flex-col bg-[var(--social-surface)]">
+        <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
             <MobilePageHeader
                 contentWidth={!panel}
                 title={t('scheduled.title')}

@@ -198,7 +198,7 @@ function DesktopSplitView(props: { list: ReactNode; listVisible: boolean; childr
     return (
         <div className="flex h-full min-h-0">
             <aside
-                className={`${props.listVisible ? 'flex' : 'hidden'} relative h-full shrink-0 flex-col border-r border-[var(--social-border)] bg-[var(--social-surface)]`}
+                className={`${props.listVisible ? 'flex' : 'hidden'} relative h-full shrink-0 flex-col border-r border-[var(--social-border)] bg-[var(--social-canvas)]`}
                 style={{ width: sidebarWidth }}
             >
                 {props.list}
@@ -215,7 +215,7 @@ function DesktopSplitView(props: { list: ReactNode; listVisible: boolean; childr
                     />
                 </div>
             </aside>
-            <main className="flex min-w-0 flex-1 flex-col bg-[var(--social-surface)]">
+            <main className="flex min-w-0 flex-1 flex-col bg-[var(--social-canvas)]">
                 <div className="min-h-0 flex-1">
                     {props.children}
                 </div>
@@ -225,14 +225,14 @@ function DesktopSplitView(props: { list: ReactNode; listVisible: boolean; childr
 }
 
 /** Desktop detail pane with nothing selected. */
-function DesktopEmptyState(props: { title: string; subtitle?: string; action?: { label: string; onClick: () => void } }) {
+/** Nothing picked in the content pane: an orb, a title and at most one action (Spaces 13.6). */
+function DesktopEmptyState(props: { title: string; action?: { label: string; onClick: () => void } }) {
     return (
         <EmptyState
             variant="page"
             className="h-full py-0"
             illustration={<Orb seed="haqi" size={76} />}
             title={props.title}
-            subtitle={props.subtitle}
             action={props.action}
         />
     )
@@ -587,12 +587,12 @@ function SessionsPage() {
             )}
             {sessionTags.length ? (
                 // One scrolling row, like the memory filters: a wrapped block of tags pushed the chats down.
-                <div className="flex flex-nowrap gap-2 overflow-x-auto px-5 py-1.5">
+                <div className="flex flex-nowrap gap-2 overflow-x-auto px-5 py-2">
                     <button
                         type="button"
                         {...allTagsPressHandlers}
                         style={{ WebkitTouchCallout: 'none' }}
-                        className={`${tagChipClass(selectedSessionTag === null)} select-none justify-center px-2.5`}
+                        className={`${tagChipClass(selectedSessionTag === null)} select-none justify-center px-3`}
                         aria-label={t('sessions.tags.all')}
                         aria-pressed={selectedSessionTag === null}
                         title={t('sessions.tags.allHint')}
@@ -697,7 +697,7 @@ function SessionsPage() {
         return (
             <SessionsLayoutContext.Provider value={layoutContext}>
                 {isSessionsIndex ? (
-                    <div className="flex h-full min-h-0 flex-col bg-[var(--social-surface)]">
+                    <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
                         <MobilePageHeader
                             title="HAQI"
                             subtitle={t('mobile.feed.onlineCount', { n: onlineCount, total: sessions.length })}
@@ -710,7 +710,7 @@ function SessionsPage() {
                         <MobileTabBar active="sessions" sessionsBadge={pendingSessionsCount} />
                     </div>
                 ) : (
-                    <div className="flex h-full min-h-0 flex-col bg-[var(--social-surface)]">
+                    <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
                         <Outlet />
                     </div>
                 )}
@@ -739,7 +739,6 @@ function SessionsPage() {
                 {isSessionsIndex ? (
                     <DesktopEmptyState
                         title={t('desktop.empty.title')}
-                        subtitle={t('desktop.empty.subtitle')}
                         action={{ label: t('desktop.empty.new'), onClick: () => openNewSession() }}
                     />
                 ) : (
@@ -1387,7 +1386,7 @@ function GroupsLayout() {
                                 type="button"
                                 aria-expanded={showArchived || Boolean(groupSearchQuery.trim())}
                                 onClick={() => setShowArchived((open) => !open)}
-                                className="flex min-h-11 w-full items-center gap-1.5 px-5 pt-3 text-left text-footnote font-semibold text-[var(--social-fg-muted)]"
+                                className="flex min-h-11 w-full items-center gap-2 px-5 pt-3 text-left text-footnote font-semibold text-[var(--social-fg-muted)]"
                             >
                                 <ChevronRightIcon className={cn('h-3.5 w-3.5 transition-transform', showArchived || groupSearchQuery.trim() ? 'rotate-90' : '')} />
                                 {t('groups.archived', { n: archivedGroups.length })}
@@ -1427,7 +1426,7 @@ function GroupsLayout() {
     if (isMobileLayout) {
         if (isGroupsIndex) {
             return (
-                <div className="flex h-full min-h-0 flex-col bg-[var(--social-surface)]">
+                <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
                     {listHeader}
                     {listBody}
                     <MobileTabBar active="groups" />
@@ -1437,7 +1436,7 @@ function GroupsLayout() {
         }
 
         return (
-            <div className="flex h-full min-h-0 flex-col bg-[var(--social-surface)]">
+            <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
                 <SubPageHeader
                     onBack={() => navigate({ to: '/groups' })}
                     avatar={selectedGroup ? <GroupAvatar seed={selectedGroup.group.id} members={membersOf(selectedGroup)} size={38} /> : null}
@@ -1551,7 +1550,6 @@ function ScheduledLayout() {
             {selectedId ? <Outlet /> : (
                 <DesktopEmptyState
                     title={t('scheduled.desktop.pick')}
-                    subtitle={t('scheduled.desktop.pickHint')}
                     action={{ label: t('scheduled.new'), onClick: () => setCreateOpen(true) }}
                 />
             )}
@@ -1579,7 +1577,6 @@ function EmployeesLayout() {
             {selectedId ? <Outlet /> : (
                 <DesktopEmptyState
                     title={t('employees.desktop.pick')}
-                    subtitle={t('employees.desktop.pickHint')}
                 />
             )}
         </DesktopSplitView>
@@ -1680,7 +1677,7 @@ function ReviewLoopsLayout() {
             {isLoading ? (
                 <div className="px-6 py-16 text-center text-footnote text-[var(--social-fg-muted)]">{t('mobile.feed.loading')}</div>
             ) : visibleLoops.length === 0 ? (
-                <EmptyState variant="page" title={t('mobile.loops.empty')} />
+                <EmptyState variant="page" title={t('mobile.loops.empty')} action={{ label: t('mobile.loops.new'), onClick: () => setCreateModalOpen(true) }} />
             ) : (
                 visibleLoops.map((item) => (
                     <FeedRow
@@ -1712,7 +1709,7 @@ function ReviewLoopsLayout() {
     if (isMobileLayout) {
         if (isLoopsIndex) {
             return (
-                <div className="flex h-full min-h-0 flex-col bg-[var(--social-surface)]">
+                <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
                     {listHeader}
                     {listBody}
                     <MobileTabBar active="settings" />
@@ -1722,7 +1719,7 @@ function ReviewLoopsLayout() {
         }
 
         return (
-            <div className="flex h-full min-h-0 flex-col bg-[var(--social-surface)]">
+            <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
                 <SubPageHeader
                     onBack={() => navigate({ to: '/review-loops' })}
                     avatar={selectedLoop ? loopAvatar(selectedLoop, 38) : null}
@@ -1777,6 +1774,8 @@ const TerminalPage = lazyRouteComponent(() => import('@/routes/sessions/terminal
 
 const rootRoute = createRootRoute({
     component: App,
+    // An unknown path (also /debug/diff in a shipped build) goes to the chat list.
+    notFoundComponent: () => <Navigate to="/sessions" replace />,
 })
 
 const indexRoute = createRoute({
@@ -1995,7 +1994,8 @@ const reviewLoopDetailRoute = createRoute({
 
 export const routeTree = rootRoute.addChildren([
     indexRoute,
-    debugDiffRoute,
+    // A dummy-data page for checking the diff renderer: dev builds only, never in the shipped app.
+    ...(import.meta.env.DEV ? [debugDiffRoute] : []),
     sessionsRoute.addChildren([
         sessionsIndexRoute,
         newSessionRoute,
