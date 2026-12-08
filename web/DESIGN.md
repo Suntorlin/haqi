@@ -1,6 +1,6 @@
 # HAQI Web · Spaces integration notes
 
-HAQI web follows the **Spaces design system v1.2.1** (Suntorlin/spaces-design-system). Spaces is the only source for look and behaviour: colour, type, spacing, radius, layers, motion, copy and accessibility. This file says how HAQI maps onto Spaces, and keeps the HAQI-only parts Spaces does not cover yet: the component list (section 3), the text-fit rules (section 3b) and the shared report pages (section 3c).
+HAQI web follows the **Spaces design system v1.2.1**. Spaces is the only source for look and behaviour: colour, type, spacing, radius, layers, motion, copy and accessibility. This file says how HAQI maps onto Spaces, and keeps the HAQI-only parts Spaces does not cover yet: the component list (section 3), the text-fit rules (section 3b) and the shared report pages (section 3c).
 
 Where this file and Spaces disagree, Spaces wins. Change Spaces first, then this file.
 Live preview of every primitive (light/dark): `bun run dev` then open `/design.html` (`?theme=dark`).
