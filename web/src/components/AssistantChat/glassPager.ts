@@ -13,7 +13,7 @@
  *    burst late is not read as lifted fingers; a lift that a late burst proves wrong is taken back.
  * 2. Velocity is travel over time across a short window of events, not the size of one event.
  * 3. The glide follows cubic-bezier(0.33, 0.5, 0.6, 1) (Newton-Raphson); its time comes from the distance
- *    left and the release speed, 280–820 ms; a key or a button uses a fixed time.
+ *    left and the release speed, 220–520 ms; a key or a button uses a fixed time.
  * 4. A new swipe during a glide moves from where the page is now; it decides relative to the glide's
  *    target page; repeated ← → add up.
  * 5. Glass fades out within 12% of a whole page; after the page stops, glass reaches 0 within 200 ms.
@@ -84,14 +84,14 @@ export type GlassPager = {
 /* ---------------------------------------------------------------- constants */
 
 export const GLIDE_EASE = 'cubic-bezier(0.33, 0.5, 0.6, 1)'
-export const GLIDE_MIN_MS = 280
-export const GLIDE_MAX_MS = 820
+export const GLIDE_MIN_MS = 220
+export const GLIDE_MAX_MS = 520
 /** A key or a button has no swipe speed to match: a fixed, brisk flip. */
-export const KEY_GLIDE_MS = 480
+export const KEY_GLIDE_MS = 340
 export const REDUCED_GLIDE_MS = 180
 /** The curve leaves at ~1.52x its average speed, so the time is 1.55 x distance / speed. */
 const GLIDE_SLOPE = 1.55
-const GLIDE_FLOOR_VELOCITY = 900 // px/s
+const GLIDE_FLOOR_VELOCITY = 1500 // px/s (user: flips should be quicker)
 /** Glass decay after the page stops (≤ 200 ms). */
 export const GLASS_DECAY_MS = 180
 /** Glass fades out within this share of a page from a whole page. */
