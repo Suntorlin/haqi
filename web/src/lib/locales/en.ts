@@ -2248,7 +2248,7 @@ export default {
   'workbench.dash.staff.one': '1 staff member',
   'workbench.dash.week': 'Last 7 days',
   'workbench.dash.waitingCount': 'Needs you',
-  'workbench.dash.inHand': '{n} in hand',
+  'workbench.dash.inHand': 'Load {n}',
   'workbench.dash.clones': 'Clones: {thinking} thinking / {n}',
   'workbench.dash.clonesShort': '{n} clones',
   'workbench.dash.clonesShort.one': '1 clone',

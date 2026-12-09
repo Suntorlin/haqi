@@ -12,6 +12,7 @@ import { FitText } from '@/components/ui/FitText'
 import { StatusText } from '@/components/ui/StatusText'
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { cn } from '@/lib/utils'
+import { employeeIsOffline } from '@/lib/employee-fold'
 import { DAY, doneMedianMinutes, phaseKey, employeeStats, startOfDay, weekCounts, type EmployeeStats, type WorkItem, type WorkState } from './model'
 import { CautionDot, EmployeeFace, NeedText, ownerName, type Translate } from './parts'
 import { itemTitle, itemWork, type WorkbenchData } from './Workbench'
@@ -209,7 +210,8 @@ export function loadRows(data: Pick<WorkbenchData, 'model' | 'employees' | 'over
         lastAt: lastAt(ownerId),
         paused: employee ? statusOf(employee) === 'paused' : false
     })
-    const order = (a: LoadRow, b: LoadRow) => b.stats.need - a.stats.need || (a.lastAt ?? 0) - (b.lastAt ?? 0)
+    const order = (a: LoadRow, b: LoadRow) =>
+        b.stats.need - a.stats.need || b.stats.running - a.stats.running || b.stats.clones - a.stats.clones || (b.lastAt ?? 0) - (a.lastAt ?? 0)
     const shown = employees.filter((employee) => statusOf(employee) !== 'retired').map((employee) => row(employee.id, employee))
     const unassigned = model.items.some((item) => item.ownerId === null) ? [row(null, null)] : []
     return [...shown.filter((r) => !r.paused).sort(order), ...unassigned, ...shown.filter((r) => r.paused).sort(order)]
@@ -221,16 +223,15 @@ export function countText(n: number | null | undefined): string {
 }
 
 /**
- * Whether an employee's orb is desaturated, the session list's rule: offline when not on duty (paused or retired) or
- * when neither its main session nor a clone is live. The staff table, the memory bars and the newest memories all
- * use it, so an employee never shows grey in one place and in colour in the next.
+ * Whether an employee's orb is desaturated: the shared rule (lib/employee-fold employeeIsOffline). Offline when not on
+ * duty, or when no session under its name is live (main session, clones, tasks, any other). The staff page uses the
+ * same rule, so an employee never shows grey in one place and in colour in the next.
  */
 export function employeeOffline(employeeId: string, data: Pick<WorkbenchData, 'employeesById' | 'overviewById' | 'sessions' | 'model'>): boolean {
     const employee = data.employeesById.get(employeeId)
     const status = data.overviewById.get(employeeId)?.status ?? employee?.status
-    if (status !== 'active') return true
-    const main = employee?.mainSessionId ? data.sessions.find((session) => session.id === employee.mainSessionId) : undefined
-    return !main?.active && (data.model.liveClones.get(employeeId)?.length ?? 0) === 0
+    if (status === 'active' && (data.model.liveClones.get(employeeId)?.length ?? 0) > 0) return false
+    return employeeIsOffline({ id: employeeId, mainSessionId: employee?.mainSessionId ?? null }, data.sessions, status)
 }
 
 /** A count cell: the number in the primary ink, or "—" in the tertiary ink (--social-fg-subtle). */
@@ -401,6 +402,7 @@ function MemorySection(props: { data: WorkbenchData }) {
     const rows = overview.employees.filter((row) => row.status !== 'retired').sort((a, b) => b.memoryCount - a.memoryCount)
     const top = rows.slice(0, MEMORY_BARS)
     const rest = rows.slice(MEMORY_BARS)
+    const restCount = rest.reduce((sum, row) => sum + row.memoryCount, 0)
     const max = Math.max(1, ...top.map((row) => row.memoryCount))
     const recent = overview.employees
         .flatMap((row) => row.recentMemories.map((memory) => ({ ...memory, employeeId: row.employeeId, name: row.name })))
@@ -426,9 +428,9 @@ function MemorySection(props: { data: WorkbenchData }) {
                             <span className="w-8 shrink-0 text-right text-footnote"><Count n={row.memoryCount} /></span>
                         </div>
                     ))}
-                    {rest.length > 0 ? (
+                    {rest.length > 0 && restCount > 0 ? (
                         <div className="flex h-9 items-center text-footnote tabular-nums text-[var(--social-fg-muted)]">
-                            {t('workbench.memory.others', { n: rest.length, m: rest.reduce((sum, row) => sum + row.memoryCount, 0) })}
+                            {t('workbench.memory.others', { n: rest.length, m: restCount })}
                         </div>
                     ) : null}
                     {top.length === 0 ? <div className="py-3 text-footnote text-[var(--social-fg-muted)]">{t('workbench.dash.none')}</div> : null}
@@ -441,11 +443,11 @@ function MemorySection(props: { data: WorkbenchData }) {
                             key={memory.id}
                             type="button"
                             onClick={() => void navigate({ to: '/employees/$employeeId', params: { employeeId: memory.employeeId }, state: { section: 'memory' } as never })}
-                            className="social-pressable flex h-[68px] w-full items-center gap-3 rounded-control text-left"
+                            className="social-pressable flex min-h-[68px] w-full items-center gap-3 rounded-control py-2 text-left"
                         >
                             <EmployeeFace employee={props.data.employeesById.get(memory.employeeId) ?? null} seed={memory.employeeId} size={44} muted={employeeOffline(memory.employeeId, props.data)} />
                             <span className="min-w-0 flex-1">
-                                <FitText kind="label" lines={1} text={memory.text} className="block text-body text-[var(--social-fg)]" />
+                                <FitText kind="preview" lines={2} text={memory.text} className="block text-body text-[var(--social-fg)]" />
                                 <span className="block text-caption tabular-nums text-[var(--social-fg-muted)]">{nameOf(memory.employeeId, memory.name)} · {formatRelativeTime(memory.createdAt, t)}</span>
                             </span>
                             <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--social-fg-subtle)]" />

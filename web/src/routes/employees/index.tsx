@@ -7,7 +7,6 @@ import { PlusCircleIcon } from '@/components/mobile/icons'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
 import { TabScreen } from '@/components/mobile/TabScreen'
-import { Orb } from '@/components/mobile/SessionAvatar'
 import { shortenHomePath } from '@/components/NewSession/DirectorySection'
 import { getMachineTitle } from '@/components/NewSession/MachineSelector'
 import { Badge } from '@/components/ui/badge'
@@ -28,6 +27,8 @@ import { useMachines } from '@/hooks/queries/useMachines'
 import { useAppContext } from '@/lib/app-context'
 import { apiErrorText } from '@/lib/schedules'
 import { useTranslation } from '@/lib/use-translation'
+import { employeeIsOffline } from '@/lib/employee-fold'
+import { EmployeeFace } from '@/routes/workbench/parts'
 
 function title(employee: Employee): string {
     return `${employee.emoji ? `${employee.emoji} ` : ''}${employee.name}`
@@ -181,6 +182,7 @@ export default function EmployeesListPage(props: {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { employees, isLoading, error } = useEmployees(api)
+    const { sessions: liveSessions } = useSessions(api)
     const [ownCreateOpen, setOwnCreateOpen] = useState(false)
     const createOpen = props.createOpen ?? ownCreateOpen
     const setCreateOpen = props.onCreateOpenChange ?? setOwnCreateOpen
@@ -235,7 +237,7 @@ export default function EmployeesListPage(props: {
                             key={employee.id}
                             onClick={() => open(employee.id)}
                             aria-current={panel && props.selectedId === employee.id ? 'page' : undefined}
-                            avatar={<Orb seed={employee.id} size={44} muted={employee.status !== 'active'} />}
+                            avatar={<EmployeeFace employee={employee} size={44} muted={employeeIsOffline(employee, liveSessions)} />}
                             title={title(employee)}
                             aside={<StatusBadge status={employee.status} />}
                             subtitle={employee.directory}
