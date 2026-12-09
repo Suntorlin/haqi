@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from '@/lib/use-translation'
-import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
 import { TabScreen } from '@/components/mobile/TabScreen'
 import { Dashboard } from './Dashboard'
@@ -60,7 +59,7 @@ type ScreenProps = {
     onDashboard?: () => void
 }
 
-function list(props: ScreenProps, isMobile: boolean, dashboardView?: ReactNode) {
+function list(props: ScreenProps, isMobile: boolean, dashboardView?: ReactNode, part?: 'all' | 'chips' | 'body') {
     const { state } = props
     return (
         <WorkbenchList
@@ -75,6 +74,7 @@ function list(props: ScreenProps, isMobile: boolean, dashboardView?: ReactNode) 
             isMobile={isMobile}
             selectedId={props.selectedId ?? null}
             onOpen={props.onOpen}
+            part={part}
         />
     )
 }
@@ -117,27 +117,26 @@ export function WorkbenchMobile(props: ScreenProps & { overlays?: ReactNode; onO
     )
 }
 
-/** Desktop list column: the page header and the scrolling list. */
-export function WorkbenchDesktopList(props: ScreenProps) {
+/**
+ * Desktop split head (W19): the page header and the chip row, rendered once above the list column and the overview.
+ * They stay put while the split moves; only the bodies below fade. Its width follows the list edge.
+ */
+export function WorkbenchDesktopHead(props: ScreenProps) {
     const { t } = useTranslation()
     return (
         <>
-            <MobilePageHeader title={t('workbench.title')} subtitle={<WorkbenchSubtitle model={props.data.model} />} actions={props.actions} />
-            <div className="min-h-0 flex-1 overflow-y-auto">{list(props, false)}</div>
+            <MobilePageHeader fill title={t('workbench.title')} subtitle={<WorkbenchSubtitle model={props.data.model} />} actions={props.actions} />
+            {list(props, false, undefined, 'chips')}
         </>
     )
 }
 
-/**
- * Desktop "概览" (W8): the list column hides and the overview takes its width and the detail pane's. The page header
- * and the chip row sit on top, so the other chips stay one click away.
- */
+/** Desktop list column: the scrolling list under the split head. */
+export function WorkbenchDesktopList(props: ScreenProps) {
+    return <div className="min-h-0 flex-1 overflow-y-auto">{list(props, false, undefined, 'body')}</div>
+}
+
+/** Desktop "概览" (W8): the overview takes the whole width under the split head. */
 export function WorkbenchOverviewPane(props: ScreenProps) {
-    const { t } = props.data
-    return (
-        <div className="flex h-full min-h-0 flex-col">
-            <DesktopPaneHeader title={t('workbench.title')} subtitle={<WorkbenchSubtitle model={props.data.model} />} actions={props.actions} />
-            <div className="min-h-0 flex-1 overflow-y-auto pt-3">{list(props, false, dashboard(props, false))}</div>
-        </div>
-    )
+    return <div className="h-full overflow-y-auto">{list(props, false, dashboard(props, false), 'body')}</div>
 }
