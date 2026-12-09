@@ -1,14 +1,20 @@
 import { FitLine } from '@/components/ui/FitText'
 import { useMemo, useState, type ReactNode } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { formatRelativeTime } from '@/components/SessionList'
+import { ChevronRightIcon } from '@/components/mobile/icons'
+import { Orb } from '@/components/mobile/SessionAvatar'
+import { Badge } from '@/components/ui/badge'
+import { useTranslation } from '@/lib/use-translation'
+import type { Employee, EmployeeOverviewRow } from '@/types/api'
 import { Button } from '@/components/ui/button'
 import { CountBadge } from '@/components/ui/badge'
 import { FitText } from '@/components/ui/FitText'
 import { StatusText } from '@/components/ui/StatusText'
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { cn } from '@/lib/utils'
-import { DAY, doneMedianMinutes, phaseKey, employeeStats, startOfDay, weekCounts, type WorkItem, type WorkState } from './model'
-import { EmployeeFace, NeedText, ownerName, type Translate } from './parts'
+import { DAY, doneMedianMinutes, phaseKey, employeeStats, startOfDay, weekCounts, type EmployeeStats, type WorkItem, type WorkState } from './model'
+import { CautionDot, EmployeeFace, NeedText, ownerName, type Translate } from './parts'
 import { itemTitle, itemWork, type WorkbenchData } from './Workbench'
 
 const CARD = 'rounded-tile bg-[var(--social-surface)] p-4'
@@ -94,6 +100,8 @@ function TodayTab(props: DashboardProps) {
     const waits = waiting.map((item) => (now - item.at) / 60_000)
     const average = waits.length ? waits.reduce((sum, value) => sum + value, 0) / waits.length : 0
     const longest = waiting.reduce<WorkItem | null>((top, item) => (!top || item.at < top.at ? item : top), null)
+    // Retired staff are not in the load, so they are not counted either.
+    const staffShown = loadRows(props.data).filter((row) => row.ownerId !== null).length
 
     const counts = (
         <div className="grid grid-cols-3 gap-2">
@@ -130,10 +138,11 @@ function TodayTab(props: DashboardProps) {
             <div>
                 {counts}
                 <Section title={t('workbench.dash.waiting')}>{waitingCards}</Section>
-                <Section title={t('workbench.dash.load')} aside={t('workbench.dash.staff', { n: props.data.employees.length })}>
+                <Section title={t('workbench.dash.load')} aside={t('workbench.dash.staff', { n: staffShown })}>
                     <Load {...props} />
                 </Section>
                 <Week data={props.data} />
+                <MemorySection data={props.data} />
             </div>
         )
     }
@@ -147,28 +156,103 @@ function TodayTab(props: DashboardProps) {
                 <Section title={t('workbench.dash.waiting')} className="mt-6 min-[1728px]:mt-0">{waitingCards}</Section>
                 <Week data={props.data} className="mt-6 min-[1728px]:mt-0" />
             </div>
-            <Section title={t('workbench.dash.load')} aside={t('workbench.dash.staff', { n: props.data.employees.length })}>
+            <Section title={t('workbench.dash.load')} aside={t('workbench.dash.staff', { n: staffShown })}>
                 <LoadTable {...props} />
             </Section>
+            <MemorySection data={props.data} />
         </div>
     )
 }
 
-/** Phone: one row per owner: work in hand as a bar, questions waiting (caution count) and live clones. Scrolls when long. */
+type LoadRow = {
+    ownerId: string | null
+    employee: Employee | null
+    stats: EmployeeStats
+    /** Inbox, issues and memories from GET /api/employees/overview; null on an older hub or for unassigned work. */
+    overview: EmployeeOverviewRow | null
+    /** The later of the last run-log line and the last change of the employee's work; null when neither exists. */
+    lastAt: number | null
+    paused: boolean
+}
+
+/**
+ * Who the load lists: every employee but the retired ones, then "unassigned" when some work has no owner, then the
+ * paused employees. Most "needs you" first; on a tie, the one quiet the longest first.
+ */
+export function loadRows(data: Pick<WorkbenchData, 'model' | 'employees' | 'overviewById'>): LoadRow[] {
+    const { model, employees, overviewById } = data
+    const statusOf = (employee: Employee) => overviewById.get(employee.id)?.status ?? employee.status
+    const lastAt = (ownerId: string | null) => {
+        const times = model.items.filter((item) => item.ownerId === ownerId).map((item) => item.at)
+        const log = ownerId ? overviewById.get(ownerId)?.lastLogAt ?? null : null
+        if (log !== null) times.push(log)
+        return times.length ? Math.max(...times) : null
+    }
+    const row = (ownerId: string | null, employee: Employee | null): LoadRow => ({
+        ownerId,
+        employee,
+        stats: employeeStats(ownerId, model),
+        overview: ownerId ? overviewById.get(ownerId) ?? null : null,
+        lastAt: lastAt(ownerId),
+        paused: employee ? statusOf(employee) === 'paused' : false
+    })
+    const order = (a: LoadRow, b: LoadRow) => b.stats.need - a.stats.need || (a.lastAt ?? 0) - (b.lastAt ?? 0)
+    const shown = employees.filter((employee) => statusOf(employee) !== 'retired').map((employee) => row(employee.id, employee))
+    const unassigned = model.items.some((item) => item.ownerId === null) ? [row(null, null)] : []
+    return [...shown.filter((r) => !r.paused).sort(order), ...unassigned, ...shown.filter((r) => r.paused).sort(order)]
+}
+
+/** A count cell: "—" in the tertiary ink for 0, never a bare 0 (overview spec). */
+function Count(props: { n: number | null | undefined; className?: string }) {
+    const n = props.n ?? 0
+    return n > 0
+        ? <span className={cn('tabular-nums text-[var(--social-fg)]', props.className)}>{n}</span>
+        : <span className={cn('text-[var(--social-fg-subtle)]', props.className)}>—</span>
+}
+
+/** "Needs you": the caution dot and the number, no filled cell; "—" for 0. */
+function NeedCount(props: { n: number }) {
+    if (props.n <= 0) return <Count n={0} />
+    return (
+        <span className="inline-flex items-center gap-1.5">
+            <CautionDot />
+            <span className="tabular-nums text-[var(--social-fg)]">{props.n}</span>
+        </span>
+    )
+}
+
+function PausedTag() {
+    const { t } = useTranslation()
+    return <Badge className="shrink-0">{t('employees.status.paused')}</Badge>
+}
+
+function LoadBar(props: { n: number; max: number; label: string }) {
+    return (
+        <span className="flex min-w-0 items-center gap-3" title={props.label}>
+            <span className="h-1.5 min-w-0 flex-1 rounded-full bg-[var(--social-muted)]">
+                {props.n > 0 ? <span className="block h-full rounded-full bg-[var(--social-fg)]" style={{ width: `${(props.n / props.max) * 100}%` }} /> : null}
+            </span>
+            <span className="w-6 shrink-0 text-right text-footnote"><Count n={props.n} /></span>
+        </span>
+    )
+}
+
+/** Phone: one row per owner: work in hand as a bar, "needs you", live clones. Scrolls when long. */
 function Load(props: DashboardProps) {
     const { model, employeesById, t } = props.data
-    const rows = loadRows(props)
+    const rows = loadRows(props.data)
     const max = Math.max(1, ...rows.map((row) => row.stats.inHand))
     return (
         <div className={cn(CARD, 'max-h-[352px] overflow-y-auto py-2 [--ring-gap:var(--social-surface)]')}>
-            {rows.map(({ ownerId, stats }) => (
+            {rows.map(({ ownerId, stats, paused }) => (
                 <button key={ownerId ?? '__none'} type="button" onClick={() => props.onOwner(ownerId)} className="social-pressable flex min-h-[68px] w-full items-center gap-3 rounded-control py-2 text-left">
-                    <EmployeeFace employee={ownerId ? employeesById.get(ownerId) ?? null : null} size={44} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={stats.inHand === 0} />
+                    <EmployeeFace employee={ownerId ? employeesById.get(ownerId) ?? null : null} size={44} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={stats.inHand === 0 || paused} />
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                             <FitText kind="label" lines={1} text={ownerName(ownerId, employeesById, t)} className="min-w-0 flex-1 text-body text-[var(--social-fg)]" />
+                            {paused ? <PausedTag /> : null}
                             {stats.need > 0 ? (
-                                <span className="inline-flex shrink-0 items-center gap-1 text-caption text-[var(--social-fg-muted)]">{t('workbench.dash.waitingCount')} <CountBadge count={stats.need} className="ring-0" /></span>
+                                <span className="inline-flex shrink-0 items-center gap-1.5 text-caption text-[var(--social-fg-muted)]">{t('workbench.dash.waitingCount')} <NeedCount n={stats.need} /></span>
                             ) : null}
                             <span className="shrink-0 text-footnote tabular-nums text-[var(--social-fg-muted)]">{t('workbench.dash.inHand', { n: stats.inHand })}</span>
                         </div>
@@ -187,73 +271,155 @@ function Load(props: DashboardProps) {
     )
 }
 
-/** Who to list in the load: every employee, then "unassigned" when some work has no owner; most waiting first. */
-function loadRows(props: DashboardProps) {
-    const { model, employees } = props.data
-    const owners: Array<string | null> = [...employees.map((employee) => employee.id), ...(model.items.some((item) => item.ownerId === null) ? [null] : [])]
-    return owners.map((ownerId) => ({ ownerId, stats: employeeStats(ownerId, model) }))
-        .sort((a, b) => b.stats.need - a.stats.need || b.stats.inHand - a.stats.inHand)
-}
-
-const TABLE_COLUMNS = 'grid grid-cols-[44px_minmax(140px,1.6fr)_repeat(3,minmax(88px,0.7fr))_minmax(96px,0.8fr)_minmax(140px,1.4fr)] items-center gap-x-4 px-4'
+// Main columns always; the three overview columns (inbox, issues, memories) get their own columns from 1440 wide and
+// fold into the name's second line below that. The last column is the ListRow chevron.
+const COLS_NARROW = 'grid-cols-[44px_minmax(160px,1.6fr)_repeat(3,minmax(72px,0.6fr))_minmax(96px,0.8fr)_minmax(120px,1.2fr)_16px]'
+const COLS_WIDE = 'min-[1440px]:grid-cols-[44px_minmax(160px,1.4fr)_repeat(6,minmax(64px,0.5fr))_minmax(96px,0.8fr)_minmax(120px,1.2fr)_16px]'
+const WIDE_ONLY = 'hidden min-[1440px]:block'
 
 /**
- * Desktop staff load (W8): one wide table, one 68-high row per employee. A row opens the workbench filtered to that
+ * Desktop staff table (W8 + overview spec): one 68-high row per employee. A row opens the workbench filtered to that
  * employee.
  */
 function LoadTable(props: DashboardProps) {
-    const { model, employeesById, t } = props.data
-    const rows = loadRows(props)
+    const { model, employeesById, overview, t } = props.data
+    const rows = loadRows(props.data)
     const max = Math.max(1, ...rows.map((row) => row.stats.inHand))
-    const lastAt = (ownerId: string | null) => {
-        const times = model.items.filter((item) => item.ownerId === ownerId).map((item) => item.at)
-        const employee = ownerId ? employeesById.get(ownerId) : undefined
-        if (employee) times.push(employee.updatedAt)
-        return times.length ? Math.max(...times) : null
-    }
+    const extra = overview !== null
+    const grid = cn('grid items-center gap-x-4 px-4', COLS_NARROW, extra && COLS_WIDE)
     const head = 'text-caption text-[var(--social-fg-muted)]'
+    const secondLine = (row: LoadRow) => {
+        if (!row.overview) return null
+        const part = (key: string, n: number) => `${t(key)} ${n > 0 ? n : '—'}`
+        return [part('workbench.table.inbox', row.overview.inboxCount), part('workbench.table.issues', row.overview.openIssueCount), part('workbench.table.memories', row.overview.memoryCount)].join(' · ')
+    }
     return (
         <div className={cn(CARD, 'overflow-x-auto px-0 py-1 [--ring-gap:var(--social-surface)]')}>
-            <div className={cn(TABLE_COLUMNS, 'h-9 min-w-[760px]')} aria-hidden="true">
+            <div className={cn(grid, 'h-9 min-w-[760px]')} aria-hidden="true">
                 <span />
                 <span className={head}>{t('workbench.table.name')}</span>
                 <span className={cn(head, 'text-right')}>{t('workbench.table.need')}</span>
                 <span className={cn(head, 'text-right')}>{t('workbench.table.running')}</span>
                 <span className={cn(head, 'text-right')}>{t('workbench.table.clones')}</span>
+                {extra ? (
+                    <>
+                        <span className={cn(head, WIDE_ONLY, 'text-right')}>{t('workbench.table.inbox')}</span>
+                        <span className={cn(head, WIDE_ONLY, 'text-right')}>{t('workbench.table.issues')}</span>
+                        <span className={cn(head, WIDE_ONLY, 'text-right')}>{t('workbench.table.memories')}</span>
+                    </>
+                ) : null}
                 <span className={cn(head, 'text-right')}>{t('workbench.table.last')}</span>
                 <span className={head}>{t('workbench.table.load')}</span>
+                <span />
             </div>
-            {rows.map(({ ownerId, stats }) => {
-                const last = lastAt(ownerId)
+            {rows.map((row) => {
+                const { ownerId, stats } = row
                 const name = ownerName(ownerId, employeesById, t)
+                const second = secondLine(row)
                 return (
                     <button
                         key={ownerId ?? '__none'}
                         type="button"
                         onClick={() => props.onOwner(ownerId)}
                         aria-label={t('workbench.table.rowLabel', { name, need: stats.need, running: stats.running, clones: stats.clones })}
-                        className={cn(TABLE_COLUMNS, 'social-pressable h-[68px] w-full min-w-[760px] border-t border-[var(--social-border)] text-left')}
+                        className={cn(grid, 'social-pressable h-[68px] w-full min-w-[760px] border-t border-[var(--social-border)] text-left')}
                     >
-                        <EmployeeFace employee={ownerId ? employeesById.get(ownerId) ?? null : null} size={44} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={stats.inHand === 0} />
-                        <FitText kind="label" lines={1} text={name} className="min-w-0 text-body font-semibold text-[var(--social-fg)]" />
-                        <span className="flex justify-end">
-                            {stats.need > 0
-                                ? <CountBadge count={stats.need} className="ring-0" />
-                                : <span className="text-body tabular-nums text-[var(--social-fg-subtle)]">0</span>}
-                        </span>
-                        <span className={cn('text-right text-body tabular-nums', stats.running > 0 ? 'text-[var(--social-fg)]' : 'text-[var(--social-fg-subtle)]')}>{stats.running}</span>
-                        <span className={cn('text-right text-body tabular-nums', stats.clones > 0 ? 'text-[var(--social-fg)]' : 'text-[var(--social-fg-subtle)]')}>{stats.clones}</span>
-                        <span className="whitespace-nowrap text-right text-footnote tabular-nums text-[var(--social-fg-muted)]">{last === null ? '—' : formatRelativeTime(last, t) ?? '—'}</span>
-                        <span className="flex min-w-0 items-center gap-3" title={t('workbench.dash.inHand', { n: stats.inHand })}>
-                            <span className="h-1.5 min-w-0 flex-1 rounded-full bg-[var(--social-muted)]">
-                                {stats.inHand > 0 ? <span className="block h-full rounded-full bg-[var(--social-fg)]" style={{ width: `${(stats.inHand / max) * 100}%` }} /> : null}
+                        <EmployeeFace employee={row.employee} size={44} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={stats.inHand === 0 || row.paused} />
+                        <span className="min-w-0">
+                            <span className="flex min-w-0 items-center gap-2">
+                                <FitText kind="label" lines={1} text={name} className="min-w-0 text-body font-semibold text-[var(--social-fg)]" />
+                                {row.paused ? <PausedTag /> : null}
                             </span>
-                            <span className="w-6 shrink-0 text-right text-footnote tabular-nums text-[var(--social-fg-muted)]">{stats.inHand}</span>
+                            {second ? <span className="block text-caption tabular-nums text-[var(--social-fg-muted)] min-[1440px]:hidden">{second}</span> : null}
                         </span>
+                        <span className="flex justify-end text-body"><NeedCount n={stats.need} /></span>
+                        <span className="text-right text-body"><Count n={stats.running} /></span>
+                        <span className="text-right text-body"><Count n={stats.clones} /></span>
+                        {extra ? (
+                            <>
+                                <span className={cn(WIDE_ONLY, 'text-right text-body')}><Count n={row.overview?.inboxCount} /></span>
+                                <span className={cn(WIDE_ONLY, 'text-right text-body')}><Count n={row.overview?.openIssueCount} /></span>
+                                <span className={cn(WIDE_ONLY, 'text-right text-body')}><Count n={row.overview?.memoryCount} /></span>
+                            </>
+                        ) : null}
+                        <span className="whitespace-nowrap text-right text-footnote tabular-nums text-[var(--social-fg-muted)]">
+                            {row.lastAt === null ? <Count n={0} /> : formatRelativeTime(row.lastAt, t) ?? '—'}
+                        </span>
+                        <LoadBar n={stats.inHand} max={max} label={t('workbench.dash.inHand', { n: stats.inHand })} />
+                        <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--social-fg-subtle)]" />
                     </button>
                 )
             })}
         </div>
+    )
+}
+
+const MEMORY_BARS = 8
+
+/**
+ * 记忆 (overview spec): total and new today, memories per employee as bars (8 at most, the rest as "其他 N 位"), and
+ * the 3 newest. Side by side from 1024 wide, one above the other below that. Needs GET /api/employees/overview.
+ */
+function MemorySection(props: { data: WorkbenchData }) {
+    const { overview, employeesById, t } = props.data
+    const navigate = useNavigate()
+    if (!overview) return null
+    const rows = overview.employees.filter((row) => row.status !== 'retired').sort((a, b) => b.memoryCount - a.memoryCount)
+    const top = rows.slice(0, MEMORY_BARS)
+    const rest = rows.slice(MEMORY_BARS)
+    const max = Math.max(1, ...top.map((row) => row.memoryCount))
+    const recent = overview.employees
+        .flatMap((row) => row.recentMemories.map((memory) => ({ ...memory, employeeId: row.employeeId, name: row.name })))
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, 3)
+    const nameOf = (id: string, fallback: string) => employeesById.get(id)?.name ?? fallback
+    return (
+        <Section title={t('workbench.memory.title')}>
+            <div className="grid grid-cols-2 gap-2">
+                <Tile label={t('workbench.memory.total')} value={overview.summary.memoryCount} />
+                <Tile label={t('workbench.memory.today')} value={overview.summary.memoryNewToday} />
+            </div>
+            <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                <div className={CARD}>
+                    <div className="mb-2 text-footnote text-[var(--social-fg-muted)]">{t('workbench.memory.byEmployee')}</div>
+                    {top.map((row) => (
+                        <div key={row.employeeId} className="flex h-9 items-center gap-3">
+                            <Orb seed={row.employeeId} size={24} muted={row.status !== 'active'} />
+                            <FitText kind="label" lines={1} text={nameOf(row.employeeId, row.name)} className="w-28 shrink-0 text-footnote text-[var(--social-fg)] lg:w-40" />
+                            <span className="h-1.5 min-w-0 flex-1 rounded-full bg-[var(--social-muted)]">
+                                {row.memoryCount > 0 ? <span className="block h-full rounded-full bg-[var(--social-fg)]" style={{ width: `${(row.memoryCount / max) * 100}%` }} /> : null}
+                            </span>
+                            <span className="w-8 shrink-0 text-right text-footnote"><Count n={row.memoryCount} /></span>
+                        </div>
+                    ))}
+                    {rest.length > 0 ? (
+                        <div className="flex h-9 items-center text-footnote tabular-nums text-[var(--social-fg-muted)]">
+                            {t('workbench.memory.others', { n: rest.length, m: rest.reduce((sum, row) => sum + row.memoryCount, 0) })}
+                        </div>
+                    ) : null}
+                    {top.length === 0 ? <div className="py-3 text-footnote text-[var(--social-fg-muted)]">{t('workbench.dash.none')}</div> : null}
+                </div>
+                <div className={cn(CARD, 'py-1')}>
+                    <div className="pb-1 pt-3 text-footnote text-[var(--social-fg-muted)]">{t('workbench.memory.recent')}</div>
+                    {recent.length === 0 ? <div className="py-3 text-footnote text-[var(--social-fg-muted)]">{t('workbench.dash.none')}</div> : null}
+                    {recent.map((memory) => (
+                        <button
+                            key={memory.id}
+                            type="button"
+                            onClick={() => void navigate({ to: '/employees/$employeeId', params: { employeeId: memory.employeeId }, state: { section: 'memory' } as never })}
+                            className="social-pressable flex h-[68px] w-full items-center gap-3 rounded-control text-left"
+                        >
+                            <Orb seed={memory.employeeId} size={44} />
+                            <span className="min-w-0 flex-1">
+                                <FitText kind="label" lines={1} text={memory.text} className="block text-body text-[var(--social-fg)]" />
+                                <span className="block text-caption tabular-nums text-[var(--social-fg-muted)]">{nameOf(memory.employeeId, memory.name)} · {formatRelativeTime(memory.createdAt, t)}</span>
+                            </span>
+                            <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--social-fg-subtle)]" />
+                        </button>
+                    ))}
+                </div>
+            </div>
+        </Section>
     )
 }
 

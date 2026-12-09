@@ -11,7 +11,7 @@ import { FeedRow } from '@/components/ui/FeedRow'
 import { FitText } from '@/components/ui/FitText'
 import { ScrollRow } from '@/components/ui/ScrollRow'
 import { StatusText } from '@/components/ui/StatusText'
-import { useEmployees } from '@/hooks/queries/useEmployees'
+import { useEmployees, useEmployeesOverview } from '@/hooks/queries/useEmployees'
 import { useSessions } from '@/hooks/queries/useSessions'
 import { useTaskActions, useTasks } from '@/hooks/queries/useTasks'
 import { useTranslation } from '@/lib/use-translation'
@@ -38,6 +38,8 @@ export function useWorkbenchData(api: ApiClient | null) {
     const { t } = useTranslation()
     const { sessions, isLoading: sessionsLoading } = useSessions(api)
     const { employees, isLoading: employeesLoading } = useEmployees(api)
+    // Inbox, issues, memories and the last log line of every employee, in one request (null on an older hub).
+    const { overview } = useEmployeesOverview(api)
     // The summary keeps the question and options of open decisions (hub summaryView), so it is enough here.
     const { tasks, isLoading: tasksLoading } = useTasks(api)
     const [now, setNow] = useState(() => Date.now())
@@ -47,10 +49,11 @@ export function useWorkbenchData(api: ApiClient | null) {
     }, [])
     const model = useMemo(() => buildWorkbench({ sessions, employees, tasks, now }), [sessions, employees, tasks, now])
     const employeesById = useMemo(() => new Map(employees.map((employee) => [employee.id, employee])), [employees])
+    const overviewById = useMemo(() => new Map((overview?.employees ?? []).map((row) => [row.employeeId, row])), [overview])
     const isLoading = sessionsLoading || employeesLoading || tasksLoading
     return useMemo(
-        () => ({ api, t, model, employees, employeesById, sessions, tasks, now, isLoading }),
-        [api, t, model, employees, employeesById, sessions, tasks, now, isLoading]
+        () => ({ api, t, model, employees, employeesById, overview, overviewById, sessions, tasks, now, isLoading }),
+        [api, t, model, employees, employeesById, overview, overviewById, sessions, tasks, now, isLoading]
     )
 }
 
