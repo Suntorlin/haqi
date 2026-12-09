@@ -3,7 +3,6 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { formatRelativeTime } from '@/components/SessionList'
 import { ChevronRightIcon } from '@/components/mobile/icons'
-import { Orb } from '@/components/mobile/SessionAvatar'
 import { Badge } from '@/components/ui/badge'
 import { useTranslation } from '@/lib/use-translation'
 import type { Employee, EmployeeOverviewRow } from '@/types/api'
@@ -210,6 +209,19 @@ export function countText(n: number | null | undefined): string {
     return n && n > 0 ? String(n) : '—'
 }
 
+/**
+ * Whether an employee's orb is desaturated, the session list's rule: offline when not on duty (paused or retired) or
+ * when neither its main session nor a clone is live. The staff table, the memory bars and the newest memories all
+ * use it, so an employee never shows grey in one place and in colour in the next.
+ */
+export function employeeOffline(employeeId: string, data: Pick<WorkbenchData, 'employeesById' | 'overviewById' | 'sessions' | 'model'>): boolean {
+    const employee = data.employeesById.get(employeeId)
+    const status = data.overviewById.get(employeeId)?.status ?? employee?.status
+    if (status !== 'active') return true
+    const main = employee?.mainSessionId ? data.sessions.find((session) => session.id === employee.mainSessionId) : undefined
+    return !main?.active && (data.model.liveClones.get(employeeId)?.length ?? 0) === 0
+}
+
 /** A count cell: the number in the primary ink, or "—" in the tertiary ink (--social-fg-subtle). */
 export function Count(props: { n: number | null | undefined; className?: string }) {
     const text = countText(props.n)
@@ -256,7 +268,7 @@ function Load(props: DashboardProps) {
         <div className={cn(CARD, 'max-h-[352px] overflow-y-auto py-2 [--ring-gap:var(--social-surface)]')}>
             {rows.map(({ ownerId, stats, paused }) => (
                 <button key={ownerId ?? '__none'} type="button" onClick={() => props.onOwner(ownerId)} className="social-pressable flex min-h-[68px] w-full items-center gap-3 rounded-control py-2 text-left">
-                    <EmployeeFace employee={ownerId ? employeesById.get(ownerId) ?? null : null} size={44} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={stats.inHand === 0 || paused} />
+                    <EmployeeFace employee={ownerId ? employeesById.get(ownerId) ?? null : null} size={44} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={ownerId ? employeeOffline(ownerId, props.data) : false} />
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                             <FitText kind="label" lines={1} text={ownerName(ownerId, employeesById, t)} className="min-w-0 flex-1 text-body text-[var(--social-fg)]" />
@@ -335,7 +347,7 @@ function LoadTable(props: DashboardProps) {
                         aria-label={t('workbench.table.rowLabel', { name, need: stats.need, running: stats.running, clones: stats.clones })}
                         className={cn(grid, 'social-pressable h-[68px] w-full min-w-[760px] border-t border-[var(--social-border)] text-left')}
                     >
-                        <EmployeeFace employee={row.employee} size={44} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={stats.inHand === 0 || row.paused} />
+                        <EmployeeFace employee={row.employee} size={44} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={ownerId ? employeeOffline(ownerId, props.data) : false} />
                         <span className="min-w-0">
                             <span className="flex min-w-0 items-center gap-2">
                                 <FitText kind="label" lines={1} text={name} className="min-w-0 text-body font-semibold text-[var(--social-fg)]" />
@@ -395,7 +407,7 @@ function MemorySection(props: { data: WorkbenchData }) {
                     <div className="mb-2 text-footnote text-[var(--social-fg-muted)]">{t('workbench.memory.byEmployee')}</div>
                     {top.map((row) => (
                         <div key={row.employeeId} className="flex h-9 items-center gap-3">
-                            <Orb seed={row.employeeId} size={24} muted={row.status !== 'active'} />
+                            <EmployeeFace employee={props.data.employeesById.get(row.employeeId) ?? null} seed={row.employeeId} size={24} muted={employeeOffline(row.employeeId, props.data)} />
                             <FitText kind="label" lines={1} text={nameOf(row.employeeId, row.name)} className="w-28 shrink-0 text-footnote text-[var(--social-fg)] lg:w-40" />
                             <span className="h-1.5 min-w-0 flex-1 rounded-full bg-[var(--social-muted)]">
                                 {row.memoryCount > 0 ? <span className="block h-full rounded-full bg-[var(--social-fg)]" style={{ width: `${(row.memoryCount / max) * 100}%` }} /> : null}
@@ -420,7 +432,7 @@ function MemorySection(props: { data: WorkbenchData }) {
                             onClick={() => void navigate({ to: '/employees/$employeeId', params: { employeeId: memory.employeeId }, state: { section: 'memory' } as never })}
                             className="social-pressable flex h-[68px] w-full items-center gap-3 rounded-control text-left"
                         >
-                            <Orb seed={memory.employeeId} size={44} />
+                            <EmployeeFace employee={props.data.employeesById.get(memory.employeeId) ?? null} seed={memory.employeeId} size={44} muted={employeeOffline(memory.employeeId, props.data)} />
                             <span className="min-w-0 flex-1">
                                 <FitText kind="label" lines={1} text={memory.text} className="block text-body text-[var(--social-fg)]" />
                                 <span className="block text-caption tabular-nums text-[var(--social-fg-muted)]">{nameOf(memory.employeeId, memory.name)} · {formatRelativeTime(memory.createdAt, t)}</span>

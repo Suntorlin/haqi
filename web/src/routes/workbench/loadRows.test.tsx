@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Employee, EmployeeOverviewRow } from '@/types/api'
 import { render } from '@testing-library/react'
-import { Count, countText, loadRows } from './Dashboard'
+import { Count, countText, employeeOffline, loadRows } from './Dashboard'
 import type { WorkItem, WorkbenchModel } from './model'
 
 const emp = (id: string, status: Employee['status'] = 'active') => ({ id, name: id, status }) as Employee
@@ -54,5 +54,26 @@ describe('Count', () => {
         const three = render(<Count n={3} />).container.firstElementChild!
         expect(three.textContent).toBe('3')
         expect(three.className).toContain('text-[var(--social-fg)]')
+    })
+})
+
+describe('employeeOffline', () => {
+    const data = (patch: { status?: Employee['status']; mainActive?: boolean; clones?: number }) => {
+        const e = { ...emp('e1', patch.status ?? 'active'), mainSessionId: 'main' } as Employee
+        return {
+            employeesById: new Map([['e1', e]]),
+            overviewById: new Map<string, EmployeeOverviewRow>(),
+            sessions: patch.mainActive === undefined ? [] : [{ id: 'main', active: patch.mainActive }] as never,
+            model: { items: [], stale: 0, liveClones: new Map([['e1', Array.from({ length: patch.clones ?? 0 }) as never]]) } as WorkbenchModel
+        }
+    }
+    it('is online while the main session or a clone is live, like the session list', () => {
+        expect(employeeOffline('e1', data({ mainActive: true }))).toBe(false)
+        expect(employeeOffline('e1', data({ mainActive: false, clones: 1 }))).toBe(false)
+    })
+    it('is offline with nothing live, and always when paused', () => {
+        expect(employeeOffline('e1', data({ mainActive: false }))).toBe(true)
+        expect(employeeOffline('e1', data({}))).toBe(true)
+        expect(employeeOffline('e1', data({ status: 'paused', mainActive: true }))).toBe(true)
     })
 })
