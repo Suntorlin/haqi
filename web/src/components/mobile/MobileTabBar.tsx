@@ -5,7 +5,8 @@ import { useSessions } from '@/hooks/queries/useSessions'
 import { usePlatform } from '@/hooks/usePlatform'
 import { CountBadge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChatsIcon, EmployeesIcon, GroupsIcon, MeIcon, ScheduledIcon } from '@/components/mobile/icons'
+import { ChatsIcon, EmployeesIcon, GalleryIcon, GroupsIcon, MeIcon, MemoryIcon, RefreshIcon, ScheduledIcon, SlidersIcon } from '@/components/mobile/icons'
+import { ME_SUBPAGES, ME_SUBPAGE_ROUTES, meSubpageOf, readLastMeSubpage, writeLastMeSubpage, type MeSubpage } from '@/lib/me-subpage'
 import { useAppContext } from '@/lib/app-context'
 import { preloadTab } from '@/lib/route-preload'
 import { useTranslation } from '@/lib/use-translation'
@@ -124,6 +125,12 @@ export function DesktopNavRail() {
     )
     const tabs = useNavTabs(pendingSessions)
     const active = getActiveTab(pathname)
+    const activeSubpage = meSubpageOf(pathname)
+    const { t } = useTranslation()
+    // Remember the page under 我 so that 我 and /me open it again (desktop has no 我 page).
+    useEffect(() => {
+        if (activeSubpage) writeLastMeSubpage(activeSubpage)
+    }, [activeSubpage])
     const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const cancelHover = () => {
         if (hoverTimerRef.current) {
@@ -155,8 +162,10 @@ export function DesktopNavRail() {
                 onMouseLeave={cancelHover}
                 onFocus={warmNow}
                 onPointerDown={warmNow}
-                onClick={() => navigate({ to: TAB_ROUTES[tab.key] })}
+                onClick={() => navigate({ to: tab.key === 'me' ? ME_SUBPAGE_ROUTES[readLastMeSubpage()] : TAB_ROUTES[tab.key] })}
                 aria-current={isActive ? 'page' : undefined}
+                aria-expanded={tab.key === 'me' ? isActive : undefined}
+                aria-controls={tab.key === 'me' && isActive ? ME_GROUP_ID : undefined}
                 className={cn(
                     'relative h-14 w-14 flex-col gap-0.5 rounded-tile',
                     isActive
@@ -184,9 +193,64 @@ export function DesktopNavRail() {
                 H
             </IconButton>
             <div className="flex flex-col items-center gap-2">
-                {tabs.map(renderTab)}
+                {tabs.map((tab) => (
+                    tab.key === 'me' && active === 'me' ? (
+                        <div key={tab.key} className="flex flex-col items-center gap-1">
+                            {renderTab(tab)}
+                            <MeSubpageGroup active={activeSubpage} label={t('mobile.tab.me')} onOpen={(key) => navigate({ to: ME_SUBPAGE_ROUTES[key] })} />
+                        </div>
+                    ) : renderTab(tab)
+                ))}
             </div>
         </nav>
+    )
+}
+
+const ME_GROUP_ID = 'desktop-rail-me-pages'
+const SUB_ICON_CLASS = 'h-5 w-5'
+
+/**
+ * Desktop rail: the four pages under 我, shown below 我 while one of them is open.
+ * Icon over name like the tabs, one size smaller and set in by a line on the left.
+ */
+function MeSubpageGroup(props: { active: MeSubpage | null; label: string; onOpen: (key: MeSubpage) => void }) {
+    const { t } = useTranslation()
+    const items: Record<MeSubpage, { label: string; icon: (filled: boolean) => ReactNode }> = {
+        memory: { label: t('mobile.tab.memory'), icon: (filled) => <MemoryIcon filled={filled} className={SUB_ICON_CLASS} /> },
+        gallery: { label: t('mobile.tab.gallery'), icon: (filled) => <GalleryIcon filled={filled} className={SUB_ICON_CLASS} /> },
+        loops: { label: t('mobile.tab.loops'), icon: () => <RefreshIcon className={SUB_ICON_CLASS} /> },
+        settings: { label: t('settings.title'), icon: () => <SlidersIcon className={SUB_ICON_CLASS} /> }
+    }
+    return (
+        <div
+            id={ME_GROUP_ID}
+            role="group"
+            aria-label={props.label}
+            className="ml-2 flex flex-col items-center gap-0.5 border-l border-[var(--social-border)] pl-1"
+        >
+            {ME_SUBPAGES.map((key) => {
+                const isActive = key === props.active
+                return (
+                    <IconButton
+                        key={key}
+                        label={items[key].label}
+                        onClick={() => {
+                            if (!isActive) props.onOpen(key)
+                        }}
+                        aria-current={isActive ? 'page' : undefined}
+                        className={cn(
+                            'relative h-11 w-12 flex-col gap-0.5 rounded-tile',
+                            isActive
+                                ? 'bg-[var(--social-muted)] text-[var(--social-fg)]'
+                                : 'text-[var(--social-fg-muted)] hover:bg-[var(--social-hover)] hover:text-[var(--social-fg)]'
+                        )}
+                    >
+                        {items[key].icon(isActive)}
+                        <TabLabel text={items[key].label} />
+                    </IconButton>
+                )
+            })}
+        </div>
     )
 }
 
