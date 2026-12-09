@@ -289,6 +289,8 @@ const SessionListScroller = forwardRef<HTMLDivElement, React.ComponentProps<'div
                 {...rest}
                 ref={ref}
                 className={props.className}
+                // B5: at either end of the list the drag stays here instead of moving the page (iOS Safari).
+                style={{ ...props.style, overscrollBehaviorY: 'contain' }}
             />
         )
     }

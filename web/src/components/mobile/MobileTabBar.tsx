@@ -59,7 +59,8 @@ export function MobileTabBar(props: { active: MobileTab; sessionsBadge?: number 
     const active = navTabOf(props.active)
 
     return (
-        <nav className="social-bar relative z-20 shrink-0 border-t border-[var(--social-border)] pb-[var(--safe-bottom)]">
+        // touch-none (B5): a drag that starts on the bar does not pan the page in iOS Safari; taps still work.
+        <nav className="social-bar relative z-20 shrink-0 touch-none border-t border-[var(--social-border)] pb-[var(--safe-bottom)]">
             <div className="mx-auto flex h-[54px] max-w-xl">
                 {tabs.map((tab) => {
                     const isActive = tab.key === active
@@ -203,7 +204,8 @@ export function MobilePageHeader(props: {
     contentWidth?: boolean
 }) {
     return (
-        <header className="social-bar relative z-20 shrink-0 pt-[env(safe-area-inset-top)]">
+        // touch-none (B5): a drag that starts on the header does not pan the page in iOS Safari.
+        <header className="social-bar relative z-20 shrink-0 touch-none pt-[env(safe-area-inset-top)]">
             <div className={cn('mx-auto flex h-14 items-center gap-2 pr-3 lg:h-[72px]', props.contentWidth ? 'max-w-content pl-5' : 'max-w-xl pl-5')}>
                 <div className="min-w-0 flex-1">
                     <FitLine text={props.title} className={PAGE_TITLE_CLASS} />
