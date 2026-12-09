@@ -57,13 +57,14 @@ describe('buildWorkbench', () => {
         expect(model.items[0].ownerId).toBeNull()
     })
 
-    it('shows live clones as running, waiting sessions as need, and today-stopped clones as done', () => {
+    it('shows live clones as running, waiting sessions as need, and clones stopped in the last 7 days as done', () => {
         const sessions = [
             session('c1', { thinking: true }, ['employee-clone']),
             session('idle', { thinking: false }, ['employee-clone']),
             session('c2', { pendingRequestsCount: 1, pendingQuestionsCount: 1 }, ['employee-clone']),
             session('c3', { active: false, updatedAt: NOW - H }, ['employee-clone']),
-            session('c4', { active: false, updatedAt: NOW - 30 * H }, ['employee-clone'])
+            session('c4', { active: false, updatedAt: NOW - 30 * H }, ['employee-clone']),
+            session('c5', { active: false, updatedAt: NOW - 8 * 24 * H }, ['employee-clone'])
         ]
         const model = buildWorkbench({ sessions, employees: [employee], tasks: [], now: NOW })
         const byId = Object.fromEntries(model.items.map((item) => [item.id, item]))
@@ -73,7 +74,9 @@ describe('buildWorkbench', () => {
         expect(byId['request:c2'].titleKey).toBe('workbench.item.question')
         expect(byId['clone:c2']).toBeUndefined()
         expect(byId['clone:c3'].state).toBe('done')
-        expect(byId['clone:c4']).toBeUndefined()
+        // Same days as the 7-day chart, so the header count and the chart agree.
+        expect(byId['clone:c4'].state).toBe('done')
+        expect(byId['clone:c5']).toBeUndefined()
         expect(model.liveClones.get('e1')?.length).toBe(3)
     })
 })

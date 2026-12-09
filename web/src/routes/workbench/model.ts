@@ -10,7 +10,7 @@ import { isTaskOpen } from '@/lib/tasks'
  * running  a task in a run phase (or a guide that drafts, or an active task with no run yet), or a live clone that
  *          thinks.
  * idle     a live clone that does not think: online, waiting for the next message. Not done.
- * done     a task finished in the last 7 days, or a clone that stopped today.
+ * done     a task finished, or a clone that stopped, in the last 7 days (the same days as the 7-day chart).
  *
  * Open tasks that have not changed for STALE_DAYS are left out; `stale` counts them.
  */
@@ -102,6 +102,8 @@ export function buildWorkbench(input: {
     now: number
 }): WorkbenchModel {
     const { now } = input
+    // 「已完成」 and the 7-day chart count the same days: from 00:00 six days ago until now.
+    const doneSince = startOfDay(now) - (DONE_DAYS - 1) * DAY
     const sessionsById = new Map(input.sessions.map((session) => [session.id, session]))
     const employeeById = new Map(input.employees.map((employee) => [employee.id, employee]))
     const items: WorkItem[] = []
@@ -153,12 +155,11 @@ export function buildWorkbench(input: {
             items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: phaseKey(phase), state: 'running', at: started, phase, stuckAt: stuck?.at ?? null })
         } else if (task.status === 'active' && !task.run) {
             items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: 'workbench.work.notStarted', state: 'running', at: task.updatedAt, phase: null })
-        } else if (task.status === 'done' && task.completedAt && now - task.completedAt < DONE_DAYS * DAY) {
+        } else if (task.status === 'done' && task.completedAt && task.completedAt >= doneSince) {
             items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: 'workbench.work.task', state: 'done', at: task.completedAt, thinking: false, phase })
         }
     }
 
-    const today = startOfDay(now)
     const liveClones = new Map<string, SessionSummary[]>()
     for (const session of input.sessions) {
         const ownerId = employeeIdOfSession(session)
@@ -190,7 +191,7 @@ export function buildWorkbench(input: {
             if (!waiting) {
                 items.push({ ...base, id: `clone:${session.id}`, kind: 'clone', ownerId, title: name, titleKey: nameKey, work: '', workKey: 'workbench.clone', state: session.thinking ? 'running' : 'idle', at: session.thinking ? session.createdAt : session.updatedAt, thinking: session.thinking, sessionId: session.id, clone: true, phase: 'clone' })
             }
-        } else if (session.updatedAt >= today) {
+        } else if (session.updatedAt >= doneSince) {
             items.push({ ...base, id: `clone:${session.id}`, kind: 'clone', ownerId, title: name, titleKey: nameKey, work: '', workKey: 'workbench.clone', state: 'done', at: session.updatedAt, sessionId: session.id, clone: true, phase: 'clone' })
         }
     }
@@ -238,7 +239,8 @@ export function weekCounts(input: { sessions: readonly SessionSummary[]; tasks: 
         if (done >= 0) days[done].done += 1
     }
     for (const session of input.sessions) {
-        if (!isCloneSession(session)) continue
+        // Same clones as the list: only those whose employee is known.
+        if (!isCloneSession(session) || !employeeIdOfSession(session)) continue
         const added = slot(session.createdAt)
         if (added >= 0) days[added].added += 1
         // A clone has no finish time: the last update of a stopped clone stands for it.
