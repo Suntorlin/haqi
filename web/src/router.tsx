@@ -1306,6 +1306,11 @@ function GroupsLayout() {
         }
     }
     const workbenchSelectedId = selectedGroupId ? `task:${selectedGroupId}` : null
+    // An open thing on the desktop shows the list beside it, so a link straight to a task leaves "概览" (W7).
+    const setWorkbenchView = workbenchState.setView
+    useEffect(() => {
+        if (!isMobileLayout && selectedGroupId && workbenchState.view === 'dash') setWorkbenchView('list')
+    }, [isMobileLayout, selectedGroupId, workbenchState.view, setWorkbenchView])
     // Desktop "概览" chip (W7): back to the workbench index with the overview.
     const openWorkbenchDashboard = () => {
         workbenchState.setView('dash')
