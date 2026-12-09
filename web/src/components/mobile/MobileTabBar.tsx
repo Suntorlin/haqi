@@ -199,9 +199,12 @@ export function MobilePageHeader(props: {
             <div className={cn('mx-auto flex h-14 items-center gap-2 pr-3 lg:h-[72px]', props.contentWidth ? 'max-w-content pl-5' : 'max-w-xl pl-5')}>
                 <div className="min-w-0 flex-1">
                     <FitLine text={props.title} className={PAGE_TITLE_CLASS} />
+                    {/* No subtitle: an empty line keeps the title where it sits on the other top-level pages. */}
                     {props.subtitle ? (
                         <FitLine text={props.subtitle} className={PAGE_SUBTITLE_CLASS} />
-                    ) : null}
+                    ) : (
+                        <p aria-hidden="true" className={PAGE_SUBTITLE_CLASS}>{'\u00a0'}</p>
+                    )}
                 </div>
                 {props.actions ? (
                     <div className="flex shrink-0 items-center gap-1">

@@ -469,7 +469,9 @@ export function MemoryPage() {
         </TabScreen>
     ) : (
         <DesktopSplitView
-            listVisible={!desktopSidebarHidden}
+            // With nothing in the pane the list stays, as on the chats page.
+            listVisible={(!open && tab !== 'graph') || !desktopSidebarHidden}
+            onToggleList={!open && tab !== 'graph' ? undefined : toggleDesktopSidebar}
             list={(
                 <>
                     <MobilePageHeader {...header} />
@@ -481,8 +483,6 @@ export function MemoryPage() {
                 <div className="flex h-full min-h-0 flex-col">
                     <DesktopPaneHeader
                         title={t('memoryPage.tab.graph')}
-                        listVisible={!desktopSidebarHidden}
-                        onToggleList={toggleDesktopSidebar}
                     />
                     <div className="min-h-0 flex-1 p-5">{graphView}</div>
                 </div>
@@ -490,8 +490,6 @@ export function MemoryPage() {
                 <div className="flex h-full min-h-0 flex-col">
                     <DesktopPaneHeader
                         title={detailTitle}
-                        listVisible={!desktopSidebarHidden}
-                        onToggleList={toggleDesktopSidebar}
                     />
                     <div className="min-h-0 flex-1 overflow-y-auto">
                         <div className="mx-auto max-w-[640px] pt-4">{detail}</div>
