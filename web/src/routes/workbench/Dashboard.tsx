@@ -551,7 +551,7 @@ function TimeSection(props: DashboardProps) {
                 <Tile label={t('workbench.dash.medianWeek')} value={medianWeek === null ? '—' : fm(medianWeek)} note={t('workbench.dash.medianWeekNote')} />
             </div>
             <div className="mt-3">
-                <div className="mb-2 text-footnote text-[var(--social-fg-muted)]">{t('workbench.dash.runningList')}</div>
+                <div className="mb-2 px-1 text-footnote text-[var(--social-fg-muted)]">{t('workbench.dash.runningList')}</div>
                 {list(running)}
             </div>
         </Section>

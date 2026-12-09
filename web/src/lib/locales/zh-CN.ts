@@ -1091,7 +1091,7 @@ export default {
   'mobile.tab.employees': '员工',
   'mobile.tab.loops': '循环',
   'mobile.tab.memory': '记忆',
-  'mobile.tab.scheduled': '定时任务',
+  'mobile.tab.scheduled': '定时',
   'mobile.tab.me': '我',
   'mobile.tab.scheduledShort': '定时',
   'mePage.pick': '选一项',
@@ -1906,7 +1906,7 @@ export default {
   'employees.detail.sessionActive': '在线',
 
   // Scheduled tasks
-  'scheduled.title': '定时任务',
+  'scheduled.title': '定时',
   'scheduled.search': '搜索定时任务',
   'scheduled.search.noMatch': '没有匹配的定时任务',
   'scheduled.new': '新建定时任务',
@@ -1994,7 +1994,7 @@ export default {
   'scheduled.form.saving': '正在保存…',
   'scheduled.form.saveFailed': '没能保存：{error}',
   'scheduled.detail.notFound': '找不到这个定时任务',
-  'scheduled.detail.backToList': '回到定时任务',
+  'scheduled.detail.backToList': '回到定时',
   'scheduled.detail.runNow': '立即运行',
   'scheduled.detail.starting': '正在启动…',
   'scheduled.detail.runFailed': '没能运行：{error}',
