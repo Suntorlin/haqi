@@ -232,7 +232,7 @@ function GroupedList(props: { items: WorkItem[]; ctx: ListContext }) {
                             type="button"
                             aria-expanded={isOpen}
                             onClick={() => setClosed((prev) => ({ ...prev, [key]: !prev[key] }))}
-                            className="social-pressable sticky top-0 z-10 flex min-h-11 w-full items-center gap-3 bg-[var(--social-canvas)] px-5 py-2 text-left"
+                            className="social-pressable sticky top-0 z-10 flex min-h-[52px] w-full items-center gap-3 bg-[var(--social-canvas)] px-5 py-2 text-left"
                         >
                             <EmployeeFace employee={employee} size={32} live={stats.running > 0 && items.some((item) => item.thinking)} need={stats.need} />
                             <span className="min-w-0 flex-1 text-body font-semibold text-[var(--social-fg)]">{ownerName(ownerId, employeesById, ctx.data.t)}</span>
