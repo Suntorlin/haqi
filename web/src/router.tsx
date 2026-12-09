@@ -620,14 +620,15 @@ function SessionsPage() {
 
     const listActions = (
         <>
+            {/* W21: 24px like the other secondary header buttons; muted while not grouped, body ink while grouped by project. */}
             <IconButton
-                className="text-[var(--social-fg)]"
+                className={mobileListMode === 'recent' ? 'text-[var(--social-fg-muted)]' : 'text-[var(--social-fg)]'}
                 label={mobileListMode === 'recent' ? t('mobile.list.switchToProjects') : t('mobile.list.switchToRecent')}
                 onClick={toggleListMode}
             >
                 {mobileListMode === 'recent'
-                    ? <FolderIcon className="h-[22px] w-[22px]" />
-                    : <RecentIcon className="h-[22px] w-[22px]" />}
+                    ? <FolderIcon className="h-6 w-6" />
+                    : <RecentIcon className="h-6 w-6" />}
             </IconButton>
             <IconButton className="text-[var(--social-fg)]" label={t('sessions.new')} onClick={() => openNewSession()}>
                 <PlusCircleIcon className="h-[24px] w-[24px]" />
