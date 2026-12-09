@@ -72,7 +72,9 @@ export function MobileTabBar(props: { active: MobileTab; sessionsBadge?: number 
                                 if (!isActive) preloadTab(tab.key, api, queryClient)
                             }}
                             onClick={() => {
-                                if (isActive) return
+                                // On a page reached from 我 (loops, settings, memory) the 我 tab is lit
+                                // but still goes back to 我; only the tab's own page ignores the tap.
+                                if (tab.key === props.active) return
                                 haptic.selection()
                                 navigate({ to: TAB_ROUTES[tab.key] })
                             }}
