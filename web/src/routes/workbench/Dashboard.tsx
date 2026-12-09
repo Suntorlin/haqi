@@ -9,7 +9,7 @@ import { DAY, PHASE_LABEL, doneMedianMinutes, employeeStats, startOfDay, weekCou
 import { EmployeeFace, ownerName } from './parts'
 import type { WorkbenchData } from './Workbench'
 
-const CARD = 'rounded-2xl bg-[var(--social-surface)] p-4'
+const CARD = 'rounded-tile bg-[var(--social-surface)] p-4'
 
 export function formatMinutes(minutes: number): string {
     if (minutes < 60) return `${Math.max(0, Math.round(minutes))} 分钟`
@@ -143,7 +143,7 @@ function Load(props: DashboardProps) {
     return (
         <div className={cn(CARD, 'max-h-[264px] overflow-y-auto py-2')}>
             {rows.map(({ ownerId, stats }) => (
-                <button key={ownerId ?? '__none'} type="button" onClick={() => props.onOwner(ownerId)} className="social-pressable flex min-h-11 w-full items-center gap-3 rounded-xl py-2 text-left">
+                <button key={ownerId ?? '__none'} type="button" onClick={() => props.onOwner(ownerId)} className="social-pressable flex min-h-11 w-full items-center gap-3 rounded-control py-2 text-left">
                     <EmployeeFace employee={ownerId ? employeesById.get(ownerId) ?? null : null} size={32} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={stats.inHand === 0} />
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
@@ -183,28 +183,28 @@ function Week(props: { data: WorkbenchData }) {
     const bar = (value: number, fill: string, showLabel: boolean) => (
         <div className="relative flex w-3 flex-col justify-end" style={{ height }}>
             {showLabel ? <span className="absolute inset-x-[-8px] text-center text-caption tabular-nums text-[var(--social-fg)]" style={{ bottom: (value / max) * height + 2 }}>{value}</span> : null}
-            <div className="w-full rounded-t-[4px]" style={{ height: Math.max(2, (value / max) * height), background: fill }} />
+            <div className="w-full rounded-t-full" style={{ height: Math.max(2, (value / max) * height), background: fill }} />
         </div>
     )
     return (
         <div className={CARD}>
             <div className="flex items-center gap-4 text-caption text-[var(--social-fg-muted)]">
-                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-[var(--social-fg-subtle)]" />新派</span>
-                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-[var(--social-fg)]" />完成</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[var(--social-fg-subtle)]" />新派</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[var(--social-fg)]" />完成</span>
                 <span className="ml-auto tabular-nums">共新派 {week.reduce((s, d) => s + d.added, 0)} · 完成 {week.reduce((s, d) => s + d.done, 0)}</span>
             </div>
             <div className="relative mt-5 flex items-end justify-between border-b border-[var(--social-border)] px-1" aria-hidden="true">
                 {week.map((day, index) => (
                     <div
                         key={day.start}
-                        className="relative flex flex-1 justify-center gap-[2px] rounded-t-lg pt-4 hover:bg-[var(--social-hover)]"
+                        className="relative flex flex-1 justify-center gap-[2px] rounded-t-chip pt-4 hover:bg-[var(--social-hover)]"
                         onMouseEnter={() => setHover(index)}
                         onMouseLeave={() => setHover(null)}
                     >
                         {bar(day.added, 'var(--social-fg-subtle)', index === today)}
                         {bar(day.done, 'var(--social-fg)', index === today)}
                         {hover === index ? (
-                            <div className="social-float-card absolute bottom-full z-10 mb-1 whitespace-nowrap rounded-xl px-3 py-2 text-caption text-[var(--social-fg)]">
+                            <div className="social-float-card absolute bottom-full z-10 mb-1 whitespace-nowrap rounded-control px-3 py-2 text-caption text-[var(--social-fg)]">
                                 {label(day.start, index)} · 新派 {day.added} · 完成 {day.done}
                             </div>
                         ) : null}
@@ -244,7 +244,7 @@ function TimeTab(props: DashboardProps) {
         <div className={cn(CARD, 'py-1')}>
             {group.length === 0 ? <div className="py-3 text-footnote text-[var(--social-fg-muted)]">没有</div> : null}
             {group.map((item) => (
-                <button key={item.id} type="button" onClick={() => props.onOpen(item)} className="social-pressable block w-full rounded-xl py-3 text-left">
+                <button key={item.id} type="button" onClick={() => props.onOpen(item)} className="social-pressable block w-full rounded-control py-3 text-left">
                     <div className="flex items-baseline gap-2">
                         <FitText kind="label" lines={1} text={item.title} className="min-w-0 flex-1 text-body text-[var(--social-fg)]" />
                         <span className="shrink-0 text-footnote tabular-nums text-[var(--social-fg)]">{formatMinutes(elapsed(item))}</span>

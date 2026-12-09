@@ -116,6 +116,7 @@ import { useSessionPin, useSessionSnooze } from '@/hooks/mutations/useSessionPin
 import { useArchiveSession } from '@/hooks/mutations/useArchiveSession'
 import { SessionDockLayout } from '@/components/SessionDockLayout'
 import { GroupInfoPanelContext } from '@/routes/groups/group-info'
+import { HeaderMoreMenu } from '@/components/mobile/HeaderMoreMenu'
 import { useWorkbenchData } from '@/routes/workbench/Workbench'
 import { WorkbenchDesktopList, WorkbenchMobile, WorkbenchOverviewPane, useWorkbenchState } from '@/routes/workbench/WorkbenchScreen'
 import type { WorkItem } from '@/routes/workbench/model'
@@ -1321,9 +1322,7 @@ function GroupsLayout() {
     }
     const workbenchActions = (
         <>
-            <IconButton className="text-[var(--social-fg)]" label="群聊列表" onClick={() => setGroupList(true)}>
-                <ChatBubbleIcon className="h-[22px] w-[22px]" />
-            </IconButton>
+            <HeaderMoreMenu label="更多" items={[{ key: 'groups', label: '群聊列表', icon: <ChatBubbleIcon className="h-5 w-5" />, onSelect: () => setGroupList(true) }]} />
             <IconButton className="text-[var(--social-fg)]" label="派新任务" onClick={() => setShowCreateModal(true)}>
                 <PlusCircleIcon className="h-[24px] w-[24px]" />
             </IconButton>
