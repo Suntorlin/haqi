@@ -1175,7 +1175,7 @@ export default {
   'mobile.groups.empty': '还没有任务',
   'mobile.loops.summary': '{n} 个循环 · {active} 个进行中',
   'mobile.loops.new': '新建循环',
-  'mobile.loops.empty': '还没有评审循环',
+  'mobile.loops.empty': '还没有循环',
   'mobile.loops.search': '搜索循环…',
   'mobile.loops.round': '第 {n}/{max} 轮',
   'mobile.turn.steps': '{n} 步',
