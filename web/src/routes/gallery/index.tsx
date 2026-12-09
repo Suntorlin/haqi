@@ -14,7 +14,8 @@ import {
 } from '@/components/gallery/galleryModel'
 import { LoadingState } from '@/components/LoadingState'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
-import { MobileTabBar } from '@/components/mobile/MobileTabBar'
+import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
+import { TabScreen } from '@/components/mobile/TabScreen'
 import { Chip } from '@/components/ui/Chip'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useGallery, useGalleryActions } from '@/hooks/queries/useGallery'
@@ -122,75 +123,88 @@ export default function GalleryPage() {
         )
     }
 
+    const wallContent = (
+        <div className="mx-auto w-full max-w-[1320px] px-5 pb-16 pt-1 lg:px-12 lg:pt-8">
+            <div className="mb-10 mt-2 flex flex-col gap-3 lg:mb-14 lg:mt-0 lg:flex-row lg:items-center lg:justify-between">
+                <div role="tablist" className="flex flex-nowrap gap-2 overflow-x-auto">
+                    {items.length > 0 ? FILTERS.map((key) => (
+                        <Chip key={key} selected={view === key} onClick={() => setChosen(key)} role="tab" aria-selected={view === key} className="shrink-0">
+                            {`${t(`gallery.filter.${key}`)} ${counts[key]}`}
+                        </Chip>
+                    )) : null}
+                    <Chip selected={view === 'recent'} onClick={() => setChosen('recent')} role="tab" aria-selected={view === 'recent'} className="shrink-0">
+                        {t('gallery.filter.recent')}
+                    </Chip>
+                </div>
+                <div className="lg:w-80">
+                    <MobileSearchField value={query} onChange={setQuery} placeholder={t('gallery.search')} />
+                </div>
+            </div>
+
+            {isLoading ? (
+                <LoadingState className="flex w-full justify-center py-24" />
+            ) : error ? (
+                <EmptyState variant="page" title={t('gallery.loadFailed')} subtitle={error} />
+            ) : view === 'recent' ? (
+                <RecentWall api={api} query={debounced} now={now} />
+            ) : (
+                <>
+                    {featured ? (
+                        <FeaturedWork
+                            item={featured}
+                            number={numbers.get(featured.reportId) ?? 1}
+                            now={now}
+                            hubUrl={hubUrl}
+                            onOpen={() => open(featured)}
+                            onToggleStar={() => toggleStar(featured)}
+                        />
+                    ) : null}
+                    {wall.length > 0 ? (
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6 md:gap-y-14 xl:grid-cols-4">
+                            {wall.map((item) => (
+                                <GalleryCard
+                                    key={item.reportId}
+                                    item={item}
+                                    number={numbers.get(item.reportId) ?? 0}
+                                    now={now}
+                                    hubUrl={hubUrl}
+                                    onOpen={() => open(item)}
+                                    onToggleStar={() => toggleStar(item)}
+                                />
+                            ))}
+                        </div>
+                    ) : !featured && !debounced ? (
+                        <EmptyState title={t('gallery.emptyFilter')} />
+                    ) : null}
+                    {debounced ? (
+                        // The search also finds reports not on the wall, over all time.
+                        <section className="mt-16">
+                            <h2 className="gallery-mono mb-6 text-caption uppercase text-[var(--social-fg-subtle)]">{t('gallery.candidates.title')}</h2>
+                            <RecentWall api={api} query={debounced} now={now} initialRange="all" />
+                        </section>
+                    ) : null}
+                </>
+            )}
+        </div>
+    )
+
+    if (isMobile) {
+        return (
+            <TabScreen tab="gallery" className="gallery-wall relative" title={t('gallery.title')} subtitle={t('gallery.headline')}>
+                <GalleryInkDefs />
+                {wallContent}
+            </TabScreen>
+        )
+    }
+
+    // An exhibition wall, not a list: the whole page, under the same pane header as the other desktop pages.
     return (
         <div className="gallery-wall relative flex h-full min-h-0 flex-col">
             <GalleryInkDefs />
+            <DesktopPaneHeader title={t('gallery.title')} subtitle={t('gallery.headline')} />
             <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className="mx-auto w-full max-w-[1320px] px-5 pb-16 pt-[calc(env(safe-area-inset-top)+28px)] lg:px-12 lg:pt-16">
-                    <h1 className="gallery-serif text-title text-[var(--social-fg)] lg:text-display">{t('gallery.headline')}</h1>
-                    <div className="mb-10 mt-6 flex flex-col gap-3 lg:mb-14 lg:mt-8 lg:flex-row lg:items-center lg:justify-between">
-                        <div role="tablist" className="flex flex-nowrap gap-2 overflow-x-auto">
-                            {items.length > 0 ? FILTERS.map((key) => (
-                                <Chip key={key} selected={view === key} onClick={() => setChosen(key)} role="tab" aria-selected={view === key} className="shrink-0">
-                                    {`${t(`gallery.filter.${key}`)} ${counts[key]}`}
-                                </Chip>
-                            )) : null}
-                            <Chip selected={view === 'recent'} onClick={() => setChosen('recent')} role="tab" aria-selected={view === 'recent'} className="shrink-0">
-                                {t('gallery.filter.recent')}
-                            </Chip>
-                        </div>
-                        <div className="lg:w-80">
-                            <MobileSearchField value={query} onChange={setQuery} placeholder={t('gallery.search')} />
-                        </div>
-                    </div>
-
-                    {isLoading ? (
-                        <LoadingState className="flex w-full justify-center py-24" />
-                    ) : error ? (
-                        <EmptyState variant="page" title={t('gallery.loadFailed')} subtitle={error} />
-                    ) : view === 'recent' ? (
-                        <RecentWall api={api} query={debounced} now={now} />
-                    ) : (
-                        <>
-                            {featured ? (
-                                <FeaturedWork
-                                    item={featured}
-                                    number={numbers.get(featured.reportId) ?? 1}
-                                    now={now}
-                                    hubUrl={hubUrl}
-                                    onOpen={() => open(featured)}
-                                    onToggleStar={() => toggleStar(featured)}
-                                />
-                            ) : null}
-                            {wall.length > 0 ? (
-                                <div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6 md:gap-y-14 xl:grid-cols-4">
-                                    {wall.map((item) => (
-                                        <GalleryCard
-                                            key={item.reportId}
-                                            item={item}
-                                            number={numbers.get(item.reportId) ?? 0}
-                                            now={now}
-                                            hubUrl={hubUrl}
-                                            onOpen={() => open(item)}
-                                            onToggleStar={() => toggleStar(item)}
-                                        />
-                                    ))}
-                                </div>
-                            ) : !featured && !debounced ? (
-                                <EmptyState title={t('gallery.emptyFilter')} />
-                            ) : null}
-                            {debounced ? (
-                                // The search also finds reports not on the wall, over all time.
-                                <section className="mt-16">
-                                    <h2 className="gallery-mono mb-6 text-caption uppercase text-[var(--social-fg-subtle)]">{t('gallery.candidates.title')}</h2>
-                                    <RecentWall api={api} query={debounced} now={now} initialRange="all" />
-                                </section>
-                            ) : null}
-                        </>
-                    )}
-                </div>
+                {wallContent}
             </div>
-            {isMobile ? <MobileTabBar active="gallery" /> : null}
         </div>
     )
 }

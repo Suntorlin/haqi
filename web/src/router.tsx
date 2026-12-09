@@ -37,12 +37,14 @@ import {
     loadSettingsPage
 } from '@/lib/route-preload'
 import { PinnedStoriesStrip } from '@/components/mobile/PinnedStoriesStrip'
-import { MobilePageHeader, MobileTabBar } from '@/components/mobile/MobileTabBar'
+import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
+import { TabScreen } from '@/components/mobile/TabScreen'
 import { ChevronRightIcon, FolderIcon, MoreHorizontalIcon, PlusCircleIcon, RecentIcon, SearchIcon, TagIcon } from '@/components/mobile/icons'
 import { tagChipClass } from '@/components/ui/tagChip'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
 import { GroupAvatar, Orb, PairAvatar } from '@/components/mobile/SessionAvatar'
 import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
+import { DesktopSplitView } from '@/components/mobile/DesktopSplitView'
 import { SubPageHeader } from '@/components/mobile/SubPageHeader'
 import { FitText } from '@/components/ui/FitText'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
@@ -84,7 +86,6 @@ import { useToast } from '@/lib/toast-context'
 import { useTranslation } from '@/lib/use-translation'
 import { fetchLatestMessages, seedMessageWindowFromSession } from '@/lib/message-window-store'
 import { useSessionListDensity, type SessionListDensity } from '@/hooks/useSessionListDensity'
-import { useSessionSidebarWidth } from '@/hooks/useSessionSidebarWidth'
 import { useSessionSidebarVisibility } from '@/hooks/useSessionSidebarVisibility'
 import { useLongPress } from '@/hooks/useLongPress'
 import { usePlatform } from '@/hooks/usePlatform'
@@ -189,40 +190,6 @@ function SortableSessionTag(props: { tag: string; label: string; selected: boole
         >
             <FitText kind="label" lines={1} text={`#${label}`} />
         </button>
-    )
-}
-
-/** Desktop list | content split: resizable list column next to the main pane (WeChat for desktop). */
-function DesktopSplitView(props: { list: ReactNode; listVisible: boolean; children: ReactNode }) {
-    const { t } = useTranslation()
-    const { sidebarWidth, isResizing, startSidebarResize } = useSessionSidebarWidth()
-
-    return (
-        <div className="flex h-full min-h-0">
-            <aside
-                className={`${props.listVisible ? 'flex' : 'hidden'} relative h-full shrink-0 flex-col border-r border-[var(--social-border)] bg-[var(--social-canvas)]`}
-                style={{ width: sidebarWidth }}
-            >
-                {props.list}
-                <div
-                    className="group absolute inset-y-0 -right-[5px] z-20 w-[9px] cursor-col-resize"
-                    role="separator"
-                    aria-orientation="vertical"
-                    aria-label={t('sessions.sidebar.resize')}
-                    title={t('sessions.sidebar.resize')}
-                    onPointerDown={startSidebarResize}
-                >
-                    <div
-                        className={`absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 transition-colors ${isResizing ? 'bg-[var(--social-fg-subtle)]' : 'bg-transparent group-hover:bg-[var(--social-border)]'}`}
-                    />
-                </div>
-            </aside>
-            <main className="flex min-w-0 flex-1 flex-col bg-[var(--social-canvas)]">
-                <div className="min-h-0 flex-1">
-                    {props.children}
-                </div>
-            </main>
-        </div>
     )
 }
 
@@ -699,18 +666,19 @@ function SessionsPage() {
         return (
             <SessionsLayoutContext.Provider value={layoutContext}>
                 {isSessionsIndex ? (
-                    <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
-                        <MobilePageHeader
-                            title="HAQI"
-                            subtitle={t('mobile.feed.onlineCount', { n: onlineCount, total: sessions.length })}
-                            actions={listActions}
-                        />
-                        {listError}
+                    <TabScreen
+                        tab="sessions"
+                        sessionsBadge={pendingSessionsCount}
+                        title="HAQI"
+                        subtitle={t('mobile.feed.onlineCount', { n: onlineCount, total: sessions.length })}
+                        actions={listActions}
+                        banner={listError}
+                        scroll={false}
+                    >
                         <div className="min-h-0 flex-1">
                             {listBody}
                         </div>
-                        <MobileTabBar active="sessions" sessionsBadge={pendingSessionsCount} />
-                    </div>
+                    </TabScreen>
                 ) : (
                     <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
                         <Outlet />
@@ -1348,17 +1316,16 @@ function GroupsLayout() {
         setActionMenuOpen(false)
         navigate({ to: '/groups/$groupId', params: { groupId } })
     }
-    const listHeader = (
-        <MobilePageHeader
-            title={t('mobile.tab.groups')}
-            subtitle={t('mobile.groups.summary', { n: visibleGroups.length, m: totalMemberCount })}
-            actions={(
-                <IconButton className="text-[var(--social-fg)]" label={t('mobile.groups.new')} onClick={() => setShowCreateModal(true)}>
-                    <PlusCircleIcon className="h-[24px] w-[24px]" />
-                </IconButton>
-            )}
-        />
-    )
+    const listHeaderProps = {
+        title: t('mobile.tab.groups'),
+        subtitle: t('mobile.groups.summary', { n: visibleGroups.length, m: totalMemberCount }),
+        actions: (
+            <IconButton className="text-[var(--social-fg)]" label={t('mobile.groups.new')} onClick={() => setShowCreateModal(true)}>
+                <PlusCircleIcon className="h-[24px] w-[24px]" />
+            </IconButton>
+        )
+    }
+    const listHeader = <MobilePageHeader {...listHeaderProps} />
     const listBody = (
         <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="px-5 pb-3 pt-1">
@@ -1431,12 +1398,9 @@ function GroupsLayout() {
     if (isMobileLayout) {
         if (isGroupsIndex) {
             return (
-                <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
-                    {listHeader}
+                <TabScreen tab="groups" {...listHeaderProps} scroll={false} overlays={groupModals}>
                     {listBody}
-                    <MobileTabBar active="groups" />
-                    {groupModals}
-                </div>
+                </TabScreen>
             )
         }
 
@@ -1673,17 +1637,16 @@ function ReviewLoopsLayout() {
             seed={loop.id}
         />
     )
-    const listHeader = (
-        <MobilePageHeader
-            title={t('mobile.tab.loops')}
-            subtitle={t('mobile.loops.summary', { n: visibleLoops.length, active: activeCount })}
-            actions={(
-                <IconButton className="text-[var(--social-fg)]" label={t('mobile.loops.new')} onClick={() => setCreateModalOpen(true)}>
-                    <PlusCircleIcon className="h-[24px] w-[24px]" />
-                </IconButton>
-            )}
-        />
-    )
+    const listHeaderProps = {
+        title: t('mobile.tab.loops'),
+        subtitle: t('mobile.loops.summary', { n: visibleLoops.length, active: activeCount }),
+        actions: (
+            <IconButton className="text-[var(--social-fg)]" label={t('mobile.loops.new')} onClick={() => setCreateModalOpen(true)}>
+                <PlusCircleIcon className="h-[24px] w-[24px]" />
+            </IconButton>
+        )
+    }
+    const listHeader = <MobilePageHeader {...listHeaderProps} />
     const listBody = (
         <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="px-5 pb-3 pt-1">
@@ -1728,12 +1691,9 @@ function ReviewLoopsLayout() {
     if (isMobileLayout) {
         if (isLoopsIndex) {
             return (
-                <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
-                    {listHeader}
+                <TabScreen tab="settings" {...listHeaderProps} scroll={false} overlays={createLoopModal}>
                     {listBody}
-                    <MobileTabBar active="settings" />
-                    {createLoopModal}
-                </div>
+                </TabScreen>
             )
         }
 
