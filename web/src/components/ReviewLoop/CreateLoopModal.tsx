@@ -156,7 +156,7 @@ export function CreateLoopModal({ open, onClose, onSubmit, sessions }: CreateLoo
     }
 
     return (
-        <BottomSheet open={open} onOpenChange={(value) => !value && onClose()} title={t('mobile.loops.new')}>
+        <BottomSheet open={open} onOpenChange={(value) => !value && onClose()} title={t('mobile.loops.new')} desktop="dialog">
             <div className="pt-1">
                 <SessionPicker
                     label={t('loops.create.worker')}

@@ -10,6 +10,8 @@
      * Touch targets >= 44px (use --touch-min), text inputs >= 16px on phones.
      */
     --touch-min: 44px;
+    /* Matches Spaces --radius-container (centred dialogs, A1); A7 moves it into the tailwind radius scale. */
+    --radius-container: 28px;
     --motion-fast: 150ms;
     --motion-base: 200ms;
     --motion-ease: cubic-bezier(0.2, 0, 0, 1);

@@ -111,7 +111,8 @@ function CreateEmployeeDialog(props: {
                 <DialogHeader>
                     <DialogTitle>{t('employees.new')}</DialogTitle>
                 </DialogHeader>
-                <div className="flex flex-col gap-4">
+                {/* Same gap under the title as the other "new" dialogs (A1). */}
+                <div className="mt-4 flex flex-col gap-4">
                     <FormField label={t('employees.form.name')} htmlFor="employee-name">
                         <TextField id="employee-name" value={name} onChange={(event) => setName(event.target.value)} />
                     </FormField>
