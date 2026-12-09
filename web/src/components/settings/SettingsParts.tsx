@@ -30,7 +30,7 @@ export function SettingsGroup(props: {
                 onClick={props.onToggle}
                 aria-expanded={props.isExpanded}
                 aria-controls={contentId}
-                className="social-pressable mx-2 flex min-h-14 w-[calc(100%-1rem)] items-center gap-3 rounded-2xl px-3 py-3 text-left"
+                className="social-pressable mx-2 flex min-h-[52px] w-[calc(100%-1rem)] items-center gap-3 rounded-2xl px-3 py-3 text-left"
             >
                 <span className="min-w-0 flex-1 text-headline font-semibold text-[var(--social-fg)]">{props.title}</span>
                 <ChevronDownIcon

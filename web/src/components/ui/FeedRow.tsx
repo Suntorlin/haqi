@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 import { cn } from '@/lib/utils'
 import { FitText } from './FitText'
 
-const FEED_ROW_CLASS = 'social-pressable flex w-full items-center gap-3 px-5 py-3 text-left select-none lg:mx-2 lg:w-[calc(100%-1rem)] lg:rounded-2xl lg:px-3'
+const FEED_ROW_CLASS = 'social-pressable flex min-h-[68px] w-full items-center gap-3 px-5 py-3 text-left select-none lg:mx-2 lg:w-[calc(100%-1rem)] lg:rounded-2xl lg:px-3'
 
 /**
  * Feed row (sessions, groups, review loops, scheduled tasks): avatar + title + one line under it,

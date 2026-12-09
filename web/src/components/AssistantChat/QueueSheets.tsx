@@ -188,7 +188,7 @@ function QueueEntryRow(props: {
 
     if (draft !== null) {
         return (
-            <div className="flex flex-col gap-2 px-4 py-3 [&+&]:border-t [&+&]:border-[var(--social-border)]">
+            <div className="flex flex-col gap-2 px-4 py-3 [&+&]:border-t [&+&]:border-[var(--social-divider)]">
                 <AutoTextarea autoFocus value={draft} minRows={3} maxRows={14} aria-label={t('queue.entry.edit')} onChange={(event) => setDraft(event.target.value)} onSubmitKey={() => void save()} />
                 <div className="flex justify-end gap-2">
                     <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>{t('button.cancel')}</Button>
@@ -199,7 +199,7 @@ function QueueEntryRow(props: {
     }
 
     return (
-        <div className="flex items-start gap-3 px-4 py-1 [&+&]:border-t [&+&]:border-[var(--social-border)]">
+        <div className="flex items-start gap-3 px-4 py-1 [&+&]:border-t [&+&]:border-[var(--social-divider)]">
             <span className="w-5 shrink-0 py-2 text-footnote tabular-nums text-[var(--social-fg-subtle)]">{index + 1}</span>
             <div className="min-w-0 flex-1 py-2">
                 <button
