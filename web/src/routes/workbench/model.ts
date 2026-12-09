@@ -205,7 +205,9 @@ export function isOld(item: WorkItem, now: number): boolean {
     return item.state === 'need' && now - item.at > OLD_DAYS * DAY
 }
 
-/** "需要你" is a queue to clear: the longest wait first. Other lists: the newest first. */
+/**
+ * "需要你" is a queue to clear: the longest wait first (the earliest askedAt on top). Other lists: the newest first.
+ */
 export function sortItems(items: WorkItem[], state: WorkState | 'all'): WorkItem[] {
     return [...items].sort((a, b) => (state === 'need' ? a.at - b.at : b.at - a.at))
 }
