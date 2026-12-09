@@ -12,7 +12,8 @@ import { AutoTextarea } from '@/components/ui/AutoTextarea'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ChoiceChips, FieldHint, FormField, SelectInput } from '@/components/ui/FormControls'
-import { Switch } from '@/components/ui/Switch'
+import { ListGroup } from '@/components/ui/ListRow'
+import { SettingsSwitchRow } from '@/components/settings/SettingsParts'
 import { TextField } from '@/components/ui/TextField'
 import {
     SCHEDULE_KINDS,
@@ -282,13 +283,16 @@ export function ScheduleFormDialog(props: {
                             />
                         </FormField>
                     ) : null}
-                    <div className="flex min-h-11 items-center gap-3 px-1">
-                        <div className="min-w-0 flex-1">
-                            <div className="text-body text-[var(--social-fg)]">{t('scheduled.form.worktree')}</div>
-                            <div className="text-caption text-[var(--social-fg-subtle)]">{t('scheduled.form.worktreeHint')}</div>
-                        </div>
-                        <Switch checked={state.worktree} onCheckedChange={(value) => set('worktree', value)} ariaLabel={t('scheduled.form.worktree')} />
-                    </div>
+                    {/* The same switch row as settings (B6): a ListRow in a group, the hint behind the (i) tip. */}
+                    <ListGroup>
+                        <SettingsSwitchRow
+                            title={t('scheduled.form.worktree')}
+                            subtitle={t('scheduled.form.worktreeHint')}
+                            label={t('scheduled.form.worktree')}
+                            checked={state.worktree}
+                            onCheckedChange={(value) => set('worktree', value)}
+                        />
+                    </ListGroup>
                     <FormField label={t('scheduled.form.maxMinutes')} htmlFor={`${ids}-max`} hint={t('scheduled.form.maxMinutesHint')}>
                         <TextField id={`${ids}-max`} type="number" inputMode="numeric" min={1} max={24 * 60} value={state.maxMinutes} onChange={(e) => set('maxMinutes', e.target.value)} />
                     </FormField>
