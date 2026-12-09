@@ -137,15 +137,12 @@ export function DesktopSplitView(props: {
         }
     }, [mode, isResizing])
 
-    // Runs after the move above on every commit: remember the settled layout for the next move.
+    // Runs after the move above on every commit: remember where this layout settles (its target, not where a running
+    // move is), so the next move starts right even when no commit comes after a move ends.
     useLayoutEffect(() => {
         const container = containerRef.current
-        const aside = asideRef.current
-        const main = mainRef.current
-        if (!container || !aside || !main) return
-        const animating = (aside.getAnimations?.().length ?? 0) > 0
-        if (animating && settled.current) return
-        settled.current = { edge: aside.getBoundingClientRect().width, fullShown: isFull }
+        if (!container) return
+        settled.current = { edge: isFull ? container.clientWidth : listWidth, fullShown: isFull }
     })
 
     // Layout targets. The main pane keeps its split width even when the full page is up (it waits off to the right),
