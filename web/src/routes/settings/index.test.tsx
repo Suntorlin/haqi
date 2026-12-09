@@ -6,7 +6,8 @@ import { en } from '@/lib/locales'
 import { PROTOCOL_VERSION } from '@hapi/protocol'
 import SettingsPage from './index'
 
-const SETTINGS_GROUP_EXPANDED_STORAGE_KEY = 'hapi-settings-group-expanded-v1'
+const routeParams: { group?: string } = {}
+const navigateMock = vi.fn()
 
 const localStorageState = new Map<string, string>()
 const mockLocalStorage = {
@@ -230,7 +231,8 @@ const mockApi = {
 
 // Mock the router hooks
 vi.mock('@tanstack/react-router', () => ({
-    useNavigate: () => vi.fn(),
+    useNavigate: () => navigateMock,
+    useParams: () => routeParams,
     useRouter: () => ({ history: { back: vi.fn() } }),
     useLocation: () => '/settings',
 }))
@@ -299,9 +301,9 @@ function renderWithSpyT(ui: React.ReactElement) {
     return spyT
 }
 
-function expandGroup(name: RegExp | string) {
-    const button = screen.getAllByRole('button', { name })[0]
-    fireEvent.click(button)
+/** Open one group's sub-page, as /settings/<group> does. */
+function openGroup(group: string | undefined) {
+    routeParams.group = group
 }
 
 describe('SettingsPage', () => {
@@ -316,45 +318,25 @@ describe('SettingsPage', () => {
             configurable: true
         })
         window.localStorage.clear()
+        openGroup('interaction')
     })
 
-    it('renders the About section', () => {
+    it('lists one row per group on the first page, with no collapse toggles', () => {
+        openGroup(undefined)
         renderWithProviders(<SettingsPage />)
-        expect(screen.getByText('About')).toBeInTheDocument()
+        for (const name of ['Claude accounts', 'Machines', 'General', 'Interaction', 'Data & diagnostics', 'About']) {
+            expect(screen.getByRole('button', { name })).not.toHaveAttribute('aria-expanded')
+        }
+        fireEvent.click(screen.getByRole('button', { name: 'About' }))
+        expect(navigateMock).toHaveBeenCalledWith({ to: '/settings/$group', params: { group: 'about' } })
     })
 
-    it('keeps collapsed-by-default groups hidden initially', () => {
+    it('shows only the open group on its sub-page', () => {
+        openGroup('about')
         renderWithProviders(<SettingsPage />)
-        expect(screen.queryByRole('button', { name: 'Refresh usage' })).not.toBeInTheDocument()
-        expect(screen.queryByText('App version')).not.toBeInTheDocument()
-    })
-
-    it('restores persisted section expanded state', () => {
-        window.localStorage.setItem(SETTINGS_GROUP_EXPANDED_STORAGE_KEY, JSON.stringify({
-            general: false,
-            interaction: false,
-            dataDiagnostics: true,
-            about: true
-        }))
-
-        renderWithProviders(<SettingsPage />)
-
-        expect(screen.queryByText('Theme')).not.toBeInTheDocument()
-        expect(screen.getByText('Usage')).toBeInTheDocument()
         expect(screen.getAllByText('App version').length).toBeGreaterThanOrEqual(1)
-    })
-
-    it('persists section expanded state changes', () => {
-        renderWithProviders(<SettingsPage />)
-        expandGroup(/About/)
-
-        const persistedState = JSON.parse(window.localStorage.getItem(SETTINGS_GROUP_EXPANDED_STORAGE_KEY) ?? '{}')
-        expect(persistedState).toMatchObject({
-            general: true,
-            interaction: true,
-            dataDiagnostics: false,
-            about: true
-        })
+        expect(screen.queryByText('Theme')).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Refresh usage' })).not.toBeInTheDocument()
     })
 
     it('sends through the queue by default and persists a change to direct', () => {
@@ -395,27 +377,28 @@ describe('SettingsPage', () => {
     })
 
     it('displays the App Version with correct value', () => {
+        openGroup('about')
         renderWithProviders(<SettingsPage />)
-        expandGroup(/About/)
         expect(screen.getAllByText('App version').length).toBeGreaterThanOrEqual(1)
         expect(screen.getAllByText(__APP_VERSION__).length).toBeGreaterThanOrEqual(1)
     })
 
     it('displays the Protocol Version with correct value', () => {
+        openGroup('about')
         renderWithProviders(<SettingsPage />)
-        expandGroup(/About/)
         expect(screen.getAllByText('Protocol version').length).toBeGreaterThanOrEqual(1)
         expect(screen.getAllByText(String(PROTOCOL_VERSION)).length).toBeGreaterThanOrEqual(1)
     })
 
     it('displays the Theme setting', () => {
+        openGroup('general')
         renderWithProviders(<SettingsPage />)
         expect(screen.getAllByText('Theme').length).toBeGreaterThanOrEqual(1)
     })
 
     it('displays the website link with correct URL and security attributes', () => {
+        openGroup('about')
         renderWithProviders(<SettingsPage />)
-        expandGroup(/About/)
         expect(screen.getAllByText('Website').length).toBeGreaterThanOrEqual(1)
         const links = screen.getAllByRole('link', { name: 'hapi.run' })
         expect(links.length).toBeGreaterThanOrEqual(1)
@@ -426,10 +409,13 @@ describe('SettingsPage', () => {
     })
 
     it('uses correct i18n keys for About section', () => {
-        const spyT = renderWithSpyT(<SettingsPage />)
-        expandGroup(/Data & diagnostics/)
-        expandGroup(/About/)
-        const calledKeys = spyT.mock.calls.map((call) => call[0])
+        const calledKeys: string[] = []
+        for (const group of ['general', 'interaction', 'dataDiagnostics', 'about']) {
+            openGroup(group)
+            const spyT = renderWithSpyT(<SettingsPage />)
+            calledKeys.push(...spyT.mock.calls.map((call) => call[0] as string))
+            cleanup()
+        }
         expect(calledKeys).toContain('settings.group.general.title')
         expect(calledKeys).toContain('settings.group.interaction.title')
         expect(calledKeys).toContain('settings.group.dataDiagnostics.title')
