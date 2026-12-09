@@ -1,4 +1,4 @@
-import { QUESTION_EXPAND_EVENT, useQuestionCardOpen } from '@/components/ToolCard/QuestionToolOverlay'
+import { QUESTION_EXPAND_EVENT, useInlineQuestionRow, useQuestionCardOpen } from '@/components/ToolCard/QuestionToolOverlay'
 import type { ToolCallBlock } from '@/chat/types'
 import { TOOL_PROGRESS_STALE_AFTER_MS, type ToolProgressSignal } from '@/chat/toolProgress'
 import type { ApiClient } from '@/api/client'
@@ -455,6 +455,7 @@ function ToolCardInner(props: ToolCardProps) {
     const isRequestUserInput = isRequestUserInputToolName(toolName)
     const isQuestionTool = isAskUserQuestion || isRequestUserInput
     const questionCardOpen = useQuestionCardOpen()
+    const inlineQuestionRowRef = useInlineQuestionRow()
     const showsPermissionFooter = Boolean(permission && (
         permission.status === 'pending'
         || ((permission.status === 'denied' || permission.status === 'canceled') && Boolean(permission.reason))
@@ -465,6 +466,8 @@ function ToolCardInner(props: ToolCardProps) {
     const hideResultSection = toolName === 'CodexTurnChanges'
     const statusLabel = getToolStatusLabel(props.block.tool.state, permission?.status, t, isQuestionTool)
     const statusBadgeTone = statusBadgeVariant(props.block.tool.state, permission?.status)
+    // A question waiting for an answer is not a warning: a caution dot, as on the folded pill, not the triangle.
+    const questionPending = isQuestionTool && permission?.status === 'pending'
     const [isExpanded, setIsExpanded] = useState(() => (isCompact ? requiresInteraction : true))
     const [hasUserToggledExpand, setHasUserToggledExpand] = useState(false)
     const showCardBody = hasBody && (!isCompact || isExpanded) && !compactRowOpensDetail
@@ -782,7 +785,7 @@ function ToolCardInner(props: ToolCardProps) {
                                             )}
                                         />
                                     </div>
-                                    <Badge variant={statusBadgeTone}>
+                                    <Badge variant={statusBadgeTone} dot={questionPending}>
                                         {/* A status Badge brings its own shape; only the running spinner is added. */}
                                         {statusBadgeTone === 'default' ? <StatusIcon state={props.block.tool.state} /> : null}
                                         {statusLabel}
@@ -828,7 +831,7 @@ function ToolCardInner(props: ToolCardProps) {
                                                     )}
                                                 />
                                             </div>
-                                            <Badge variant={statusBadgeTone}>
+                                            <Badge variant={statusBadgeTone} dot={questionPending}>
                                                 {/* A status Badge brings its own shape; only the running spinner is added. */}
                                                 {statusBadgeTone === 'default' ? <StatusIcon state={props.block.tool.state} /> : null}
                                                 {statusLabel}
@@ -878,7 +881,7 @@ function ToolCardInner(props: ToolCardProps) {
                                                 )}
                                             />
                                         </div>
-                                        <Badge variant={statusBadgeTone}>
+                                        <Badge variant={statusBadgeTone} dot={questionPending}>
                                             {/* A status Badge brings its own shape; only the running spinner is added. */}
                                             {statusBadgeTone === 'default' ? <StatusIcon state={props.block.tool.state} /> : null}
                                             {statusLabel}
@@ -1098,6 +1101,7 @@ function ToolCardInner(props: ToolCardProps) {
                     {isQuestionTool && permission?.status === 'pending' ? (questionCardOpen ? null : (
                         // Tapping the row unfolds the question card (QuestionToolOverlay listens for this event).
                         <button
+                            ref={inlineQuestionRowRef}
                             type="button"
                             onClick={() => window.dispatchEvent(new CustomEvent(QUESTION_EXPAND_EVENT))}
                             className="mt-3 flex min-h-11 w-full items-center gap-2 rounded-2xl bg-[var(--social-surface)] px-3 py-2 text-left text-footnote text-[var(--social-fg)] shadow-[var(--shadow-card)]"

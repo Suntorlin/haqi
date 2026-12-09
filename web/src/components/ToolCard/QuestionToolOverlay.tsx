@@ -90,6 +90,36 @@ export function useQuestionCardOpen(): boolean {
     )
 }
 
+/** How many inline "question waiting" rows are on screen. While one is, the folded pill would only repeat it. */
+let inlineRowsVisible = 0
+const inlineRowListeners = new Set<() => void>()
+function useInlineRowVisible(): boolean {
+    return useSyncExternalStore(
+        (listener) => { inlineRowListeners.add(listener); return () => { inlineRowListeners.delete(listener) } },
+        () => inlineRowsVisible > 0,
+        () => false
+    )
+}
+/** Ref for the inline row: reports whether the row is in the viewport. */
+export function useInlineQuestionRow() {
+    const ref = useRef<HTMLButtonElement>(null)
+    useEffect(() => {
+        const element = ref.current
+        if (!element || typeof IntersectionObserver === 'undefined') return
+        let visible = false
+        const set = (next: boolean) => {
+            if (visible === next) return
+            visible = next
+            inlineRowsVisible += next ? 1 : -1
+            inlineRowListeners.forEach((listener) => listener())
+        }
+        const observer = new IntersectionObserver((entries) => set(entries.some((entry) => entry.isIntersecting)))
+        observer.observe(element)
+        return () => { observer.disconnect(); set(false) }
+    })
+    return ref
+}
+
 /** Fired by the inline "1 question waiting" row to unfold the card. */
 export const QUESTION_EXPAND_EVENT = 'haqi:question-expand'
 
@@ -122,7 +152,8 @@ export function QuestionToolOverlay(props: {
     const [stateByQuestion, setStateByQuestion] = useState<Record<string, QuestionOverlayState>>({})
     const [isMinimized, setIsMinimized] = useState(false)
     const pillRef = useRef<HTMLDivElement>(null)
-    const folded = isMinimized && permission?.status === 'pending'
+    const inlineRowVisible = useInlineRowVisible()
+    const folded = isMinimized && permission?.status === 'pending' && !inlineRowVisible
     // While folded, the chat column pads its thread by the pill (see composerPadding) so the last message ends above it.
     useEffect(() => {
         const host = pillRef.current?.parentElement
@@ -345,6 +376,11 @@ export function QuestionToolOverlay(props: {
     const answeredCount = model.questions.reduce((count, question) => (
         isQuestionAnswered(question, stateByQuestion[question.id]) ? count + 1 : count
     ), 0)
+
+    if (isMinimized && inlineRowVisible) {
+        // The inline "1 question waiting" row is on screen and says the same; the pill comes back when it scrolls away.
+        return null
+    }
 
     if (isMinimized) {
         // Folded: a small pill above the composer; the question stays pending and the session stays "needs you".
