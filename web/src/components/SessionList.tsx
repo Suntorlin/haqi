@@ -54,7 +54,7 @@ import {
 import { getSessionTitle } from '@/lib/session-title'
 import { useTranslation } from '@/lib/use-translation'
 import type { SessionListDensity } from '@/hooks/useSessionListDensity'
-import { SessionAvatar, getProjectName, getSessionProjectPath } from '@/components/mobile/SessionAvatar'
+import { Orb, SessionAvatar, getProjectName, getSessionProjectPath } from '@/components/mobile/SessionAvatar'
 import { useEmployees } from '@/hooks/queries/useEmployees'
 import { tagLabel } from '@/lib/employee-tags'
 import type { Employee } from '@/types/api'
@@ -78,6 +78,7 @@ import {
     isFamilyExpanded,
     loadFoldState,
     persistFoldState,
+    sessionOrbSeed,
     type EmployeeFamily,
     type FamilyRow,
     type FoldChild,
@@ -609,6 +610,8 @@ function SessionItem(props: {
                             >
                                 <SessionAvatar
                                     session={s}
+                                    // The employee's parent row shows the employee's orb (W9).
+                                    seed={family?.employee.id ?? sessionOrbSeed(s.id, employees)}
                                     size={44}
                                     ring={waitingTotal > 0 ? 'pending' : effectiveThinking || familyLive ? 'live' : null}
                                     muted={!effectiveActive && !familyLive}
@@ -1060,11 +1063,12 @@ function EmployeeStubRow(props: { family: EmployeeFamily; feed: boolean; expande
                     onToggle={props.onToggle}
                 >
                 <span className={cn(
-                    'relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--social-muted)] text-xl',
+                    'relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full',
                     waiting > 0 ? 'ring-2 ring-[var(--social-warning)] ring-offset-2 ring-offset-[var(--social-canvas)]'
                         : live ? 'ring-2 ring-[var(--social-success)] ring-offset-2 ring-offset-[var(--social-canvas)]' : ''
                 )}>
-                    {employee.emoji ?? '👤'}
+                    {/* The employee's orb, the same colour as its main session row and the workbench (W9). */}
+                    <Orb seed={employee.id} size={44} />
                     {waiting > 0 ? (
                         <CountBadge count={waiting} className="absolute -right-1 -top-1" />
                     ) : null}
