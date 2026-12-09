@@ -77,7 +77,8 @@ function getChatStatus(
     if (requests.length > 0) {
         // A question to the user is not a permission request: say "待回答", keep "需要权限" for real permissions.
         const questionsOnly = requests.every((request) => isQuestionRequestTool((request as { tool?: unknown }).tool))
-        return { text: t(questionsOnly ? 'misc.questionWaiting' : 'misc.permissionRequired'), dotClass: 'bg-[var(--social-warning)]', textClass: 'text-[var(--social-warning)]', pulse: false, tone: 'caution' }
+        // A question shows the caution dot (as on the tool tag and the pill); the triangle stays for permission requests.
+        return { text: t(questionsOnly ? 'misc.questionWaiting' : 'misc.permissionRequired'), dotClass: 'bg-[var(--social-warning)]', textClass: 'text-[var(--social-warning)]', pulse: false, tone: questionsOnly ? undefined : 'caution' }
     }
     if (session.thinking) {
         return { text: t('mobile.chat.thinking'), dotClass: 'bg-[var(--social-fg)]', textClass: 'font-semibold text-[var(--social-fg)]', pulse: true }
