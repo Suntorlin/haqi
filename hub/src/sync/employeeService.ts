@@ -687,6 +687,22 @@ export class EmployeeService {
         this.runLogs.set(sessionId, { employeeId: employee.id, path })
     }
 
+    /**
+     * A session came back under a new id (resume, model switch) and the old row was merged away. The employee that had
+     * it as its main session now points at the new id, and a clone row follows it, so the main session never points at
+     * a deleted session (W15: Creative Radar showed offline while its resumed main session ran).
+     */
+    sessionReplaced(namespace: string, fromSessionId: string, toSessionId: string): void {
+        if (fromSessionId === toSessionId) return
+        this.store.employees.moveSession(fromSessionId, toSessionId, namespace)
+        for (const employee of this.store.employees.list(namespace)) {
+            if (employee.mainSessionId !== fromSessionId) continue
+            this.store.employees.update(employee.id, namespace, { mainSessionId: toSessionId })
+            this.moveRunLog(fromSessionId, toSessionId)
+            this.host.changed(namespace, employee.id)
+        }
+    }
+
     private moveRunLog(fromSessionId: string, toSessionId: string): void {
         const entry = this.runLogs.get(fromSessionId)
         if (!entry) return
