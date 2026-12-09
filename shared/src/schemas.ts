@@ -766,6 +766,42 @@ export const EmployeeIssueSchema = z.object({
 })
 export type EmployeeIssue = z.infer<typeof EmployeeIssueSchema>
 
+/** One of the newest memories in the overview; text is cut to 120 characters. */
+export const EmployeeOverviewMemorySchema = z.object({
+    id: z.string(),
+    text: z.string(),
+    createdAt: z.number()
+})
+export type EmployeeOverviewMemory = z.infer<typeof EmployeeOverviewMemorySchema>
+
+/** One employee in GET /api/employees/overview: what the workbench overview shows, without a request per employee. */
+export const EmployeeOverviewRowSchema = z.object({
+    employeeId: z.string(),
+    name: z.string(),
+    status: EmployeeStatusSchema,
+    /** Last run-log line HAQI wrote for the employee; null when none since the hub started to record it. */
+    lastLogAt: z.number().nullable(),
+    /** Inbox items the main session has not handled yet. */
+    inboxCount: z.number(),
+    openIssueCount: z.number(),
+    /** Active memories of the employee (archived, pending and candidate ones are left out). */
+    memoryCount: z.number(),
+    /** Active memories created since 00:00 today in the employee's timezone. */
+    memoryNewToday: z.number(),
+    /** Up to 3 active memories, newest first. */
+    recentMemories: z.array(EmployeeOverviewMemorySchema)
+})
+export type EmployeeOverviewRow = z.infer<typeof EmployeeOverviewRowSchema>
+
+export const EmployeeOverviewSchema = z.object({
+    employees: z.array(EmployeeOverviewRowSchema),
+    summary: z.object({
+        memoryCount: z.number(),
+        memoryNewToday: z.number()
+    })
+})
+export type EmployeeOverview = z.infer<typeof EmployeeOverviewSchema>
+
 export const SyncEventSchema = z.discriminatedUnion('type', [
     SessionChangedSchema.extend({
         type: z.literal('session-added'),

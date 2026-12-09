@@ -29,7 +29,8 @@ export const EMPLOYEE_SCHEMA_SQL = `
         compact_threshold REAL NOT NULL DEFAULT 0.75,
         webhook_slug TEXT UNIQUE,
         created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        last_log_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_employees_namespace ON employees(namespace, status);
 
@@ -109,6 +110,11 @@ export const EMPLOYEE_SCHEMA_SQL = `
     CREATE INDEX IF NOT EXISTS idx_employee_inbox_new
         ON employee_inbox(employee_id, status, created_at);
 `
+
+/** Columns added after the employee tables first shipped; added in place, so an older hub still opens the database. */
+export const EMPLOYEE_ADDED_COLUMNS: Array<{ table: string; column: string; type: string }> = [
+    { table: 'employees', column: 'last_log_at', type: 'INTEGER' }
+]
 
 type DbEmployeeRow = {
     id: string
@@ -284,6 +290,83 @@ export function updateEmployee(db: Database, id: string, namespace: string, patc
     if (sets.length === 0) return getEmployee(db, id, namespace)
     db.prepare(`UPDATE employees SET ${sets.join(', ')}, updated_at = @now WHERE id = @id AND namespace = @namespace`).run(params as never)
     return getEmployee(db, id, namespace)
+}
+
+/** The run log got a line; the overview reads this instead of listing log files on the employee's machine. */
+export function touchEmployeeLog(db: Database, id: string, namespace: string, at: number): void {
+    db.prepare('UPDATE employees SET last_log_at = MAX(COALESCE(last_log_at, 0), ?) WHERE id = ? AND namespace = ?').run(at, id, namespace)
+}
+
+export type EmployeeOverviewDbRow = {
+    employeeId: string
+    name: string
+    status: StoredEmployee['status']
+    lastLogAt: number | null
+    inboxCount: number
+    openIssueCount: number
+    memoryCount: number
+    memoryNewToday: number
+    recentMemories: Array<{ id: string; text: string; createdAt: number }>
+}
+
+const RECENT_MEMORY_CHARS = 120
+
+/**
+ * Every employee of a namespace with its counts, in four queries whatever the number of employees.
+ * `todayStart` gives each employee's local 00:00 (its own timezone); the memory query joins it through json_each.
+ */
+export function employeeOverview(db: Database, namespace: string, todayStart: (timezone: string) => number): EmployeeOverviewDbRow[] {
+    const employees = db.prepare('SELECT id, name, status, timezone, last_log_at FROM employees WHERE namespace = ? ORDER BY created_at')
+        .all(namespace) as Array<{ id: string; name: string; status: string; timezone: string; last_log_at: number | null }>
+    if (employees.length === 0) return []
+    const starts: Record<string, number> = {}
+    for (const employee of employees) starts[employee.id] = todayStart(employee.timezone)
+
+    const countBy = (sql: string): Map<string, number> => new Map(
+        (db.prepare(sql).all(namespace) as Array<{ employee_id: string; n: number }>).map((row) => [row.employee_id, row.n])
+    )
+    const inbox = countBy("SELECT employee_id, COUNT(*) AS n FROM employee_inbox WHERE namespace = ? AND status = 'new' GROUP BY employee_id")
+    const issues = countBy("SELECT employee_id, COUNT(*) AS n FROM employee_issues WHERE namespace = ? AND status = 'open' GROUP BY employee_id")
+
+    const memoryRows = db.prepare(`
+        SELECT m.id, m.employee_id, m.text, m.created_at,
+               COUNT(*) OVER (PARTITION BY m.employee_id) AS total,
+               SUM(CASE WHEN m.created_at >= s.value THEN 1 ELSE 0 END) OVER (PARTITION BY m.employee_id) AS today,
+               ROW_NUMBER() OVER (PARTITION BY m.employee_id ORDER BY m.created_at DESC, m.id) AS rank
+        FROM memories m
+        JOIN json_each(?) s ON s.key = m.employee_id
+        WHERE m.namespace = ? AND m.status = 'active'
+    `).all(JSON.stringify(starts), namespace) as Array<{ id: string; employee_id: string; text: string; created_at: number; total: number; today: number; rank: number }>
+    const memories = new Map<string, { total: number; today: number; recent: EmployeeOverviewDbRow['recentMemories'] }>()
+    for (const row of memoryRows) {
+        let entry = memories.get(row.employee_id)
+        if (!entry) {
+            entry = { total: row.total, today: row.today, recent: [] }
+            memories.set(row.employee_id, entry)
+        }
+        if (row.rank <= 3) entry.recent[row.rank - 1] = { id: row.id, text: cutChars(row.text, RECENT_MEMORY_CHARS), createdAt: row.created_at }
+    }
+
+    return employees.map((employee) => {
+        const memory = memories.get(employee.id)
+        return {
+            employeeId: employee.id,
+            name: employee.name,
+            status: employee.status as StoredEmployee['status'],
+            lastLogAt: employee.last_log_at,
+            inboxCount: inbox.get(employee.id) ?? 0,
+            openIssueCount: issues.get(employee.id) ?? 0,
+            memoryCount: memory?.total ?? 0,
+            memoryNewToday: memory?.today ?? 0,
+            recentMemories: memory ? memory.recent.filter(Boolean) : []
+        }
+    })
+}
+
+/** The first `max` characters, counted as code points so an emoji is never split. */
+function cutChars(text: string, max: number): string {
+    const chars = Array.from(text)
+    return chars.length <= max ? text : chars.slice(0, max).join('')
 }
 
 export function deleteEmployee(db: Database, id: string, namespace: string): boolean {
