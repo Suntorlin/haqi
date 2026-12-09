@@ -827,7 +827,7 @@ export class SyncEngine {
                     return this.groupService.createGroup({
                         namespace,
                         name: `${employee.emoji ? `${employee.emoji} ` : ''}${employee.name} 工作群`,
-                        description: `数字员工「${employee.name}」的总管和分身在这里互相派活、回报结果。`,
+                        description: `员工「${employee.name}」的总管和分身在这里互相派活、回报结果。`,
                         employeeId: employee.id
                     }).group.id
                 },

@@ -1796,7 +1796,7 @@ export default {
   'employees.search.noMatch': '没有匹配的员工',
   'employees.new': '新建员工',
   'employees.loadFailed': '员工列表加载失败',
-  'employees.empty.title': '还没有数字员工',
+  'employees.empty.title': '还没有员工',
   'employees.empty.subtitle': '员工是持久的身份：有自己的人设、记忆和主会话，可以随时唤醒。',
   'employees.list.summary': '{n} 个员工',
   'employees.status.active': '在岗',
