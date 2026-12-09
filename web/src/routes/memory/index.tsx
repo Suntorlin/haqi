@@ -500,14 +500,16 @@ export function MemoryPage() {
                         <div className="mx-auto max-w-[640px] pt-4">{detail}</div>
                     </div>
                 </div>
+            ) : memories.length > 0 ? (
+                // Memories but none open: one muted line; the import stays in the more menu (M1).
+                <EmptyState variant="pick" title={t('memoryPage.pane.emptyTitle')} />
             ) : (
+                // One empty state per screen: with no memories the list column already offers the import (A6).
                 <EmptyState
                     variant="page"
                     className="h-full py-0"
                     illustration={<Orb seed="haqi" size={76} />}
                     title={t('memoryPage.pane.emptyTitle')}
-                    // One empty state per screen: with no memories the list column already offers the import.
-                    action={memories.length > 0 ? importAction : undefined}
                 />
             )}
         </DesktopSplitView>
