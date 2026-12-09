@@ -364,7 +364,9 @@ export function DictationBar(props: {
                 text={recording
                     ? t('dictation.recording', { time: formatDictationTime(props.elapsedMs) })
                     : t('dictation.transcribing')}
-                className="flex-1 text-[var(--social-fg)]"
+                // Too narrow for "正在听 0:12": show the time alone, never cut it (W5).
+                candidates={recording ? [formatDictationTime(props.elapsedMs)] : undefined}
+                className="flex-1 tabular-nums text-[var(--social-fg)]"
             />
             {recording ? (
                 <>

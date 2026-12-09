@@ -273,12 +273,13 @@ export function MobilePageHeader(props: {
     return (
         // touch-none (B5): a drag that starts on the header does not pan the page in iOS Safari.
         <header className="social-bar relative z-20 shrink-0 touch-none pt-[env(safe-area-inset-top)]">
-            <div className={cn('mx-auto flex h-14 items-center gap-2 pr-3 lg:h-[72px]', props.contentWidth ? 'max-w-content pl-5' : 'max-w-xl pl-5')}>
+            {/* min-h: a subtitle that does not fit wraps (it often carries counts) instead of being cut (W5). */}
+            <div className={cn('mx-auto flex min-h-14 items-center gap-2 pr-3 lg:min-h-[72px]', props.contentWidth ? 'max-w-content pl-5' : 'max-w-xl pl-5')}>
                 <div className="min-w-0 flex-1">
                     <FitLine text={props.title} className={PAGE_TITLE_CLASS} />
                     {/* No subtitle: an empty line keeps the title where it sits on the other top-level pages. */}
                     {props.subtitle ? (
-                        <FitLine text={props.subtitle} className={PAGE_SUBTITLE_CLASS} />
+                        <p className={cn(PAGE_SUBTITLE_CLASS, 'break-words')}>{props.subtitle}</p>
                     ) : (
                         <p aria-hidden="true" className={PAGE_SUBTITLE_CLASS}>{'\u00a0'}</p>
                     )}

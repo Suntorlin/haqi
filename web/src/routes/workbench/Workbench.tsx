@@ -1,4 +1,3 @@
-import { FitLine } from '@/components/ui/FitText'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ApiClient } from '@/api/client'
 import { BottomSheet } from '@/components/mobile/BottomSheet'
@@ -63,9 +62,10 @@ export function WorkbenchSubtitle(props: { model: WorkbenchModel }) {
     const count = (state: WorkState) => props.model.items.filter((item) => item.state === state).length
     const need = count('need')
     return (
-        <span className="inline-flex min-w-0 items-center gap-1">
+        // Counts wrap to a second line instead of being cut (W5).
+        <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">
             {need > 0 ? <NeedText>{t('workbench.summary.need', { n: need })}</NeedText> : <span>{t('workbench.summary.none')}</span>}
-            <FitLine text={t('workbench.summary.rest', { running: count('running'), done: count('done') })} />
+            <span>{t('workbench.summary.rest', { running: count('running'), done: count('done') })}</span>
         </span>
     )
 }
@@ -388,7 +388,8 @@ export function DecisionSheet(props: { data: WorkbenchData; item: WorkItem | nul
                         <EmployeeFace employee={employee} size={36} />
                         <div className="min-w-0">
                             <div className="text-body font-semibold text-[var(--social-fg)]">{ownerName(item.ownerId, data.employeesById, data.t)}</div>
-                            <FitText kind="preview" lines={1} text={[itemWork(item, data.t), formatRelativeTime(item.at, data.t)].filter(Boolean).join(' · ')} className="text-footnote text-[var(--social-fg-muted)]" />
+                            {/* The time wraps instead of being cut (W5). */}
+                            <p className="break-words text-footnote text-[var(--social-fg-muted)]">{[itemWork(item, data.t), formatRelativeTime(item.at, data.t)].filter(Boolean).join(' · ')}</p>
                         </div>
                     </div>
                     <div className="mt-4 text-headline text-[var(--social-fg)]">{itemTitle(item, data.t)}</div>
