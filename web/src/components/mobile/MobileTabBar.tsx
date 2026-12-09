@@ -168,7 +168,11 @@ export function DesktopNavRail() {
                 aria-controls={tab.key === 'me' && isActive ? ME_GROUP_ID : undefined}
                 className={cn(
                     'relative h-14 w-14 flex-col gap-0.5 rounded-tile',
-                    isActive
+                    // W12: one grey block per column: under 我, only the open sub-page gets it; 我 keeps the filled
+                    // icon and the primary ink.
+                    isActive && tab.key === 'me' && activeSubpage !== null
+                        ? 'text-[var(--social-fg)] hover:bg-[var(--social-hover)]'
+                        : isActive
                         ? 'bg-[var(--social-muted)] text-[var(--social-fg)]'
                         : 'text-[var(--social-fg-muted)] hover:bg-[var(--social-hover)] hover:text-[var(--social-fg)]'
                 )}
