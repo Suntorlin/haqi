@@ -17,7 +17,7 @@ import { FeedRow } from '@/components/ui/FeedRow'
 import { FitText } from '@/components/ui/FitText'
 import { ListGroup, ListRow } from '@/components/ui/ListRow'
 import { AutoTextarea } from '@/components/ui/AutoTextarea'
-import { Switch } from '@/components/ui/Switch'
+import { SettingsSwitchRow } from '@/components/settings/SettingsParts'
 import { TextField } from '@/components/ui/TextField'
 import { useEmployeeActions } from '@/hooks/mutations/useEmployeeActions'
 import { useEmployee, useEmployeeIdentity, useEmployeeMemory, useEmployeeMetrics, useEmployeeReviews, useEmployeeSessions } from '@/hooks/queries/useEmployees'
@@ -57,18 +57,14 @@ function OverviewSection(props: {
     return (
         <>
             <ListGroup>
-                <ListRow
+                <SettingsSwitchRow
                     title={t('employees.detail.active')}
-                    // The switch already says on / off; only a status the switch cannot show gets a subtitle (Spaces 12).
-                    subtitle={employee.status === 'active' || employee.status === 'paused' ? undefined : t(`employees.status.${employee.status}`)}
-                    trailing={(
-                        <Switch
-                            checked={employee.status === 'active'}
-                            disabled={props.updatePending || employee.status === 'retired'}
-                            onCheckedChange={props.onToggle}
-                            ariaLabel={t('employees.detail.active')}
-                        />
-                    )}
+                    // The switch already says on / off; only a status the switch cannot show gets a line (Spaces 12).
+                    status={employee.status === 'active' || employee.status === 'paused' ? undefined : t(`employees.status.${employee.status}`)}
+                    checked={employee.status === 'active'}
+                    disabled={props.updatePending || employee.status === 'retired'}
+                    onCheckedChange={props.onToggle}
+                    label={t('employees.detail.active')}
                 />
             </ListGroup>
 

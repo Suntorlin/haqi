@@ -4,7 +4,7 @@ import { DIALOG_INPUT_CLASS } from '@/components/RenameSessionDialog'
 import { Button } from '@/components/ui/button'
 import { FormField, SegmentedControl } from '@/components/ui/FormControls'
 import { ListGroup, ListRow } from '@/components/ui/ListRow'
-import { Switch } from '@/components/ui/Switch'
+import { SettingsSwitchRow } from '@/components/settings/SettingsParts'
 import { useAppContext } from '@/lib/app-context'
 import { queryKeys } from '@/lib/query-keys'
 import { useTranslation } from '@/lib/use-translation'
@@ -156,10 +156,12 @@ export function MemoryDetail(props: {
                 />
             </FormField>
             <ListGroup>
-                <ListRow
+                <SettingsSwitchRow
                     title={t('memoryPage.detail.pinned')}
-                    subtitle={t('memoryPage.detail.pinnedHint')}
-                    trailing={<Switch checked={pinned} onCheckedChange={setPinned} ariaLabel={t('memoryPage.detail.pinned')} />}
+                    status={t('memoryPage.detail.pinnedHint')}
+                    checked={pinned}
+                    onCheckedChange={setPinned}
+                    label={t('memoryPage.detail.pinned')}
                 />
             </ListGroup>
 

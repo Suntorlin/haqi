@@ -14,7 +14,7 @@ import { ChoiceChips, FieldHint, SegmentedControl } from '@/components/ui/FormCo
 import { IconButton } from '@/components/ui/IconButton'
 import { InfoTip } from '@/components/ui/InfoTip'
 import { ListGroup, ListRow } from '@/components/ui/ListRow'
-import { Switch } from '@/components/ui/Switch'
+import { SettingsSwitchRow } from '@/components/settings/SettingsParts'
 import { useEmployees } from '@/hooks/queries/useEmployees'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import { useAppContext } from '@/lib/app-context'
@@ -576,18 +576,13 @@ export function MemoryPage() {
                     </div>
                     <ListGroup title={<span className="inline-flex items-center gap-2">{t('memoryPage.settings.projects')}<InfoTip text={t('memoryPage.settings.projectsHint')} /></span>}>
                         {(data?.settings.knownProjects ?? []).map((project) => (
-                            <ListRow
+                            <SettingsSwitchRow
                                 key={project.name}
-                                wrap
                                 title={project.name}
-                                subtitle={[project.path ? project.path.replace(/^\/Users\/[^/]+/, '~') : null, project.sessions ? t('memoryPage.settings.sessionCount', { count: project.sessions }) : null].filter(Boolean).join(' · ') || undefined}
-                                trailing={(
-                                    <Switch
-                                        checked={projects.includes(project.name)}
-                                        ariaLabel={t('memoryPage.settings.collectProject', { name: project.name })}
-                                        onCheckedChange={(on) => run(() => api!.updateMemoryCapture({ projects: on ? [...projects, project.name] : projects.filter((p) => p !== project.name) }))}
-                                    />
-                                )}
+                                status={[project.path ? project.path.replace(/^\/Users\/[^/]+/, '~') : null, project.sessions ? t('memoryPage.settings.sessionCount', { count: project.sessions }) : null].filter(Boolean).join(' · ') || undefined}
+                                checked={projects.includes(project.name)}
+                                label={t('memoryPage.settings.collectProject', { name: project.name })}
+                                onCheckedChange={(on) => run(() => api!.updateMemoryCapture({ projects: on ? [...projects, project.name] : projects.filter((p) => p !== project.name) }))}
                             />
                         ))}
                     </ListGroup>
