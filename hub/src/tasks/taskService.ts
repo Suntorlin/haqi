@@ -577,12 +577,14 @@ export class TaskService {
                 startedAt: s.startedAt,
                 doneAt: s.doneAt
             })),
+            // An open decision keeps its question, context and options: the workbench lists it without loading the
+            // whole task. An answered one stays empty to keep the list small.
             decisions: rawRun.decisions.map((d) => ({
                 id: d.id,
-                question: '',
-                context: null,
-                options: [],
-                recommended: null,
+                question: d.answer ? '' : d.question,
+                context: d.answer ? null : d.context,
+                options: d.answer ? [] : d.options,
+                recommended: d.answer ? null : d.recommended,
                 askedBy: null,
                 subtaskId: null,
                 askedAt: d.askedAt,

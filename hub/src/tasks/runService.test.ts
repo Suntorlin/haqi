@@ -356,6 +356,29 @@ describe('task run after the guide step', () => {
         expect(t.service.get('default', task.id)!.run!.decisions[1]!.answer).toMatchObject({ label: '观察中', by: 'precedent', memoryId: experience.id })
     })
 
+    it('keeps the text of open decisions in the task summary and empties answered ones', async () => {
+        const t = setup(dir)
+        const task = await t.service.create('default', { text: '摘要里带上未回答的决策', fromSessionId: 'work' })
+        await t.settle()
+        t.service.submitDraft('default', task.id, DRAFT)
+        await t.service.confirm('default', task.id, { criteria: DRAFT.criteria.map((_c, i) => ({ id: `c${i + 1}`, kept: true })), answers: {} })
+        await t.settle()
+        await t.runs.submitPlan('default', task.id, { subtasks: [{ id: 'all', title: '全部', brief: '做完', criteria: ['c1', 'c2', 'c3'] }] })
+        await t.settle()
+        const worker = t.service.get('default', task.id)!.run!.subtasks[0]!.sessionId!
+        await t.runs.askDecision('default', task.id, { question: '先推送吗', context: '本地测过', options: [{ label: '推送' }, { label: '先不推' }], recommended: '推送', sessionId: worker })
+        await t.runs.askDecision('default', task.id, { question: '用哪个格式', options: [{ label: 'JSON' }, { label: 'YAML' }], sessionId: worker })
+        const answered = t.service.get('default', task.id)!.run!.decisions[1]!
+        await t.runs.answerDecision('default', task.id, answered.id, 'JSON')
+
+        const summary = t.service.listSummary('default').find((item) => item.id === task.id)!
+        const [open, closed] = summary.run!.decisions
+        expect(open).toMatchObject({ question: '先推送吗', context: '本地测过', recommended: '推送', answer: null })
+        expect(open!.options.map((option) => option.label)).toEqual(['推送', '先不推'])
+        expect(closed).toMatchObject({ question: '', context: null, options: [], recommended: null })
+        expect(closed!.answer).toMatchObject({ label: 'JSON' })
+    })
+
     it('observes: an executor waiting on an approval is pushed to the user once', async () => {
         const t = setup(dir)
         const task = await t.service.create('default', { text: '记忆页加归档恢复', fromSessionId: 'work' })
