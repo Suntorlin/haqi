@@ -283,11 +283,12 @@ export function ScheduleFormDialog(props: {
                             />
                         </FormField>
                     ) : null}
-                    {/* The same switch row as settings (B6): a ListRow in a group, the hint behind the (i) tip. */}
+                    {/* The same switch row as settings (B6): a ListRow in a group. The hint is a visible muted line
+                        under the title, not an (i) tip. */}
                     <ListGroup>
                         <SettingsSwitchRow
                             title={t('scheduled.form.worktree')}
-                            subtitle={t('scheduled.form.worktreeHint')}
+                            status={t('scheduled.form.worktreeHint')}
                             label={t('scheduled.form.worktree')}
                             checked={state.worktree}
                             onCheckedChange={(value) => set('worktree', value)}
