@@ -6,6 +6,7 @@ import 'swiper/css'
 import { createDragDriver, GLIDE_EASE, glideMs } from '@/components/AssistantChat/pagerDrag'
 import { createGlassFlip, type GlassFlip } from '@/components/AssistantChat/glass/glassFlip'
 import { useGlassFlipPreference } from '@/hooks/useGlassFlipPreference'
+import { createWheelAxisLock, type WheelAxis, type WheelAxisLock } from '@/components/AssistantChat/wheelAxis'
 
 import type { ApiClient } from '@/api/client'
 import { dedupeAndSortMessages, TurnDetailThread } from '@/components/AssistantChat/BriefTurnList'
@@ -548,6 +549,16 @@ export function TurnPages(props: {
         }
         wheel.idle = window.setTimeout(() => driver.end(), WHEEL_IDLE_MS)
     }, [driver])
+    // One wheel event, on the pages or forwarded by a frame. The stream is judged as a whole (wheelAxis): a
+    // vertical scroll with a few px sideways never moves the pages, and a sideways drift under 12 px does not
+    // either. Returns the axis, so the caller only cancels the browser's default for a sideways stream.
+    const wheelAxisRef = useRef<WheelAxisLock | null>(null)
+    wheelAxisRef.current ??= createWheelAxisLock()
+    const feedWheelEvent = useCallback((dx: number, dy: number, timeStamp?: number): WheelAxis => {
+        const step = wheelAxisRef.current!.feed(dx, dy, timeStamp ?? performance.now())
+        for (const event of step.release) feedWheel(event.dx, timeStamp === undefined ? undefined : event.t)
+        return step.axis
+    }, [feedWheel])
     // A finger on the pages: Swiper decides where to go; we only set how long the glide takes.
     const touchSampleRef = useRef<Array<{ t: number; x: number }>>([])
     const onSliderMove = useCallback((instance: SwiperInstance) => {
@@ -583,13 +594,15 @@ export function TurnPages(props: {
         const pager = pagerRef.current
         if (!pager) return
         const onWheel = (event: WheelEvent) => {
-            if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return
-            event.preventDefault()
-            feedWheel(event.deltaX, event.timeStamp)
+            // Lines or pages (a mouse wheel in some browsers): about 16 px a line.
+            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? pager.clientWidth : 1
+            const axis = feedWheelEvent(event.deltaX * unit, event.deltaY * unit, event.timeStamp)
+            // Sideways (or not yet judged and mostly sideways): keep the browser from turning it into Back / Forward.
+            if (axis === 'x' || (axis === null && Math.abs(event.deltaX) > Math.abs(event.deltaY))) event.preventDefault()
         }
         pager.addEventListener('wheel', onWheel, { passive: false })
         return () => pager.removeEventListener('wheel', onWheel)
-    }, [feedWheel])
+    }, [feedWheelEvent])
     const touchRef = useRef<number | null>(null)
 
     // The glass controller lives while the setting is on: one canvas over the pager, gestures in its engine.
@@ -662,9 +675,15 @@ export function TurnPages(props: {
             const trusted = frame.dataset.trusted === 'reply' || event.origin === hubOrigin
             // A report frame takes the wheel and the keys while the pointer or focus is in it; it passes on
             // sideways swipes and ← → so they flip pages as they do outside the frame. Only the open page counts.
+            // The frame keeps a vertical scroll for itself but reports it, so a stream that starts vertical
+            // stays vertical (its sideways tail must not flip a page). Older hubs do not send it.
+            if (data.type === 'haqi-report-scroll') {
+                if (section.dataset.turnIndex === String(currentRef.current)) feedWheelEvent(Number(data.dx) || 0, Number(data.dy) || 0)
+                return
+            }
             if (data.type === 'haqi-report-wheel' || data.type === 'haqi-report-key' || data.type === 'haqi-report-touch') {
                 if (section.dataset.turnIndex !== String(currentRef.current)) return
-                if (data.type === 'haqi-report-wheel') feedWheel(Number(data.dx) || 0)
+                if (data.type === 'haqi-report-wheel') feedWheelEvent(Number(data.dx) || 0, Number(data.dy) || 0)
                 else if (data.type === 'haqi-report-touch') {
                     // Screen coordinates: the frame moves with the strip, so its own coordinates would feed back.
                     const x = Number(data.x)
@@ -709,7 +728,7 @@ export function TurnPages(props: {
         }
         window.addEventListener('message', onMessage)
         return () => window.removeEventListener('message', onMessage)
-    }, [hubOrigin, step, feedWheel, driver])
+    }, [hubOrigin, step, feedWheelEvent, driver])
 
     const currentId = turns[current]?.id ?? ''
     const pageNotes = notesByTurn[currentId]

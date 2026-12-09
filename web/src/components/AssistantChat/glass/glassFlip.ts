@@ -47,6 +47,8 @@ export type GlassFlipOptions = {
     reducedMotion?: boolean
     /** Debug handle name on window; null for none. */
     debugName?: string | null
+    /** A held touch with no move for this long is taken as ended (default STALE_TOUCH_MS). */
+    staleTouchMs?: number
 }
 
 /** Whether a motion draws glass: decided near its start and kept to its end, so it never pops halfway. */
@@ -103,6 +105,17 @@ const FRESHNESS_CHECK_MS = 1500
 
 function pictureKey(section: HTMLElement, id: string): string {
     return [id, Math.round(section.scrollTop), section.scrollHeight, section.clientWidth, section.clientHeight].join('|')
+}
+
+/** A touch with no move for this long while the page is held is taken as ended (its end event was lost). */
+export const STALE_TOUCH_MS = 3000
+/** Within this many px of a whole page, with glass under REST_GLASS, the canvas stays hidden. */
+const REST_PX = 2
+const REST_GLASS = 0.03
+
+/** On a whole page with no glass to speak of: the real DOM looks the same, so the canvas stays hidden. */
+export function atRest(st: { position: number; glass: number }, width: number): boolean {
+    return Math.abs(st.position - Math.round(st.position)) * width < REST_PX && st.glass < REST_GLASS
 }
 
 function pageTheme(): 'light' | 'dark' {
@@ -189,6 +202,9 @@ export function createGlassFlip(options: GlassFlipOptions): GlassFlip {
     let canvasVisible = false
     let raf = 0
     let prefetchTimer = 0
+    let touching = false
+    let lastTouchAt = 0
+    const staleTouchMs = options.staleTouchMs ?? STALE_TOUCH_MS
 
     const available = () => Boolean(renderer && renderer.available)
 
@@ -377,7 +393,10 @@ export function createGlassFlip(options: GlassFlipOptions): GlassFlip {
             options.onTarget(st.target)
         }
         if (mode === 'glass') {
-            if (draw(st)) showCanvas()
+            // The page is on a whole page with (almost) no glass: the DOM shows the same thing, and it is the
+            // live page. A picture there only shows its faults (a stale scroll, a frame drawn as a placeholder).
+            if (atRest(st, width)) hideCanvas()
+            else if (draw(st)) showCanvas()
             else if (!available()) { hideCanvas(); mode = 'dom' }
             else {
                 // A picture is missing: the DOM shows this frame, and the glass comes back once it is taken.
@@ -403,6 +422,9 @@ export function createGlassFlip(options: GlassFlipOptions): GlassFlip {
     function frame() {
         raf = 0
         if (disposed) return
+        // A touch whose end never came (the frame that forwarded it went away mid-swipe): let it go, so the
+        // page glides to a whole page and the glass layer comes off.
+        if (touching && performance.now() - lastTouchAt > staleTouchMs) { touching = false; pager.touchEnd() }
         const st = pager.tick()
         apply(st)
         if (st.settled) settle(st)
@@ -473,16 +495,18 @@ export function createGlassFlip(options: GlassFlipOptions): GlassFlip {
             const selection = typeof window.getSelection === 'function' ? String(window.getSelection() ?? '').trim() : ''
             if (selection) return false
             const taken = pager.touchStart(x, y)
+            if (taken) { touching = true; lastTouchAt = performance.now() }
             // A press during a glide holds the page where it is; keep the frames going.
             if (taken && raf === 0 && !pager.state().settled) kick()
             return taken
         },
         touchMove: (x, y) => {
             const result = pager.touchMove(x, y)
+            lastTouchAt = performance.now()
             if (result === 'horizontal' || result === 'vertical') kick()
             return result
         },
-        touchEnd: () => { pager.touchEnd(); if (!pager.state().settled) kick() },
+        touchEnd: () => { touching = false; pager.touchEnd(); if (!pager.state().settled) kick() },
         setCount: (n) => {
             const next = Math.max(1, n)
             if (next === count) return
