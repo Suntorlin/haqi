@@ -152,6 +152,16 @@ describe('EmployeeService', () => {
         expect(h.store.employees.get(employee.id, 'default')?.mainSessionId).toBe(a.sessionId)
     })
 
+    it('moves the main session to the new id when a resume merges the old session away', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const woke = await h.service.wake('default', employee.id, { source: 'test' })
+        h.service.sessionReplaced('default', woke.sessionId, 'resumed-1')
+        expect(h.store.employees.get(employee.id, 'default')?.mainSessionId).toBe('resumed-1')
+        h.service.sessionReplaced('default', 'unrelated', 'other')
+        expect(h.store.employees.get(employee.id, 'default')?.mainSessionId).toBe('resumed-1')
+    })
+
     it('keeps issues in their own table and dedupes by text: seen_count grows, no second row', async () => {
         const h = harness()
         const employee = await makeEmployee(h)

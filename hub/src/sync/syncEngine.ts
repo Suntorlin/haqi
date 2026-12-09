@@ -1141,6 +1141,7 @@ export class SyncEngine {
     /** A resumed session that came back under a new id takes over the old one's rows and task roles. */
     private async mergeSessions(oldSessionId: string, newSessionId: string, namespace: string): Promise<void> {
         this.taskService.sessionReplaced(namespace, oldSessionId, newSessionId)
+        this.employeeService.sessionReplaced(namespace, oldSessionId, newSessionId)
         await this.sessionCache.mergeSessions(oldSessionId, newSessionId, namespace)
     }
 
