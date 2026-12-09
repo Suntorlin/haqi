@@ -118,7 +118,7 @@ import { SessionDockLayout } from '@/components/SessionDockLayout'
 import { GroupInfoPanelContext } from '@/routes/groups/group-info'
 import { HeaderMoreMenu } from '@/components/mobile/HeaderMoreMenu'
 import { useWorkbenchData } from '@/routes/workbench/Workbench'
-import { WorkbenchDesktopList, WorkbenchMobile, WorkbenchOverviewPane, useWorkbenchState } from '@/routes/workbench/WorkbenchScreen'
+import { WorkbenchDesktopHead, WorkbenchDesktopList, WorkbenchMobile, WorkbenchOverviewPane, useWorkbenchState } from '@/routes/workbench/WorkbenchScreen'
 import type { WorkItem } from '@/routes/workbench/model'
 import ScheduledListPage from '@/routes/scheduled/index'
 import EmployeesListPage from '@/routes/employees/index'
@@ -1435,6 +1435,7 @@ function GroupsLayout() {
             <DesktopSplitView
                 listVisible={showDesktopSidebar}
                 onToggleList={workbenchFullOverview ? undefined : toggleDesktopSidebar}
+                head={<WorkbenchDesktopHead data={workbench} state={workbenchState} onOpen={openWork} onDashboard={openWorkbenchDashboard} actions={workbenchActions} selectedId={workbenchSelectedId} />}
                 list={<WorkbenchDesktopList data={workbench} state={workbenchState} onOpen={openWork} onDashboard={openWorkbenchDashboard} actions={workbenchActions} selectedId={workbenchSelectedId} />}
                 full={workbenchFullOverview ? (
                     <WorkbenchOverviewPane data={workbench} state={workbenchState} onOpen={openWorkFromOverview} onDashboard={openWorkbenchDashboard} actions={workbenchActions} />

@@ -294,8 +294,11 @@ export function WorkbenchList(props: {
     isMobile: boolean
     selectedId: string | null
     onOpen: (item: WorkItem) => void
+    /** Desktop split (W19): the chip row sits once in the split head, the list and the overview render the body only. */
+    part?: 'all' | 'chips' | 'body'
 }) {
     const { data, filter, owner, view } = props
+    const part = props.part ?? 'all'
     const picked = view === 'dash' ? 'dash' : filter
     const { api } = data
     const { answerDecision } = useTaskActions(api)
@@ -329,7 +332,7 @@ export function WorkbenchList(props: {
 
     return (
         <>
-            <ScrollRow ref={chipRowRef} role="toolbar" aria-label={data.t('workbench.filter.label')} className="gap-2 overscroll-x-none px-5 pb-3 pt-1">
+            {part !== 'body' ? <ScrollRow ref={chipRowRef} role="toolbar" aria-label={data.t('workbench.filter.label')} className="gap-2 overscroll-x-none px-5 pb-3 pt-1">
                 <Chip data-chip="dash" selected={view === 'dash'} onClick={props.onDashboard}>
                     {data.t('workbench.filter.dash')}
                 </Chip>
@@ -354,8 +357,8 @@ export function WorkbenchList(props: {
                         </span>
                     </Chip>
                 ))}
-            </ScrollRow>
-            {view === 'dash' && props.dashboard !== undefined ? (
+            </ScrollRow> : null}
+            {part === 'chips' ? null : view === 'dash' && props.dashboard !== undefined ? (
                 props.dashboard
             ) : data.isLoading && data.model.items.length === 0 ? (
                 <div className="px-6 py-16 text-center text-footnote text-[var(--social-fg-muted)]">{data.t('mobile.feed.loading')}</div>

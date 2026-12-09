@@ -275,12 +275,14 @@ export function MobilePageHeader(props: {
     actions?: ReactNode
     /** Align with a `max-w-content` page body (settings) instead of the list column. */
     contentWidth?: boolean
+    /** Fill the width, left-aligned: a header whose width changes keeps its title in place (split head). */
+    fill?: boolean
 }) {
     return (
         // touch-none (B5): a drag that starts on the header does not pan the page in iOS Safari.
         <header className="social-bar relative z-20 shrink-0 touch-none pt-[env(safe-area-inset-top)]">
             {/* min-h: a subtitle that does not fit wraps (it often carries counts) instead of being cut (W5). */}
-            <div className={cn('mx-auto flex min-h-14 items-center gap-2 pr-3 lg:min-h-[72px]', props.contentWidth ? 'max-w-content pl-5' : 'max-w-xl pl-5')}>
+            <div className={cn('mx-auto flex min-h-14 items-center gap-2 pr-3 lg:min-h-[72px]', props.fill ? 'pl-5' : props.contentWidth ? 'max-w-content pl-5' : 'max-w-xl pl-5')}>
                 <div className="min-w-0 flex-1">
                     <FitLine text={props.title} className={PAGE_TITLE_CLASS} />
                     {/* No subtitle: an empty line keeps the title where it sits on the other top-level pages. */}

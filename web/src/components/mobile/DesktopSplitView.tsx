@@ -55,6 +55,11 @@ export function DesktopSplitView(props: {
     onToggleList?: () => void
     /** A page that takes the whole width (the workbench overview): the list column opens out to full width under it. */
     full?: ReactNode
+    /**
+     * Shared head over the list column and the full page (the workbench header and chips, W19): rendered once, it
+     * stays put while the split moves and only the bodies below fade. Its width follows the list edge.
+     */
+    head?: ReactNode
     children: ReactNode
 }) {
     const { t } = useTranslation()
@@ -65,6 +70,18 @@ export function DesktopSplitView(props: {
     const mainRef = useRef<HTMLElement>(null)
     const mainFadeRef = useRef<HTMLDivElement>(null)
     const fullRef = useRef<HTMLDivElement>(null)
+    const headRef = useRef<HTMLDivElement>(null)
+    const [headHeight, setHeadHeight] = useState(0)
+    const hasHead = props.head != null
+    useLayoutEffect(() => {
+        const head = headRef.current
+        if (!head) { setHeadHeight(0); return }
+        setHeadHeight(head.offsetHeight)
+        if (typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(() => setHeadHeight(head.offsetHeight))
+        observer.observe(head)
+        return () => observer.disconnect()
+    }, [hasHead])
 
     const isFull = props.full != null
     const mode: Mode = isFull ? 'full' : props.listVisible ? 'list' : 'none'
@@ -91,12 +108,13 @@ export function DesktopSplitView(props: {
         const main = mainRef.current
         const fade = mainFadeRef.current
         const fullPane = fullRef.current
+        const head = headRef.current
         const before = prevMode.current
         const was = settled.current
         prevMode.current = mode
         if (!container || !aside || !main || before === null || before === mode || !was) return
         if (isResizing) {
-            freeze(aside); freeze(main); freeze(fade)
+            freeze(aside); freeze(main); freeze(fade); freeze(head)
             return
         }
         const running = (el: HTMLElement | null) => (el?.getAnimations?.().length ?? 0) > 0
@@ -104,7 +122,7 @@ export function DesktopSplitView(props: {
         const edgeNow = running(aside) ? aside.getBoundingClientRect().width : was.edge
         const fadeNow = running(fade) ? Number(getComputedStyle(fade!).opacity) : before === 'full' ? 0 : 1
         const fullNow = running(fullPane) ? Number(getComputedStyle(fullPane!).opacity) : was.fullShown && before === 'full' ? 1 : 0
-        freeze(aside); freeze(main); freeze(fade); freeze(fullPane)
+        freeze(aside); freeze(main); freeze(fade); freeze(fullPane); freeze(head)
 
         const swap = before === 'full' || mode === 'full'
         const exit = { duration: ms(token('--dur-exit', '200ms')), easing: token('--ease-in', 'cubic-bezier(.4, 0, 1, 1)') }
@@ -120,6 +138,7 @@ export function DesktopSplitView(props: {
         const edgeTo = aside.getBoundingClientRect().width
         if (Math.abs(edgeNow - edgeTo) > 0.5) {
             aside.animate?.([{ width: `${edgeNow}px` }, { width: `${edgeTo}px` }], state)
+            head?.animate?.([{ width: `${edgeNow}px` }, { width: `${edgeTo}px` }], state)
             // The main pane's left edge is the list edge in every mode, so it slides by the same amount.
             main.animate?.([{ transform: `translateX(${edgeNow - edgeTo}px)` }, { transform: 'translateX(0)' }], state)
         }
@@ -160,7 +179,7 @@ export function DesktopSplitView(props: {
                     className="absolute inset-y-0 left-0 z-10 bg-[var(--social-canvas)] after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-[var(--social-border)]"
                     style={{ width: asideWidth }}
                 >
-                    <div className="absolute inset-y-0 left-0 overflow-hidden" style={{ width: '100%' }}>
+                    <div className="absolute bottom-0 left-0 overflow-hidden" style={{ width: '100%', top: headHeight }}>
                         <div className="flex h-full flex-col" style={{ width: sidebarWidth }}>
                             {props.list}
                         </div>
@@ -193,12 +212,22 @@ export function DesktopSplitView(props: {
                         </div>
                     </div>
                 </main>
+                {hasHead ? (
+                    <div
+                        ref={headRef}
+                        inert={mode === 'none'}
+                        className="absolute left-0 top-0 z-30 flex flex-col overflow-hidden bg-[var(--social-canvas)] after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-[var(--social-border)]"
+                        style={{ width: asideWidth }}
+                    >
+                        {props.head}
+                    </div>
+                ) : null}
                 {fullShown ? (
                     <div
                         ref={fullRef}
                         inert={!isFull}
-                        className="absolute inset-0 z-20 bg-[var(--social-canvas)]"
-                        style={isFull ? undefined : { pointerEvents: 'none' }}
+                        className="absolute inset-x-0 bottom-0 z-20 bg-[var(--social-canvas)]"
+                        style={{ top: headHeight, ...(isFull ? {} : { pointerEvents: 'none' as const }) }}
                     >
                         {props.full ?? lastFull.current}
                     </div>
