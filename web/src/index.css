@@ -306,6 +306,25 @@ th {
     height: 0;
 }
 
+/*
+ * Desktop rail: the one place with a scrollbar, and only while the pointer is on it,
+ * so a short window shows that the tabs go on below.
+ */
+.rail-scroll:hover {
+    scrollbar-width: thin;
+    scrollbar-color: var(--social-fg-subtle) transparent;
+}
+
+.rail-scroll:hover::-webkit-scrollbar {
+    display: block;
+    width: 6px;
+}
+
+.rail-scroll:hover::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: var(--social-fg-subtle);
+}
+
 /* Markdown styles */
 .markdown-content a { color: var(--social-fg); text-decoration: underline; }
 .markdown-content code { background: var(--app-inline-code-bg); padding: 0.15em 0.35em; border-radius: 3px; font-size: 0.8em; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
