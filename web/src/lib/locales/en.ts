@@ -1223,7 +1223,7 @@ export default {
   'desktop.empty.title': 'Pick a chat to start',
   'desktop.empty.subtitle': 'Running chats have a colored ring; orange means one is waiting for your approval.',
   'desktop.empty.new': 'New chat',
-  'desktop.loops.pick': 'Pick a review loop',
+  'desktop.loops.pick': 'Pick a loop',
   'scheduled.desktop.pick': 'Pick a scheduled task',
   'scheduled.desktop.pickHint': 'All tasks are on the left; open one to see its settings and every run.',
   'desktop.groups.pick': 'Pick a group to start',

@@ -199,18 +199,9 @@ function SortableSessionTag(props: { tag: string; label: string; selected: boole
     )
 }
 
-/** Desktop detail pane with nothing selected. */
-/** Nothing picked in the content pane: an orb, a title and at most one action (Spaces 13.6). */
-function DesktopEmptyState(props: { title: string; action?: { label: string; onClick: () => void } }) {
-    return (
-        <EmptyState
-            variant="page"
-            className="h-full py-0"
-            illustration={<Orb seed="haqi" size={76} />}
-            title={props.title}
-            action={props.action}
-        />
-    )
+/** Desktop content pane while the list has items but none is open: one muted line (M1). */
+function DesktopPickHint(props: { title: string }) {
+    return <EmptyState variant="pick" title={props.title} />
 }
 
 type MobileSessionListMode = 'recent' | 'projects'
@@ -695,10 +686,7 @@ function SessionsPage() {
                 {isSessionsIndex ? (
                     // An empty list already shows the one empty state (with "New"); the pane stays blank (A6).
                     !isLoading && sessions.length === 0 ? null : (
-                        <DesktopEmptyState
-                            title={t('desktop.empty.title')}
-                            action={{ label: t('desktop.empty.new'), onClick: () => openNewSession() }}
-                        />
+                        <DesktopPickHint title={t('desktop.empty.title')} />
                     )
                 ) : (
                     <Outlet />
@@ -1531,10 +1519,7 @@ function ScheduledLayout() {
         >
             {/* An empty list already shows the one empty state (with "New"); the pane stays blank (A6). */}
             {selectedId ? <Outlet /> : !isLoading && schedules.length === 0 ? null : (
-                <DesktopEmptyState
-                    title={t('scheduled.desktop.pick')}
-                    action={{ label: t('scheduled.new'), onClick: () => setCreateOpen(true) }}
-                />
+                <DesktopPickHint title={t('scheduled.desktop.pick')} />
             )}
         </DesktopSplitView>
     )
@@ -1564,10 +1549,7 @@ function EmployeesLayout() {
         >
             {/* An empty list already shows the one empty state (with "New"); the pane stays blank (A6). */}
             {selectedId ? <Outlet /> : !isLoading && employees.length === 0 ? null : (
-                <DesktopEmptyState
-                    title={t('employees.desktop.pick')}
-                    action={{ label: t('employees.new'), onClick: () => setCreateOpen(true) }}
-                />
+                <DesktopPickHint title={t('employees.desktop.pick')} />
             )}
         </DesktopSplitView>
     )
@@ -1734,10 +1716,7 @@ function ReviewLoopsLayout() {
                 {isLoopsIndex ? (
                     // One empty state per screen: when the list is empty, its own empty state offers "New loop" (A6).
                     !isLoading && loops.length === 0 ? null : (
-                        <DesktopEmptyState
-                            title={t('desktop.loops.pick')}
-                            action={{ label: t('mobile.loops.new'), onClick: () => setCreateModalOpen(true) }}
-                        />
+                        <DesktopPickHint title={t('desktop.loops.pick')} />
                     )
                 ) : (
                     <div className="flex h-full min-h-0 flex-col">
