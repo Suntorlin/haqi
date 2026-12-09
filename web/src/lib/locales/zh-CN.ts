@@ -1791,7 +1791,7 @@ export default {
   'report.timeline.decide': '去决定',
 
   // Digital employees
-  'employees.title': '数字员工',
+  'employees.title': '员工',
   'employees.search': '搜索员工',
   'employees.search.noMatch': '没有匹配的员工',
   'employees.new': '新建员工',
@@ -2116,7 +2116,7 @@ export default {
   'gallery.recent.count': '{n} 份',
 
   // Workbench (the task tab)
-  'workbench.title': '工作台',
+  'workbench.title': '任务',
   'workbench.view.overview': '概览',
   'workbench.filter.label': '按状态筛选',
   'workbench.filter.dash': '概览',
@@ -2166,7 +2166,7 @@ export default {
   'workbench.phase.drafting': '写草稿',
   'workbench.phase.clone': '分身',
   'workbench.more': '更多',
-  'workbench.back': '回到工作台',
+  'workbench.back': '回到任务',
   'workbench.openTask': '打开任务',
   'workbench.status.idle': '空闲',
   'workbench.optionsPending': '{n} 个选项待选',

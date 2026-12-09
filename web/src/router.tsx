@@ -1289,7 +1289,7 @@ function GroupsLayout() {
     }
     const workbenchActions = (
         <>
-            <HeaderMoreMenu label={t('workbench.more')} items={[{ key: 'chats', label: t('workbench.chats', { n: chatGroups.filter((item) => !item.group.archivedAt).length }), icon: <ChatBubbleIcon className="h-5 w-5" />, onSelect: () => setGroupList(true) }]} />
+            <HeaderMoreMenu placement="page" label={t('workbench.more')} items={[{ key: 'chats', label: t('workbench.chats', { n: chatGroups.filter((item) => !item.group.archivedAt).length }), icon: <ChatBubbleIcon className="h-5 w-5" />, onSelect: () => setGroupList(true) }]} />
             <IconButton className="text-[var(--social-fg)]" label={t('workbench.new')} onClick={() => setShowCreateModal(true)}>
                 <PlusCircleIcon className="h-[24px] w-[24px]" />
             </IconButton>
