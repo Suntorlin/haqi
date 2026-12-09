@@ -1,6 +1,6 @@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { ListGroup, ListRow } from '@/components/ui/ListRow'
-import { Switch } from '@/components/ui/Switch'
+import { ListGroup } from '@/components/ui/ListRow'
+import { SettingsSwitchRow } from '@/components/settings/SettingsParts'
 import { useTranslation } from '@/lib/use-translation'
 
 /** Long-press on the "all tags" chip: choose which tags the filter bar shows. Session tags stay as they are. */
@@ -32,17 +32,13 @@ export function SessionTagManagerDialog(props: {
                 <div className="mt-4 max-h-[60vh] overflow-y-auto overscroll-contain">
                     <ListGroup>
                         {props.tags.map(({ tag, count }) => (
-                            <ListRow
+                            <SettingsSwitchRow
                                 key={tag}
                                 title={`#${tag}`}
-                                subtitle={t('dialog.tagManager.count', { n: count })}
-                                trailing={(
-                                    <Switch
-                                        checked={!hidden.has(tag)}
-                                        onCheckedChange={(shown) => setShown(tag, shown)}
-                                        ariaLabel={t('dialog.tagManager.show', { tag })}
-                                    />
-                                )}
+                                status={t('dialog.tagManager.count', { n: count })}
+                                checked={!hidden.has(tag)}
+                                onCheckedChange={(shown) => setShown(tag, shown)}
+                                label={t('dialog.tagManager.show', { tag })}
                             />
                         ))}
                     </ListGroup>

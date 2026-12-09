@@ -16,7 +16,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FitText } from '@/components/ui/FitText'
 import { ListGroup, ListRow } from '@/components/ui/ListRow'
-import { Switch } from '@/components/ui/Switch'
+import { SettingsSwitchRow } from '@/components/settings/SettingsParts'
 import { useScheduleActions } from '@/hooks/mutations/useScheduleActions'
 import { useEmployees } from '@/hooks/queries/useEmployees'
 import { useMachines } from '@/hooks/queries/useMachines'
@@ -203,17 +203,13 @@ export default function ScheduledDetailPage() {
                         </div>
 
                         <ListGroup>
-                            <ListRow
+                            <SettingsSwitchRow
                                 title={t('scheduled.detail.enabled')}
-                                subtitle={nextRunText(schedule, now, locale, t)}
-                                trailing={(
-                                    <Switch
-                                        checked={schedule.enabled}
-                                        disabled={update.isPending}
-                                        onCheckedChange={handleToggle}
-                                        ariaLabel={t('scheduled.detail.enabled')}
-                                    />
-                                )}
+                                status={nextRunText(schedule, now, locale, t)}
+                                checked={schedule.enabled}
+                                disabled={update.isPending}
+                                onCheckedChange={handleToggle}
+                                label={t('scheduled.detail.enabled')}
                             />
                         </ListGroup>
 

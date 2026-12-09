@@ -130,6 +130,8 @@ export function SettingsSwitchRow(props: {
     title: ReactNode
     /** Explanation: shown behind an (i) tip next to the title. */
     subtitle?: string
+    /** State the switch cannot show (next run, a path, a status): a visible line under the title. */
+    status?: ReactNode
     label: string
     checked: boolean
     disabled?: boolean
@@ -139,6 +141,7 @@ export function SettingsSwitchRow(props: {
         <ListRow
             wrap
             title={<TitleWithTip title={props.title} tip={props.subtitle} />}
+            subtitle={props.status}
             trailing={
                 <Switch
                     checked={props.checked}
