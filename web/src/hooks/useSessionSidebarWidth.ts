@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 
-const STORAGE_KEY = 'hapi:sessionsSidebarWidth'
+// v2 (W6, 12-09): widths saved before every list column became 400 (some at the 280 minimum) are dropped once,
+// so the list column opens at 400 again. A double click on the separator also goes back to the default.
+const STORAGE_KEY = 'hapi:listColumnWidth.v2'
 const MIN_SIDEBAR_WIDTH = 280
 const DEFAULT_SIDEBAR_WIDTH = 380
 const DEFAULT_XL_SIDEBAR_WIDTH = 400
@@ -60,6 +62,7 @@ export function useSessionSidebarWidth(): {
     sidebarWidth: number
     isResizing: boolean
     startSidebarResize: (event: ReactPointerEvent<HTMLDivElement>) => void
+    resetSidebarWidth: () => void
 } {
     const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
     const [isResizing, setIsResizing] = useState(false)
@@ -131,9 +134,21 @@ export function useSessionSidebarWidth(): {
         }
     }, [isResizing])
 
+    const resetSidebarWidth = useCallback(() => {
+        const next = clampSessionSidebarWidth(getDefaultSessionSidebarWidth(getViewportWidth()), getViewportWidth())
+        widthRef.current = next
+        setSidebarWidth(next)
+        try {
+            localStorage.removeItem(STORAGE_KEY)
+        } catch {
+            // Ignore storage errors
+        }
+    }, [])
+
     return {
         sidebarWidth,
         isResizing,
-        startSidebarResize
+        startSidebarResize,
+        resetSidebarWidth
     }
 }
