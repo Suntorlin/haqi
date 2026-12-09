@@ -129,6 +129,8 @@ pre:hover .copy,.copy:focus{opacity:1}
 #lb .cap{color:#ddd;font-size:13px;margin-top:12px;max-width:80vw;text-align:center;line-height:20px}
 #lb button{position:absolute;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:20px;cursor:pointer;line-height:28px}
 #lb .x{top:16px;right:16px}#lb .pv{left:16px;top:50%}#lb .nx{right:16px;top:50%}
+#lb .dl{position:absolute;top:16px;right:72px;height:44px;padding:0 16px;border-radius:22px;background:rgba(255,255,255,.14);color:#fff;font-size:14px;line-height:44px;text-decoration:none}
+a.dl{font-size:13px;margin-left:4px}
 .meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--muted);font-size:13px;margin:0 0 20px;line-height:20px}
 .pill{display:inline-block;border-radius:999px;padding:0px 12px;font-size:12px;background:var(--soft2);color:var(--fg2);line-height:20px}
 .pill.ok{background:var(--ok-bg);color:var(--ok-fg)}.pill.warn{background:var(--warn-bg);color:var(--warn-fg)}
@@ -336,14 +338,19 @@ $$('pre',doc).forEach(function(pre){var b=mk('button',{'class':'copy',type:'butt
     if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,done);else done()});
   pre.appendChild(b)});
 // lightbox: click an image to see it large; arrows move within its gallery
-var lb=mk('div',{id:'lb',role:'dialog','aria-label':'查看图片'},'<img alt=""><div class="cap"></div><button class="x" type="button" aria-label="关闭">×</button><button class="pv" type="button" aria-label="上一张">‹</button><button class="nx" type="button" aria-label="下一张">›</button>');
+var lb=mk('div',{id:'lb',role:'dialog','aria-label':'查看图片'},'<img alt=""><div class="cap"></div><a class="dl" download>下载</a><button class="x" type="button" aria-label="关闭">×</button><button class="pv" type="button" aria-label="上一张">‹</button><button class="nx" type="button" aria-label="下一张">›</button>');
 document.body.appendChild(lb);var lbSet=[],lbAt=0;
-function lbShow(i){lbAt=(i+lbSet.length)%lbSet.length;var img=lbSet[lbAt];lb.querySelector('img').src=img.currentSrc||img.src;
+function dlUrl(src){var u=new URL(src,location.href);if(/\/share\/r\/[^/]+\/assets\//.test(u.pathname))u.searchParams.set('download','1');return u.href}
+function capOf(img){var f=img.closest('figure'),c=f&&f.querySelector('figcaption');return c?c.textContent:(img.alt||'')}
+function lbShow(i){lbAt=(i+lbSet.length)%lbSet.length;var img=lbSet[lbAt];lb.querySelector('img').src=img.currentSrc||img.src;lb.querySelector('.dl').href=dlUrl(img.currentSrc||img.src);
   var f=img.closest('figure'),c=f&&f.querySelector('figcaption');lb.querySelector('.cap').textContent=c?c.textContent:(img.alt||'');
   lb.querySelector('.pv').style.display=lb.querySelector('.nx').style.display=lbSet.length>1?'':'none';lb.classList.add('on')}
 function lbClose(){lb.classList.remove('on')}
 $$('img',doc).forEach(function(img){if(img.closest('a'))return;img.addEventListener('click',function(){
-  var g=img.closest('.gallery');lbSet=g?$$('img',g):[img];lbShow(lbSet.indexOf(img))})});
+  var g=img.closest('.gallery');lbSet=g?$$('img',g):[img];
+  // Inside the app the frame is as tall as the report, so a fixed viewer here would sit off screen: the app shows it.
+  if(EMBED){toApp({type:'haqi-report-image',index:lbSet.indexOf(img),items:lbSet.map(function(x){var src=new URL(x.currentSrc||x.src,location.href).href;return{src:src,caption:capOf(x),download:dlUrl(src)}})});return}
+  lbShow(lbSet.indexOf(img))})});
 lb.addEventListener('click',function(e){if(e.target===lb)lbClose()});
 lb.querySelector('.x').onclick=lbClose;lb.querySelector('.pv').onclick=function(){lbShow(lbAt-1)};lb.querySelector('.nx').onclick=function(){lbShow(lbAt+1)};
 document.addEventListener('keydown',function(e){if(!lb.classList.contains('on'))return;if(e.key==='Escape')lbClose();if(e.key==='ArrowLeft')lbShow(lbAt-1);if(e.key==='ArrowRight')lbShow(lbAt+1)});
