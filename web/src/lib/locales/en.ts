@@ -233,8 +233,6 @@ export default {
   'session.action.noMatchingTasks': 'No matching tasks',
   'groups.search.placeholder': 'Search tasks…',
   'sessions.sidebar.resize': 'Resize sidebar',
-  'sessions.sidebar.open': 'Open sessions sidebar',
-  'sessions.sidebar.close': 'Close sessions sidebar',
   'sessions.sidebar.hideDesktop': 'Hide sidebar',
   'sessions.sidebar.showDesktop': 'Show sidebar',
 
