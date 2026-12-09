@@ -1433,14 +1433,15 @@ function GroupsLayout() {
     return (
         <>
             <DesktopSplitView
-                listVisible={showDesktopSidebar && !workbenchFullOverview}
+                listVisible={showDesktopSidebar}
                 onToggleList={workbenchFullOverview ? undefined : toggleDesktopSidebar}
                 list={<WorkbenchDesktopList data={workbench} state={workbenchState} onOpen={openWork} onDashboard={openWorkbenchDashboard} actions={workbenchActions} selectedId={workbenchSelectedId} />}
-            >
-                {isGroupsIndex && !groupList && workbenchState.view === 'list' ? (
-                    <DesktopPickHint title={t('workbench.pane.pick')} />
-                ) : isGroupsIndex && !groupList ? (
+                full={workbenchFullOverview ? (
                     <WorkbenchOverviewPane data={workbench} state={workbenchState} onOpen={openWorkFromOverview} onDashboard={openWorkbenchDashboard} actions={workbenchActions} />
+                ) : undefined}
+            >
+                {isGroupsIndex && !groupList ? (
+                    <DesktopPickHint title={t('workbench.pane.pick')} />
                 ) : isGroupsIndex ? (
                     // The chats open in the right pane next to the workbench list.
                     <div className="flex h-full min-h-0 flex-col">
