@@ -130,8 +130,9 @@ export function SegmentedControl<T extends string>(props: {
     onChange: (value: T) => void
 }) {
     const track = (
-        // p-0.5: the 2px inset is what makes the 10px segment concentric with the 12px track.
-        <div role="radiogroup" aria-label={props.label} className={cn('flex rounded-xl bg-[var(--social-muted)] p-0.5', props.scrollable && 'w-max min-w-full')}>
+        // Concentric corners (Spaces 6): track radius = segment radius + inset, so tile 16 = control 12 + p-1 4.
+        // The track stays 36px tall: 4 + 28 + 4.
+        <div role="radiogroup" aria-label={props.label} className={cn('flex rounded-tile bg-[var(--social-muted)] p-1', props.scrollable && 'w-max min-w-full')}>
             {props.options.map((option) => {
                 const selected = option.value === props.value
                 return (
@@ -143,7 +144,7 @@ export function SegmentedControl<T extends string>(props: {
                         disabled={props.disabled}
                         onClick={() => props.onChange(option.value)}
                         className={cn(
-                            "relative h-8 min-w-max flex-1 rounded-control px-4 text-footnote transition-colors after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] disabled:cursor-not-allowed disabled:opacity-50",
+                            "relative h-7 min-w-max flex-1 rounded-control px-4 text-footnote transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] disabled:cursor-not-allowed disabled:opacity-50",
                             selected
                                 ? 'social-segment-on font-semibold text-[var(--social-fg)]'
                                 : 'text-[var(--social-fg-on-fill)] hover:text-[var(--social-fg)]'
