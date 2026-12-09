@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { getPermissionModeTone, isPermissionModeAllowedForFlavor } from '@hapi/protocol'
+import { getPermissionModeTone, isPermissionModeAllowedForFlavor, isQuestionRequestTool } from '@hapi/protocol'
 import { permissionModeText, thinkEffortText } from '@/lib/option-labels'
 import type { PermissionModeTone } from '@hapi/protocol'
 import type { ClaudeRateLimitSnapshot } from '@hapi/protocol/types'
@@ -73,9 +73,11 @@ function getChatStatus(
     if (!session.active) {
         return { text: t('misc.offline'), dotClass: 'bg-[var(--social-fg-subtle)]', textClass: 'text-[var(--social-fg-muted)]', pulse: false }
     }
-    const pendingRequests = session.agentState?.requests ? Object.keys(session.agentState.requests).length : 0
-    if (pendingRequests > 0) {
-        return { text: t('misc.permissionRequired'), dotClass: 'bg-[var(--social-warning)]', textClass: 'text-[var(--social-warning)]', pulse: false, tone: 'caution' }
+    const requests = session.agentState?.requests ? Object.values(session.agentState.requests) : []
+    if (requests.length > 0) {
+        // A question to the user is not a permission request: say "待回答", keep "需要权限" for real permissions.
+        const questionsOnly = requests.every((request) => isQuestionRequestTool((request as { tool?: unknown }).tool))
+        return { text: t(questionsOnly ? 'misc.questionWaiting' : 'misc.permissionRequired'), dotClass: 'bg-[var(--social-warning)]', textClass: 'text-[var(--social-warning)]', pulse: false, tone: 'caution' }
     }
     if (session.thinking) {
         return { text: t('mobile.chat.thinking'), dotClass: 'bg-[var(--social-fg)]', textClass: 'font-semibold text-[var(--social-fg)]', pulse: true }

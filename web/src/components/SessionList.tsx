@@ -374,7 +374,7 @@ function FeedPreviewStatus(props: { session: SessionSummary; active: boolean; th
     if (props.active && s.pendingRequestsCount > 0) {
         return (
             <span className="inline-flex shrink-0 items-center gap-1">
-                <StatusText tone="caution">{t('mobile.feed.pending', { n: s.pendingRequestsCount })}</StatusText>
+                <StatusText tone="caution">{s.pendingQuestionsCount === s.pendingRequestsCount ? t('mobile.feed.questionPending', { n: s.pendingRequestsCount }) : t('mobile.feed.pending', { n: s.pendingRequestsCount })}</StatusText>
                 <span aria-hidden="true">·</span>
             </span>
         )
@@ -908,7 +908,9 @@ function FamilyChildRow(props: {
     const { t } = useTranslation()
     const { child } = props
     const title = bareTitle(child.session, props.family.employee) || getSessionTitle(child.session)
-    const stateLabel = child.state === 'idle' ? '' : t(`employeeFold.state.${child.state}`)
+    // A clone waiting on a question says "待回答"; "等你" stays for permission requests.
+    const questionsOnly = child.state === 'waiting' && (child.session.pendingQuestionsCount ?? 0) > 0 && child.session.pendingQuestionsCount === child.session.pendingRequestsCount
+    const stateLabel = child.state === 'idle' ? '' : questionsOnly ? t('employeeFold.state.questionWaiting') : t(`employeeFold.state.${child.state}`)
     const mini = (
         <span
             className={cn(

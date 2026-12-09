@@ -74,6 +74,12 @@ function supportsMultilineInput(question: QuestionToolQuestion): boolean {
     return !question.isSecret
 }
 
+/** Fired by the inline "1 question waiting" row to unfold the card. */
+export const QUESTION_EXPAND_EVENT = 'haqi:question-expand'
+
+/** Height the folded pill takes above the composer, plus 12px; the thread pads by it so nothing sits under the pill. */
+const PILL_SPACE = '3rem'
+
 export function QuestionToolOverlay(props: {
     api: ApiClient
     sessionId: string
@@ -99,6 +105,20 @@ export function QuestionToolOverlay(props: {
     const [step, setStep] = useState(0)
     const [stateByQuestion, setStateByQuestion] = useState<Record<string, QuestionOverlayState>>({})
     const [isMinimized, setIsMinimized] = useState(false)
+    const pillRef = useRef<HTMLDivElement>(null)
+    const folded = isMinimized && permission?.status === 'pending'
+    // While folded, the chat column pads its thread by the pill (see composerPadding) so the last message ends above it.
+    useEffect(() => {
+        const host = pillRef.current?.parentElement
+        if (!folded || !host) return
+        host.style.setProperty('--question-pill-h', PILL_SPACE)
+        return () => { host.style.removeProperty('--question-pill-h') }
+    }, [folded])
+    useEffect(() => {
+        const expand = () => setIsMinimized(false)
+        window.addEventListener(QUESTION_EXPAND_EVENT, expand)
+        return () => window.removeEventListener(QUESTION_EXPAND_EVENT, expand)
+    }, [])
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
 
@@ -308,6 +328,7 @@ export function QuestionToolOverlay(props: {
         // Folded: a small pill above the composer; the question stays pending and the session stays "needs you".
         return (
             <div
+                ref={pillRef}
                 className="pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4"
                 style={{ bottom: 'calc(var(--composer-h, calc(4.5rem + var(--safe-bottom, 0px))) + 0.75rem)' }}
             >
