@@ -149,18 +149,21 @@ export function MemoryPage() {
         }) }
         : { onClick: () => setOpenId(m.id), current: paneDetail && openId === m.id }
 
+    // Memory has no "new": its primary empty-state action is the import, in the place other pages put "new".
+    const importAction = {
+        label: t('memoryPage.importMemoryMd'),
+        disabled: action.isPending,
+        onClick: () => run(async () => {
+            const result = await api!.importMemoryMd()
+            say(t('memoryPage.notice.imported', { found: result.found, proposed: result.proposed }))
+        })
+    }
     const empty = (
-        <EmptyState variant="page" title={t('memoryPage.empty.title')} subtitle={t('memoryPage.empty.description')}>
-            <div className="flex flex-wrap justify-center gap-2">
-                <Button variant="secondary" disabled={action.isPending} onClick={() => run(async () => {
-                    const result = await api!.importMemoryMd()
-                    say(t('memoryPage.notice.imported', { found: result.found, proposed: result.proposed }))
-                })}>{t('memoryPage.importMemoryMd')}</Button>
-                <Button variant="secondary" disabled={action.isPending} onClick={() => run(async () => {
-                    const result = await api!.harvestClaudeMemories()
-                    say(t('memoryPage.notice.harvested', { checked: result.checked, proposed: result.proposed }))
-                })}>{t('memoryPage.empty.harvest')}</Button>
-            </div>
+        <EmptyState variant="page" title={t('memoryPage.empty.title')} subtitle={t('memoryPage.empty.description')} action={importAction}>
+            <Button variant="secondary" disabled={action.isPending} onClick={() => run(async () => {
+                const result = await api!.harvestClaudeMemories()
+                say(t('memoryPage.notice.harvested', { checked: result.checked, proposed: result.proposed }))
+            })}>{t('memoryPage.empty.harvest')}</Button>
         </EmptyState>
     )
 
@@ -501,6 +504,8 @@ export function MemoryPage() {
                     className="h-full py-0"
                     illustration={<Orb seed="haqi" size={76} />}
                     title={t('memoryPage.pane.emptyTitle')}
+                    // One empty state per screen: with no memories the list column already offers the import.
+                    action={memories.length > 0 ? importAction : undefined}
                 />
             )}
         </DesktopSplitView>
