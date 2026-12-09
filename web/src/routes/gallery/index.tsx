@@ -190,7 +190,7 @@ export default function GalleryPage() {
 
     if (isMobile) {
         return (
-            <TabScreen tab="gallery" className="gallery-wall relative" title={t('gallery.title')} subtitle={t('gallery.headline')}>
+            <TabScreen tab="gallery" onBack={() => navigate({ to: '/me' })} className="gallery-wall relative" title={t('gallery.title')} subtitle={t('gallery.headline')}>
                 <GalleryInkDefs />
                 {wallContent}
             </TabScreen>

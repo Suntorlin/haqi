@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { BottomSheet } from '@/components/mobile/BottomSheet'
 import { CheckIcon, MoreHorizontalIcon } from '@/components/mobile/icons'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
@@ -70,6 +71,7 @@ function skippedSummary(reasons: Record<string, number>, t: Translate): string {
 /** Memories captured from sessions, judged by Jev: recent captures, the three levels, and a graph. */
 export function MemoryPage() {
     const isMobile = useIsMobileLayout()
+    const navigate = useNavigate()
     const { desktopSidebarHidden, toggleDesktopSidebar } = useSessionSidebarVisibility()
     const { api } = useAppContext()
     const { t } = useTranslation()
@@ -462,7 +464,7 @@ export function MemoryPage() {
     const header = { title: t('memoryPage.title'), subtitle, actions: settingsButton }
 
     const page = isMobile ? (
-        <TabScreen tab="memory" {...header} scroll={false}>
+        <TabScreen tab="memory" {...header} scroll={false} onBack={() => navigate({ to: '/me' })}>
             {tab === 'graph' ? (
                 <>
                     <div className="mx-auto w-full max-w-content px-5">{chips(false)}</div>
