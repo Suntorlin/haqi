@@ -2205,6 +2205,7 @@ export default {
   'workbench.dash.waitingCount': '需要你',
   'workbench.dash.inHand': '在手 {n}',
   'workbench.dash.clones': '分身 {thinking} 在想 / {n}',
+  'workbench.dash.clonesShort': '分身 {n}',
   'workbench.dash.added': '新派',
   'workbench.dash.finished': '完成',
   'workbench.dash.weekTitle': '近 7 天 · 新派 {added} · 完成 {done}',

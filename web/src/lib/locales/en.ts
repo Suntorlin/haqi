@@ -2250,6 +2250,8 @@ export default {
   'workbench.dash.waitingCount': 'Needs you',
   'workbench.dash.inHand': '{n} in hand',
   'workbench.dash.clones': 'Clones: {thinking} thinking / {n}',
+  'workbench.dash.clonesShort': '{n} clones',
+  'workbench.dash.clonesShort.one': '1 clone',
   'workbench.dash.added': 'Assigned',
   'workbench.dash.finished': 'Done',
   'workbench.dash.weekTitle': 'Last 7 days · {added} assigned · {done} done',
