@@ -182,8 +182,10 @@ export function DesktopNavRail() {
         )
     }
 
+    // 4.5rem, not 72px: the tabs are sized in rem, so a larger root font widens the rail with them and keeps
+    // room on both sides (rail).
     return (
-        <nav className="flex h-full w-[72px] shrink-0 flex-col items-center border-r border-[var(--social-border)] bg-[var(--social-canvas)] pb-4 pt-[calc(1rem+env(safe-area-inset-top))]">
+        <nav className="flex h-full w-[4.5rem] shrink-0 flex-col items-center border-r border-[var(--social-border)] bg-[var(--social-canvas)] pb-4 pt-[calc(1rem+env(safe-area-inset-top))]">
             <IconButton
                 variant="filled"
                 label="HAQI"
