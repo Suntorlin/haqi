@@ -95,7 +95,7 @@ describe('QuestionToolOverlay', () => {
         })
     })
 
-    it('submits the default first option without extra clicks', async () => {
+    it('starts with nothing picked: submit stays disabled until an option is chosen', async () => {
         const approvePermission = vi.fn(async () => undefined)
         const api = {
             approvePermission,
@@ -116,6 +116,8 @@ describe('QuestionToolOverlay', () => {
         expect(screen.getByText('Execution')).toBeInTheDocument()
         expect(screen.getByText('How should we proceed?')).toBeInTheDocument()
 
+        expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled()
+        fireEvent.click(screen.getByRole('button', { name: /Ship it/ }))
         fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
 
         await waitFor(() => {
