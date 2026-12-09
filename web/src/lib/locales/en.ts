@@ -1114,7 +1114,7 @@ export default {
   'session.guard.ok': 'Follows the rules',
   'mobile.feed.pending': '{n} pending',
   'mobile.feed.thinking': 'Thinking',
-  'mobile.feed.empty': 'No sessions yet. Tap + to start one.',
+  'mobile.feed.empty': 'No sessions yet',
   'mobile.feed.loading': 'Loading…',
   'mobile.feed.onlineCount': '{n} online · {total} sessions',
   'mobile.list.switchToProjects': 'Group by project',

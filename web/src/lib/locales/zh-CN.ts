@@ -1104,7 +1104,7 @@ export default {
   'session.guard.ok': '守规',
   'mobile.feed.pending': '{n} 项待批准',
   'mobile.feed.thinking': '正在思考',
-  'mobile.feed.empty': '还没有会话，点右上角 ＋ 开始',
+  'mobile.feed.empty': '还没有会话',
   'mobile.feed.loading': '加载中…',
   'mobile.feed.onlineCount': '{n} 个在线 · 共 {total} 个会话',
   'mobile.list.switchToProjects': '按项目分组',
