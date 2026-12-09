@@ -216,7 +216,7 @@ export function DesktopSplitView(props: {
                     <div
                         ref={headRef}
                         inert={mode === 'none'}
-                        className="absolute left-0 top-0 z-30 flex flex-col overflow-hidden bg-[var(--social-canvas)] after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-[var(--social-border)]"
+                        className={`absolute left-0 top-0 z-30 flex flex-col overflow-hidden bg-[var(--social-canvas)] ${isFull ? '' : 'after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-[var(--social-border)]'}`}
                         style={{ width: asideWidth }}
                     >
                         {props.head}
