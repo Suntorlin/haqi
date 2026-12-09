@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useNavigate, useParams } from '@tanstack/react-router'
+import { useNavigate, useParams, useRouterState } from '@tanstack/react-router'
 import { LoadingState } from '@/components/LoadingState'
 import { formatRelativeTime } from '@/components/SessionList'
 import { getMachineTitle } from '@/components/NewSession/MachineSelector'
@@ -406,7 +406,9 @@ export default function EmployeeDetailPage() {
     const clone = useCloneSettings(api, employee)
     const [deleteOpen, setDeleteOpen] = useState(false)
     const [notice, setNotice] = useState<string | null>(null)
-    const [section, setSection] = useState<Section>('overview')
+    // The workbench overview opens a memory with { section: 'memory' } in the history state.
+    const openWith = useRouterState({ select: (state) => (state.location.state as { section?: string } | undefined)?.section })
+    const [section, setSection] = useState<Section>(() => (SECTIONS as readonly string[]).includes(openWith ?? '') ? openWith as Section : 'overview')
 
     const goBack = () => navigate({ to: '/employees' })
     const isMobile = useIsMobileLayout()

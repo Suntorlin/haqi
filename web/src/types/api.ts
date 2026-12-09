@@ -415,7 +415,10 @@ export type {
     EmployeeInput,
     EmployeePatch,
     EmployeeIssue,
-    EmployeeSessionView
+    EmployeeSessionView,
+    EmployeeOverview,
+    EmployeeOverviewRow,
+    EmployeeOverviewMemory
 } from '@hapi/protocol/schemas'
 
 export type EmployeesResponse = { employees: import('@hapi/protocol/schemas').Employee[] }

@@ -438,6 +438,11 @@ export class ApiClient {
         return await this.request<import('../types/api').EmployeesResponse>('/api/employees')
     }
 
+    /** The workbench overview: one row per employee (inbox, issues, memories, last log) in one request. */
+    async getEmployeesOverview(): Promise<import('../types/api').EmployeeOverview> {
+        return await this.request<import('../types/api').EmployeeOverview>('/api/employees/overview')
+    }
+
     async getEmployee(id: string): Promise<import('../types/api').EmployeeDetailResponse> {
         return await this.request<import('../types/api').EmployeeDetailResponse>(`/api/employees/${encodeURIComponent(id)}`)
     }
