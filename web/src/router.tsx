@@ -1311,7 +1311,7 @@ function GroupsLayout() {
         subtitle: t('mobile.groups.summary', { n: visibleGroups.length, m: totalMemberCount }),
         actions: (
             <>
-                <IconButton className="text-[var(--social-fg)]" label="回到工作台" variant="muted" onClick={() => setGroupList(false)}>
+                <IconButton className="text-[var(--social-fg)]" label={t('workbench.back')} variant="muted" onClick={() => setGroupList(false)}>
                     <ChatBubbleIcon className="h-[22px] w-[22px]" />
                 </IconButton>
                 <IconButton className="text-[var(--social-fg)]" label={t('mobile.groups.new')} onClick={() => setShowCreateModal(true)}>
@@ -1322,8 +1322,8 @@ function GroupsLayout() {
     }
     const workbenchActions = (
         <>
-            <HeaderMoreMenu label="更多" items={[{ key: 'groups', label: '群聊列表', icon: <ChatBubbleIcon className="h-5 w-5" />, onSelect: () => setGroupList(true) }]} />
-            <IconButton className="text-[var(--social-fg)]" label="派新任务" onClick={() => setShowCreateModal(true)}>
+            <HeaderMoreMenu label={t('workbench.more')} items={[{ key: 'groups', label: t('workbench.groupList'), icon: <ChatBubbleIcon className="h-5 w-5" />, onSelect: () => setGroupList(true) }]} />
+            <IconButton className="text-[var(--social-fg)]" label={t('workbench.new')} onClick={() => setShowCreateModal(true)}>
                 <PlusCircleIcon className="h-[24px] w-[24px]" />
             </IconButton>
         </>

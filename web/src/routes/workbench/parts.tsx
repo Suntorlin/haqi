@@ -6,10 +6,10 @@ import type { Employee } from '@/types/api'
 /** Who the list is filtered to: one employee, or the work no employee owns (null id). */
 export type Owner = { ownerId: string | null } | null
 
-export const UNASSIGNED = '未指派'
+export type Translate = (key: string, params?: Record<string, string | number>) => string
 
-export function ownerName(ownerId: string | null, employees: Map<string, Employee>): string {
-    if (!ownerId) return UNASSIGNED
+export function ownerName(ownerId: string | null, employees: Map<string, Employee>, t: Translate): string {
+    if (!ownerId) return t('workbench.unassigned')
     return employees.get(ownerId)?.name ?? ownerId
 }
 

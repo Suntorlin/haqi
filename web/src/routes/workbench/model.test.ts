@@ -68,7 +68,7 @@ describe('buildWorkbench', () => {
         const byId = Object.fromEntries(model.items.map((item) => [item.id, item]))
         expect(byId['clone:c1'].state).toBe('running')
         expect(byId['clone:c1'].title).toBe('c1')
-        expect(byId['request:c2'].title).toBe('有问题等你回答')
+        expect(byId['request:c2'].titleKey).toBe('workbench.item.question')
         expect(byId['clone:c2']).toBeUndefined()
         expect(byId['clone:c3'].state).toBe('done')
         expect(byId['clone:c4']).toBeUndefined()
