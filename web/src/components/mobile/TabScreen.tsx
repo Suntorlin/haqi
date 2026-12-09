@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils'
  *
  * - `scroll` (default): the body scrolls. Pass `scroll={false}` when the page brings its own scroller
  *   (a virtual list, or a list body shared with the desktop column); the body is then a flex column.
- * - Tab bar drag fixes for iOS Safari (modlist B5: overscroll containment, touch-action) belong here
- *   and in MobileTabBar only, so every top-level page gets them at once.
+ * - Tab bar drag fixes for iOS Safari (modlist B5) live here and in MobileTabBar only, so every top-level
+ *   page gets them at once: the body contains its overscroll, the header and tab bar take no pan gestures.
  */
 export function TabScreen(props: {
     tab: MobileTab
@@ -40,7 +40,8 @@ export function TabScreen(props: {
             {props.banner}
             <div
                 data-tab-screen-body=""
-                className={cn('min-h-0 flex-1', scroll ? 'overflow-y-auto' : 'flex flex-col', props.bodyClassName)}
+                // B5: a list scrolled to its end keeps the gesture instead of handing it to the page (iOS Safari).
+                className={cn('min-h-0 flex-1 overscroll-y-contain', scroll ? 'overflow-y-auto' : 'flex flex-col', props.bodyClassName)}
             >
                 {props.children}
             </div>

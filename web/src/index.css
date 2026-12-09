@@ -275,6 +275,13 @@ th {
         height: 100vh;
         height: var(--tg-viewport-stable-height, 100vh);
     }
+
+    /* B5: pin the app to the screen, so a body taller than the visual viewport cannot pan the tab bar.
+       While the keyboard is up, the html.ios-vv rule above (more specific) sets top and height. */
+    #root {
+        position: fixed;
+        inset: 0;
+    }
 }
 
 @media (hover: hover) and (pointer: fine) {
