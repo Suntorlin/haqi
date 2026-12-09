@@ -225,9 +225,7 @@ export default {
   'tasks.start': '开始起草',
   'tasks.starting': '创建中…',
   'groups.search.placeholder': '搜索任务…',
-  'sessions.sidebar.resize': '调整侧边栏宽度',
-  'sessions.sidebar.open': '打开会话侧边栏',
-  'sessions.sidebar.close': '关闭会话侧边栏',
+  'sessions.sidebar.resize': '调整侧栏宽度',
   'sessions.sidebar.hideDesktop': '隐藏侧栏',
   'sessions.sidebar.showDesktop': '显示侧栏',
 
