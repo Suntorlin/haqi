@@ -2176,7 +2176,7 @@ export default {
   'workbench.empty.need': 'Nothing needs you',
   'workbench.empty.needHint': 'Questions from your staff show up here.',
   'workbench.empty.list': 'Nothing here',
-  'workbench.group.inHand': '{n} in hand',
+  'workbench.group.inHand': 'Load {n}',
   'workbench.group.idle': 'Nothing now',
   'workbench.group.clones': ' · {n} clones',
   'workbench.group.clones.one': ' · 1 clone',

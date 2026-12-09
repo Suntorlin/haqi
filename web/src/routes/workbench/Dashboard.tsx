@@ -277,7 +277,7 @@ function Load(props: DashboardProps) {
     const rows = loadRows(props.data)
     const max = Math.max(1, ...rows.map((row) => row.stats.inHand))
     // Phone (12-09 review): every row is two lines. Line 1: name + the "needs you" count (caution dot + number only,
-    // so the name is not cut). Line 2: load bar + 在手 N (0 → —) + 分身 N (left out when 0).
+    // so the name is not cut). Line 2: load bar + 负载 N (0 → —) + 分身 N (left out when 0).
     return (
         <div className={cn(CARD, 'max-h-[352px] overflow-y-auto py-2 [--ring-gap:var(--social-surface)]')}>
             {rows.map(({ ownerId, stats, paused }) => (
