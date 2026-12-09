@@ -170,13 +170,18 @@ function CreateEmployeeDialog(props: {
 export default function EmployeesListPage(props: {
     variant?: 'page' | 'panel'
     selectedId?: string | null
+    /** Desktop: the layout owns the create dialog, so its empty pane can open it too. */
+    createOpen?: boolean
+    onCreateOpenChange?: (open: boolean) => void
 }) {
     const variant = props.variant ?? 'page'
     const { api } = useAppContext()
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { employees, isLoading, error } = useEmployees(api)
-    const [createOpen, setCreateOpen] = useState(false)
+    const [ownCreateOpen, setOwnCreateOpen] = useState(false)
+    const createOpen = props.createOpen ?? ownCreateOpen
+    const setCreateOpen = props.onCreateOpenChange ?? setOwnCreateOpen
     const { create } = useEmployeeActions(api)
 
     const handleCreate = async (input: EmployeeInput) => {
@@ -211,7 +216,7 @@ export default function EmployeesListPage(props: {
                             variant="page"
                             title={t('employees.empty.title')}
                             subtitle={t('employees.empty.subtitle')}
-                            action={panel ? undefined : { label: t('employees.new'), onClick: () => setCreateOpen(true) }}
+                            action={{ label: t('employees.new'), onClick: () => setCreateOpen(true) }}
                         />
                     ) : panel ? (
                         employees.map((employee) => (
