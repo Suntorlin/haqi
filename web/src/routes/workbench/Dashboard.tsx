@@ -26,6 +26,17 @@ export function formatMinutes(minutes: number, t: Translate): string {
     return rest ? t('workbench.time.hoursMinutes', { h: hours, m: rest }) : t('workbench.time.hours', { n: hours })
 }
 
+/** Phone: "11 位员工 ›" opens the staff page; the card above shows the first rows only. */
+function StaffLink(props: { n: number; t: Translate }) {
+    const navigate = useNavigate()
+    return (
+        <button type="button" onClick={() => void navigate({ to: '/employees' })} className="-my-3 inline-flex min-h-11 items-center gap-0.5 text-caption text-[var(--social-fg-muted)]">
+            {props.t('workbench.dash.staff', { n: props.n })}
+            <ChevronRightIcon className="h-3.5 w-3.5" />
+        </button>
+    )
+}
+
 function Section(props: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
     return (
         <section className={cn('mt-6', props.className)}>
@@ -138,7 +149,7 @@ function TodayTab(props: DashboardProps) {
             <div>
                 {counts}
                 <Section title={t('workbench.dash.waiting')}>{waitingCards()}</Section>
-                <Section title={t('workbench.dash.load')} aside={t('workbench.dash.staff', { n: staffShown })}>
+                <Section title={t('workbench.dash.load')} aside={<StaffLink n={staffShown} t={t} />}>
                     <Load {...props} />
                 </Section>
                 <Week data={props.data} />
@@ -264,6 +275,8 @@ function Load(props: DashboardProps) {
     const { model, employeesById, t } = props.data
     const rows = loadRows(props.data)
     const max = Math.max(1, ...rows.map((row) => row.stats.inHand))
+    // Phone (12-09 review): every row is two lines. Line 1: name + the "needs you" count (caution dot + number only,
+    // so the name is not cut). Line 2: load bar + 在手 N (0 → —) + 分身 N (left out when 0).
     return (
         <div className={cn(CARD, 'max-h-[352px] overflow-y-auto py-2 [--ring-gap:var(--social-surface)]')}>
             {rows.map(({ ownerId, stats, paused }) => (
@@ -273,17 +286,15 @@ function Load(props: DashboardProps) {
                         <div className="flex items-center gap-2">
                             <FitText kind="label" lines={1} text={ownerName(ownerId, employeesById, t)} className="min-w-0 flex-1 text-body text-[var(--social-fg)]" />
                             {paused ? <PausedTag /> : null}
-                            {stats.need > 0 ? (
-                                <span className="inline-flex shrink-0 items-center gap-1.5 text-caption text-[var(--social-fg-muted)]">{t('workbench.dash.waitingCount')} <NeedCount n={stats.need} /></span>
-                            ) : null}
-                            <span className="shrink-0 text-footnote tabular-nums text-[var(--social-fg-muted)]">{t('workbench.dash.inHand', { n: stats.inHand })}</span>
+                            {stats.need > 0 ? <NeedCount n={stats.need} /> : null}
                         </div>
                         <div className="mt-1.5 flex items-center gap-3">
-                            <div className="h-1.5 min-w-0 flex-1 rounded-full bg-[var(--social-muted)]" title={t('workbench.dash.inHand', { n: stats.inHand })}>
+                            <div className="h-1.5 min-w-0 flex-1 rounded-full bg-[var(--social-muted)]" title={t('workbench.dash.inHand', { n: countText(stats.inHand) })}>
                                 {stats.inHand > 0 ? <div className="h-full rounded-full bg-[var(--social-fg)]" style={{ width: `${(stats.inHand / max) * 100}%` }} /> : null}
                             </div>
+                            <span className={cn('shrink-0 text-caption tabular-nums', stats.inHand > 0 ? 'text-[var(--social-fg-muted)]' : 'text-[var(--social-fg-subtle)]')}>{t('workbench.dash.inHand', { n: countText(stats.inHand) })}</span>
                             {stats.clones > 0 ? (
-                                <span className="shrink-0 text-caption tabular-nums text-[var(--social-fg-muted)]">{t('workbench.dash.clones', { thinking: stats.clonesRunning, n: stats.clones })}</span>
+                                <span className="shrink-0 text-caption tabular-nums text-[var(--social-fg-muted)]">{t('workbench.dash.clonesShort', { n: stats.clones })}</span>
                             ) : null}
                         </div>
                     </div>
