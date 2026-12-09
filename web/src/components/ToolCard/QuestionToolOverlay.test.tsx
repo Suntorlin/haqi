@@ -210,7 +210,7 @@ describe('QuestionToolOverlay', () => {
             <QuestionToolOverlay api={api} sessionId="session-1" tool={tool} disabled={false} onDone={vi.fn()} />
         )
         fireEvent.click(screen.getByRole('button', { name: 'Fold away' }))
-        expect(screen.getByRole('button', { name: '2 question waiting' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '2 questions waiting' })).toBeInTheDocument()
     })
 
     it('folds the card on Escape without aborting the request', () => {

@@ -1,5 +1,6 @@
 import { createContext, useEffect, useState, useCallback, type ReactNode } from 'react'
 import { en, zhCN } from './locales'
+import { translateFrom } from './locales/translate'
 
 export type Locale = 'en' | 'zh-CN'
 
@@ -14,14 +15,6 @@ export type I18nContextValue = {
 export const I18nContext = createContext<I18nContextValue | null>(null)
 
 const locales: Record<Locale, Translations> = { en, 'zh-CN': zhCN }
-
-function interpolate(str: string, params?: Record<string, string | number>): string {
-  if (!params) return str
-  return str.replace(/\{(\w+)\}/g, (match, key) => {
-    const value = params[key]
-    return value !== undefined ? String(value) : match
-  })
-}
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(() => {
@@ -38,10 +31,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const t = useCallback((key: string, params?: Record<string, string | number>): string => {
-    const dict = locales[locale] ?? locales.en
-    const value = dict[key]
-    const fallback = locales.en[key] ?? key
-    return interpolate(value ?? fallback, params)
+    return translateFrom([locales[locale] ?? locales.en, locales.en], key, params)
   }, [locale])
 
   useEffect(() => {
