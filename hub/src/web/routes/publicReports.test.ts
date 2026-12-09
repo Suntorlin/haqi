@@ -89,7 +89,7 @@ describe('public report markdown rendering', () => {
         closeStore(store)
     })
 
-    it('renders Assets section for text and binary assets', async () => {
+    it('leaves out uploads the text does not use (no attachments list)', async () => {
         const store = new Store(':memory:')
 
         const report = store.reports.createReport({
@@ -128,11 +128,10 @@ describe('public report markdown rendering', () => {
         const html = await response.text()
 
         expect(response.status).toBe(200)
-        expect(html).toContain('<h2>附件</h2>')
-        expect(html).toContain('Release Notes')
-        expect(html).toContain('/view')
-        expect(html).toContain('ZIP')
-        expect(html).toContain('下载')
+        // No attachments list: uploads the text does not use stay off the page.
+        expect(html).not.toContain('<h2>附件</h2>')
+        expect(html).not.toContain('Release Notes')
+        expect(html).not.toContain('bundle.zip')
 
         closeStore(store)
     })
@@ -209,14 +208,14 @@ describe('public report inline media', () => {
 
         const app = createPublicReportsRoutes({ store, reportsStorageDir: '/tmp' })
         const html = await (await app.request(`http://localhost/share/r/${share.token}`)).text()
-        const [body, assetsList = ''] = html.split('<h2>附件</h2>')
+        const body = html
 
         expect(body).toContain(`<video controls playsinline preload="metadata" src="/share/r/${share.token}/assets/${video.id}"></video><figcaption>Demo run</figcaption>`)
         expect(body).toContain(`<audio controls preload="metadata" src="/share/r/${share.token}/assets/${audio.id}"></audio>`)
         expect(body).toContain(`<img src="/share/r/${share.token}/assets/${shot.id}"`)
-        expect(body).toContain(`<a href="/share/r/${share.token}/assets/${pdf.id}" target="_blank" rel="noreferrer">Spec</a>`)
-        expect(assetsList).toContain(unused.id)
-        for (const used of [video, audio, shot, pdf]) expect(assetsList).not.toContain(used.id)
+        expect(body).toContain(`<a href="/share/r/${share.token}/assets/${pdf.id}" target="_blank" rel="noreferrer">Spec</a> <a class="dl" href="/share/r/${share.token}/assets/${pdf.id}?download=1" download>下载</a>`)
+        expect(body).not.toContain('<h2>附件</h2>')
+        expect(body).not.toContain(unused.id)
 
         closeStore(store)
     })

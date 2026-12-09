@@ -28,6 +28,7 @@ import { VoiceErrorBanner } from '@/components/VoiceErrorBanner'
 import { LoadingState } from '@/components/LoadingState'
 import { DesktopNavRail } from '@/components/mobile/MobileTabBar'
 import { ToastContainer } from '@/components/ToastContainer'
+import { ReportImageViewer } from '@/components/AssistantChat/ReportImageViewer'
 import { ToastProvider, useToast } from '@/lib/toast-context'
 import { markSessionRead, markSessionUnread } from '@/lib/unread-sessions'
 import type { SyncEvent } from '@/types/api'
@@ -438,6 +439,7 @@ function AppInner() {
                     </div>
                 )}
                 <ToastContainer />
+                <ReportImageViewer />
                 <InstallPrompt />
             </VoiceProvider>
         </AppContextProvider>

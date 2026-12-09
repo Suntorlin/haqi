@@ -132,8 +132,13 @@ function renderMarkdown(markdown: string, resolveAsset: AssetResolver): string {
                 return renderMediaFigure(`<video controls playsinline preload="metadata" src="${src}"></video>`, token.text)
             case 'audio':
                 return renderMediaFigure(`<audio controls preload="metadata" src="${src}"></audio>`, token.text)
-            case 'file':
-                return `<a href="${src}" target="_blank" rel="noreferrer">${escapeHtml(token.text || url)}</a>`
+            case 'file': {
+                // A report file opens in place and downloads from the link beside it (no separate attachments list).
+                const open = `<a href="${src}" target="_blank" rel="noreferrer">${escapeHtml(token.text || url)}</a>`
+                if (!/\/share\/r\/[^/]+\/assets\//.test(url)) return open
+                const sep = url.includes('?') ? '&' : '?'
+                return `${open} <a class="dl" href="${escapeHtml(url + sep + 'download=1')}" download>下载</a>`
+            }
             default:
                 return defaultImage({ ...token, href: url })
         }
@@ -191,10 +196,6 @@ function toPublicAssetUrl(token: string, assetId: string): string {
     return `/share/r/${encodeURIComponent(token)}/assets/${encodeURIComponent(assetId)}`
 }
 
-function toPublicAssetViewUrl(token: string, assetId: string): string {
-    return `/share/r/${encodeURIComponent(token)}/assets/${encodeURIComponent(assetId)}/view`
-}
-
 function toPublicAssetDownloadUrl(token: string, assetId: string): string {
     return `${toPublicAssetUrl(token, assetId)}?download=1`
 }
@@ -224,79 +225,12 @@ function normalizeAssetExt(fileName: string): string {
     return match?.[1]?.toUpperCase() ?? 'FILE'
 }
 
-function isImageAsset(asset: StoredReportAsset): boolean {
-    return asset.mimeType.toLowerCase().startsWith('image/')
-}
-
 function isTextAsset(asset: StoredReportAsset): boolean {
     const mime = asset.mimeType.toLowerCase()
     const ext = normalizeAssetExt(asset.fileName)
     return mime.startsWith('text/') || mime === 'application/json' || ext === 'TXT' || ext === 'MD'
 }
 
-function renderAssetCard(token: string, asset: StoredReportAsset): string {
-    const inlineUrl = toPublicAssetUrl(token, asset.id)
-    const viewUrl = isTextAsset(asset) ? toPublicAssetViewUrl(token, asset.id) : inlineUrl
-    const downloadUrl = toPublicAssetDownloadUrl(token, asset.id)
-    const label = escapeHtml(asset.caption ?? asset.fileName)
-    const meta = `${normalizeAssetExt(asset.fileName)} · ${escapeHtml(asset.mimeType)}`
-
-    if (isImageAsset(asset)) {
-        return `<figure class="asset-card">
-            <a class="asset-preview asset-preview-image" href="${escapeHtml(viewUrl)}" target="_blank" rel="noreferrer">
-                <img src="${escapeHtml(inlineUrl)}" alt="${label}" loading="lazy" />
-            </a>
-            <figcaption>
-                <div class="asset-title">${label}</div>
-                <div class="muted">${meta}</div>
-                <div class="asset-actions">
-                    <a href="${escapeHtml(viewUrl)}" target="_blank" rel="noreferrer">打开</a>
-                    <a href="${escapeHtml(downloadUrl)}">下载</a>
-                </div>
-            </figcaption>
-        </figure>`
-    }
-
-    const kind = mediaKind(asset.mimeType)
-    if (kind === 'video' || kind === 'audio') {
-        const player = kind === 'video'
-            ? `<video controls playsinline preload="metadata" src="${escapeHtml(inlineUrl)}"></video>`
-            : `<audio controls preload="metadata" src="${escapeHtml(inlineUrl)}"></audio>`
-        return `<figure class="asset-card">
-            <div class="asset-preview asset-preview-media">${player}</div>
-            <figcaption>
-                <div class="asset-title">${label}</div>
-                <div class="muted">${meta}</div>
-                <div class="asset-actions">
-                    <a href="${escapeHtml(downloadUrl)}">下载</a>
-                </div>
-            </figcaption>
-        </figure>`
-    }
-
-    const assetKind = (() => {
-        const ext = normalizeAssetExt(asset.fileName)
-        return isTextAsset(asset) && ext === 'FILE' ? 'TEXT' : ext
-    })()
-    return `<figure class="asset-card">
-        <a class="asset-preview asset-preview-generic" href="${escapeHtml(viewUrl)}" target="_blank" rel="noreferrer">
-            <span class="asset-ext">${escapeHtml(assetKind)}</span>
-        </a>
-        <figcaption>
-            <div class="asset-title">${label}</div>
-            <div class="muted">${meta}</div>
-            <div class="asset-actions">
-                ${isTextAsset(asset)
-                    ? `<a href="${escapeHtml(viewUrl)}" target="_blank" rel="noreferrer">打开</a>`
-                    : ''
-                }
-                <a href="${escapeHtml(downloadUrl)}">下载</a>
-            </div>
-        </figcaption>
-    </figure>`
-}
-
-/** The status as a coloured pill: green for done, red for failed, amber for waiting, grey otherwise. */
 function statusPill(status: string): string {
     const tone = /pass|ok|success|done|完成|通过|已上线/i.test(status)
         ? 'ok'
@@ -362,21 +296,13 @@ function buildSharePageHtml(options: {
     assets: StoredReportAsset[]
 }): string {
     const assetsById = new Map(options.assets.map((asset) => [asset.id, asset]))
-    const usedAssetIds = new Set<string>()
     const markdownHtml = renderMarkdown(options.markdown, (assetId) => {
         const asset = assetsById.get(assetId)
-        if (asset) usedAssetIds.add(assetId)
         return { url: toPublicAssetUrl(options.token, assetId), mimeType: asset?.mimeType ?? null }
     })
 
-    const extraAssets = options.assets.filter((asset) => !usedAssetIds.has(asset.id))
-    const extraAssetsHtml = extraAssets.length > 0
-        ? `<h2>附件</h2>
-            <div class="asset-grid">
-                ${extraAssets.map((asset) => renderAssetCard(options.token, asset)).join('\n')}
-            </div>`
-        : ''
-
+    // No attachments list: an upload the text does not use is an old version nobody reads. Files in the text download
+    // from the link beside them, images from the viewer.
     const updated = new Date(options.updatedAt).toISOString()
     const meta = `<div class="meta">${statusPill(options.status)}<span>更新于 <time data-local datetime="${escapeHtml(updated)}">${escapeHtml(updated)}</time></span></div>`
     // The status line goes under the title, whether the page or the markdown writes the title.
@@ -390,7 +316,6 @@ function buildSharePageHtml(options: {
         body: `<div class="layout"><main class="doc">
 ${head}
 ${content || '<p class="muted">（空报告）</p>'}
-${extraAssetsHtml}
 </main></div>`
     })
 }
