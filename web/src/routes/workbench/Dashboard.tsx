@@ -160,10 +160,10 @@ function Load(props: DashboardProps) {
     const rows = loadRows(props)
     const max = Math.max(1, ...rows.map((row) => row.stats.inHand))
     return (
-        <div className={cn(CARD, 'max-h-[264px] overflow-y-auto py-2')}>
+        <div className={cn(CARD, 'max-h-[352px] overflow-y-auto py-2 [--ring-gap:var(--social-surface)]')}>
             {rows.map(({ ownerId, stats }) => (
-                <button key={ownerId ?? '__none'} type="button" onClick={() => props.onOwner(ownerId)} className="social-pressable flex min-h-11 w-full items-center gap-3 rounded-control py-2 text-left">
-                    <EmployeeFace employee={ownerId ? employeesById.get(ownerId) ?? null : null} size={32} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={stats.inHand === 0} />
+                <button key={ownerId ?? '__none'} type="button" onClick={() => props.onOwner(ownerId)} className="social-pressable flex min-h-[68px] w-full items-center gap-3 rounded-control py-2 text-left">
+                    <EmployeeFace employee={ownerId ? employeesById.get(ownerId) ?? null : null} size={44} live={stats.clonesRunning > 0 || model.items.some((item) => item.ownerId === ownerId && item.thinking)} muted={stats.inHand === 0} />
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                             <FitText kind="label" lines={1} text={ownerName(ownerId, employeesById, t)} className="min-w-0 flex-1 text-body text-[var(--social-fg)]" />
@@ -213,7 +213,7 @@ function LoadTable(props: DashboardProps) {
     }
     const head = 'text-caption text-[var(--social-fg-muted)]'
     return (
-        <div className={cn(CARD, 'overflow-x-auto px-0 py-1')}>
+        <div className={cn(CARD, 'overflow-x-auto px-0 py-1 [--ring-gap:var(--social-surface)]')}>
             <div className={cn(TABLE_COLUMNS, 'h-9 min-w-[760px]')} aria-hidden="true">
                 <span />
                 <span className={head}>{t('workbench.table.name')}</span>
