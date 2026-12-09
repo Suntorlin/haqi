@@ -23,7 +23,7 @@ function memberStatusDot(status?: string): string {
 function taskStatusColor(status?: string): string {
     if (status === 'completed') return 'text-[var(--app-badge-success-text)]'
     if (status === 'in_progress') return 'text-[var(--social-fg)]'
-    if (status === 'blocked') return 'text-[var(--app-badge-error-text)]'
+    if (status === 'blocked') return 'text-[var(--social-warning)]'
     return 'text-[var(--social-fg-muted)]'
 }
 
