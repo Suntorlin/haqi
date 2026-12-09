@@ -86,7 +86,7 @@ describe('helpers', () => {
         expect(isOld({ state: 'running', at: NOW - 30 * 24 * H } as never, NOW)).toBe(false)
     })
 
-    it('sorts need oldest first and others newest first', () => {
+    it('puts the longest wait first in need (earliest askedAt on top), and the newest first elsewhere', () => {
         const items = [{ at: 2 }, { at: 1 }, { at: 3 }] as never[]
         expect(sortItems(items, 'need').map((item: { at: number }) => item.at)).toEqual([1, 2, 3])
         expect(sortItems(items, 'running').map((item: { at: number }) => item.at)).toEqual([3, 2, 1])
