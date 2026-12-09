@@ -1,3 +1,4 @@
+import { QUESTION_EXPAND_EVENT } from '@/components/ToolCard/QuestionToolOverlay'
 import type { ToolCallBlock } from '@/chat/types'
 import { TOOL_PROGRESS_STALE_AFTER_MS, type ToolProgressSignal } from '@/chat/toolProgress'
 import type { ApiClient } from '@/api/client'
@@ -369,9 +370,10 @@ function statusColorClass(state: ToolCallBlock['tool']['state']): string {
 function getToolStatusLabel(
     state: ToolCallBlock['tool']['state'],
     permissionStatus: string | undefined,
-    t: (key: string) => string
+    t: (key: string) => string,
+    isQuestion = false
 ): string {
-    if (permissionStatus === 'pending') return t('tool.status.needsApproval')
+    if (permissionStatus === 'pending') return t(isQuestion ? 'tool.status.questionWaiting' : 'tool.status.needsApproval')
     if (state === 'completed') return t('tool.status.done')
     if (state === 'error') return t('tool.status.failed')
     if (state === 'pending') return t('tool.status.pending')
@@ -460,7 +462,7 @@ function ToolCardInner(props: ToolCardProps) {
     const compactRowOpensDetail = isCompact && props.disabled && !isTurnChangesTool && !isDiffTool
     const requiresInteraction = permission?.status === 'pending'
     const hideResultSection = toolName === 'CodexTurnChanges'
-    const statusLabel = getToolStatusLabel(props.block.tool.state, permission?.status, t)
+    const statusLabel = getToolStatusLabel(props.block.tool.state, permission?.status, t, isQuestionTool)
     const statusBadgeTone = statusBadgeVariant(props.block.tool.state, permission?.status)
     const [isExpanded, setIsExpanded] = useState(() => (isCompact ? requiresInteraction : true))
     const [hasUserToggledExpand, setHasUserToggledExpand] = useState(false)
@@ -1093,14 +1095,16 @@ function ToolCardInner(props: ToolCardProps) {
                     ) : null}
 
                     {isQuestionTool && permission?.status === 'pending' ? (
-                        <Card className="mt-3 px-3 py-3">
-                            <div className="text-caption font-semibold text-[var(--social-fg-muted)]">
-                                {t('tool.questionOverlay.inlineTitle')}
-                            </div>
-                            <div className="mt-1 text-footnote text-[var(--social-fg)]">
-                                {t('tool.questionOverlay.inlineDescription')}
-                            </div>
-                        </Card>
+                        // Tapping the row unfolds the question card (QuestionToolOverlay listens for this event).
+                        <button
+                            type="button"
+                            onClick={() => window.dispatchEvent(new CustomEvent(QUESTION_EXPAND_EVENT))}
+                            className="mt-3 flex min-h-11 w-full items-center gap-2 rounded-2xl bg-[var(--social-surface)] px-3 py-2 text-left text-footnote text-[var(--social-fg)] shadow-[var(--shadow-card)]"
+                        >
+                            <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--social-warning)]" aria-hidden="true" />
+                            <span className="flex-1">{t('tool.questionOverlay.inlinePending', { n: 1 })}</span>
+                            <ChevronRightIcon className="h-4 w-4 text-[var(--social-fg-muted)]" />
+                        </button>
                     ) : (
                         <PermissionFooter
                             api={props.api}

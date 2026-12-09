@@ -9,7 +9,7 @@ export const FLOATING_COMPOSER_CLASS = 'pointer-events-none absolute inset-x-0 b
 
 /** Bottom padding for a scroll area under the floating composer: its last line ends above the composer box. */
 export function composerPadding(extra = '0px'): CSSProperties {
-    return { paddingBottom: `calc(var(--composer-h, 0px) + ${extra})` }
+    return { paddingBottom: `calc(var(--composer-h, 0px) + var(--question-pill-h, 0px) + ${extra})` }
 }
 
 /** Bottom offset for a control that floats above the composer (the jump-to-latest button). */

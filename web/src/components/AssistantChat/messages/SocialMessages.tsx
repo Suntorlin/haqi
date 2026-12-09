@@ -10,6 +10,7 @@ import { MessageStatusIndicator } from '@/components/AssistantChat/messages/Mess
 import { MessageAttachments } from '@/components/AssistantChat/messages/MessageAttachments'
 import { CliOutputBlock } from '@/components/CliOutputBlock'
 import { getToolPresentation } from '@/components/ToolCard/knownTools'
+import { isQuestionToolName } from '@/components/ToolCard/questionTools'
 import { formatChatTimestamp, formatElapsed, getLatestProgressText } from '@/components/mobile/chatTimeline'
 import type { ChatBlock, ToolCallBlock } from '@/chat/types'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
@@ -85,6 +86,8 @@ type TurnLayout = {
     liveIndices: number[]
     /** Tool calls waiting for the user's approval; always visible. */
     pendingIndices: number[]
+    /** Every pending step is a question to the user, not a permission request. */
+    pendingQuestionsOnly: boolean
     steps: number
     /** Latest agent text, only while it is still recent (at most one tool call after it). */
     latestText: string | null
@@ -133,10 +136,14 @@ export function computeTurnLayout(parts: readonly MessagePartLike[]): TurnLayout
         .filter((index) => index >= 0)
 
     const pendingIndices: number[] = []
+    let pendingQuestionsOnly = true
     parts.forEach((part, index) => {
         if (part.type !== 'tool-call') return
         const block = asToolCallBlock(part.artifact)
-        if (block && hasPendingPermission(block)) pendingIndices.push(index)
+        if (block && hasPendingPermission(block)) {
+            pendingIndices.push(index)
+            if (!isQuestionToolName(block.tool.name)) pendingQuestionsOnly = false
+        }
     })
 
     const isShown = (part: MessagePartLike) => part.type !== 'text' || hasText(part)
@@ -166,7 +173,7 @@ export function computeTurnLayout(parts: readonly MessagePartLike[]): TurnLayout
         ? parts[lastTextIndex].text ?? null
         : null
 
-    return { answerIndices, processIndices, liveIndices, pendingIndices, steps, latestText, current }
+    return { answerIndices, processIndices, liveIndices, pendingIndices, pendingQuestionsOnly: pendingIndices.length > 0 && pendingQuestionsOnly, steps, latestText, current }
 }
 
 function ProcessReasoning() {
@@ -246,7 +253,7 @@ function LiveStatusCard(props: {
     const finishedTool = layout.current?.kind === 'between-steps' ? describe(layout.current.lastBlock) : null
     let title: string
     if (layout.pendingIndices.length > 0) {
-        title = t('mobile.turn.waitingApproval')
+        title = t(layout.pendingQuestionsOnly ? 'mobile.turn.waitingAnswer' : 'mobile.turn.waitingApproval')
     } else if (runningTool) {
         title = runningTool.title
     } else if (layout.current?.kind === 'reasoning' || finishedTool) {
