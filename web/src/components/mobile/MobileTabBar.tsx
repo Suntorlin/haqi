@@ -5,37 +5,43 @@ import { useSessions } from '@/hooks/queries/useSessions'
 import { usePlatform } from '@/hooks/usePlatform'
 import { CountBadge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChatsIcon, EmployeesIcon, GalleryIcon, GroupsIcon, MeIcon, MemoryIcon, ScheduledIcon } from '@/components/mobile/icons'
+import { ChatsIcon, EmployeesIcon, GroupsIcon, MeIcon, ScheduledIcon } from '@/components/mobile/icons'
 import { useAppContext } from '@/lib/app-context'
 import { preloadTab } from '@/lib/route-preload'
 import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
-import { FitLine } from '@/components/ui/FitText'
+import { FitLine, FitText } from '@/components/ui/FitText'
 
-export type MobileTab = 'sessions' | 'groups' | 'employees' | 'memory' | 'scheduled' | 'gallery' | 'settings'
+/** The page a TabScreen belongs to. Pages reached from 我 (memory, gallery, settings) light the 我 tab. */
+export type MobileTab = 'sessions' | 'groups' | 'employees' | 'scheduled' | 'me' | 'memory' | 'gallery' | 'settings'
 
-const TAB_ROUTES: Record<MobileTab, '/sessions' | '/groups' | '/employees' | '/memory' | '/scheduled' | '/gallery' | '/settings'> = {
+/** The five tabs of the phone tab bar and the desktop rail (modlist B4), in order. */
+export type NavTabKey = 'sessions' | 'groups' | 'employees' | 'scheduled' | 'me'
+
+const TAB_ROUTES: Record<NavTabKey, '/sessions' | '/groups' | '/employees' | '/scheduled' | '/me'> = {
     sessions: '/sessions',
+    // 任务: the task page now; the workbench replaces this tab's content later.
     groups: '/groups',
     employees: '/employees',
-    memory: '/memory',
     scheduled: '/scheduled',
-    gallery: '/gallery',
-    settings: '/settings'
+    me: '/me'
 }
 
-type NavTab = { key: MobileTab; label: string; icon: (filled: boolean) => ReactNode; badge?: number }
+function navTabOf(tab: MobileTab): NavTabKey {
+    return tab === 'memory' || tab === 'gallery' || tab === 'settings' ? 'me' : tab
+}
 
+type NavTab = { key: NavTabKey; label: string; icon: (filled: boolean) => ReactNode; badge?: number }
+
+/** One config for the phone tab bar and the desktop rail: same five entries, same order, same labels. */
 function useNavTabs(sessionsBadge?: number): NavTab[] {
     const { t } = useTranslation()
     return [
         { key: 'sessions', label: t('mobile.tab.sessions'), icon: (filled) => <ChatsIcon filled={filled} />, badge: sessionsBadge },
         { key: 'groups', label: t('mobile.tab.groups'), icon: (filled) => <GroupsIcon filled={filled} /> },
         { key: 'employees', label: t('mobile.tab.employees'), icon: (filled) => <EmployeesIcon filled={filled} /> },
-        { key: 'memory', label: t('mobile.tab.memory'), icon: (filled) => <MemoryIcon filled={filled} /> },
-        { key: 'scheduled', label: t('mobile.tab.scheduled'), icon: (filled) => <ScheduledIcon filled={filled} /> },
-        { key: 'gallery', label: t('mobile.tab.gallery'), icon: (filled) => <GalleryIcon filled={filled} /> },
-        { key: 'settings', label: t('mobile.tab.me'), icon: (filled) => <MeIcon filled={filled} /> }
+        { key: 'scheduled', label: t('mobile.tab.scheduledShort'), icon: (filled) => <ScheduledIcon filled={filled} /> },
+        { key: 'me', label: t('mobile.tab.me'), icon: (filled) => <MeIcon filled={filled} /> }
     ]
 }
 
@@ -43,19 +49,20 @@ function NavBadge(props: { count?: number }) {
     return <CountBadge count={props.count ?? 0} className="absolute -right-2.5 -top-1.5" />
 }
 
-/** Instagram-style icon-only bottom tab bar for the mobile top-level pages. */
+/** Bottom tab bar of the phone top-level pages: five tabs, each an icon over its name. */
 export function MobileTabBar(props: { active: MobileTab; sessionsBadge?: number }) {
     const navigate = useNavigate()
     const { api } = useAppContext()
     const queryClient = useQueryClient()
     const { haptic } = usePlatform()
     const tabs = useNavTabs(props.sessionsBadge)
+    const active = navTabOf(props.active)
 
     return (
         <nav className="social-bar relative z-20 shrink-0 border-t border-[var(--social-border)] pb-[var(--safe-bottom)]">
-            <div className="mx-auto flex h-[50px] max-w-xl">
+            <div className="mx-auto flex h-[54px] max-w-xl">
                 {tabs.map((tab) => {
-                    const isActive = tab.key === props.active
+                    const isActive = tab.key === active
                     return (
                         <IconButton
                             key={tab.key}
@@ -70,7 +77,7 @@ export function MobileTabBar(props: { active: MobileTab; sessionsBadge?: number 
                             }}
                             aria-current={isActive ? 'page' : undefined}
                             className={cn(
-                                'relative h-[50px] w-auto flex-1 rounded-xl hover:bg-transparent',
+                                'relative h-[54px] w-auto flex-1 flex-col gap-0.5 rounded-xl hover:bg-transparent',
                                 isActive ? 'text-[var(--social-fg)]' : 'text-[var(--social-fg-subtle)] hover:text-[var(--social-fg-subtle)]'
                             )}
                         >
@@ -78,6 +85,7 @@ export function MobileTabBar(props: { active: MobileTab; sessionsBadge?: number 
                                 {tab.icon(isActive)}
                                 <NavBadge count={tab.badge} />
                             </span>
+                            <TabLabel text={tab.label} />
                         </IconButton>
                     )
                 })}
@@ -86,19 +94,21 @@ export function MobileTabBar(props: { active: MobileTab; sessionsBadge?: number 
     )
 }
 
-function getActiveTab(pathname: string): MobileTab {
+/** The tab name under its icon: one line, the size of a count badge. */
+function TabLabel(props: { text: string }) {
+    return <FitText kind="label" lines={1} text={props.text} className="max-w-full px-0.5 text-micro" />
+}
+
+function getActiveTab(pathname: string): NavTabKey {
     if (pathname.startsWith('/groups')) return 'groups'
-    // Review loops have no entry of their own; their pages light 我 (settings).
-    if (pathname.startsWith('/review-loops')) return 'settings'
     if (pathname.startsWith('/employees')) return 'employees'
     if (pathname.startsWith('/scheduled')) return 'scheduled'
-    if (pathname.startsWith('/memory')) return 'memory'
-    if (pathname.startsWith('/gallery')) return 'gallery'
-    if (pathname.startsWith('/settings')) return 'settings'
+    // Memory, gallery, loops and settings are rows of 我.
+    if (['/me', '/memory', '/gallery', '/review-loops', '/settings'].some((prefix) => pathname.startsWith(prefix))) return 'me'
     return 'sessions'
 }
 
-/** Desktop counterpart of the tab bar: a slim icon rail on the left edge (WeChat / Instagram web). */
+/** Desktop counterpart of the tab bar: a slim rail on the left edge with the same five tabs, icon over name. */
 export function DesktopNavRail() {
     const navigate = useNavigate()
     const pathname = useLocation({ select: (location) => location.pathname })
@@ -145,7 +155,7 @@ export function DesktopNavRail() {
                 onClick={() => navigate({ to: TAB_ROUTES[tab.key] })}
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                    'relative',
+                    'relative h-14 w-14 flex-col gap-0.5 rounded-tile',
                     isActive
                         ? 'bg-[var(--social-muted)] text-[var(--social-fg)]'
                         : 'text-[var(--social-fg-muted)] hover:bg-[var(--social-hover)] hover:text-[var(--social-fg)]'
@@ -155,6 +165,7 @@ export function DesktopNavRail() {
                     {tab.icon(isActive)}
                     <NavBadge count={tab.badge} />
                 </span>
+                <TabLabel text={tab.label} />
             </IconButton>
         )
     }
@@ -170,10 +181,7 @@ export function DesktopNavRail() {
                 H
             </IconButton>
             <div className="flex flex-col items-center gap-2">
-                {tabs.filter((tab) => tab.key !== 'settings').map(renderTab)}
-            </div>
-            <div className="mt-auto flex flex-col items-center gap-2">
-                {tabs.filter((tab) => tab.key === 'settings').map(renderTab)}
+                {tabs.map(renderTab)}
             </div>
         </nav>
     )

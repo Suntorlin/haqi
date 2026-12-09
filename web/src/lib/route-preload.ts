@@ -8,6 +8,7 @@ export const loadNewSession = () => import('@/components/NewSession')
 export const loadNewTaskForm = () => import('@/components/tasks/NewTaskForm')
 export const loadMemoryPage = () => import('@/routes/memory')
 export const loadSettingsPage = () => import('@/routes/settings')
+export const loadMePage = () => import('@/routes/me')
 export const loadScheduledListPage = () => import('@/routes/scheduled/index')
 export const loadScheduledDetailPage = () => import('@/routes/scheduled/detail')
 export const loadEmployeesListPage = () => import('@/routes/employees/index')
@@ -21,7 +22,7 @@ export const loadGalleryPage = () => import('@/routes/gallery/index')
 export const loadReviewLoopsIndexPage = () => import('@/routes/review-loops/index')
 export const loadReviewLoopDetailPage = () => import('@/routes/review-loops/detail')
 
-export type PreloadableTab = 'sessions' | 'groups' | 'employees' | 'memory' | 'scheduled' | 'gallery' | 'settings'
+export type PreloadableTab = 'sessions' | 'groups' | 'employees' | 'memory' | 'scheduled' | 'gallery' | 'settings' | 'me'
 
 const PREFETCH_STALE_MS = 60_000
 
@@ -97,6 +98,9 @@ export function preloadTab(tab: PreloadableTab, api: ApiClient | null, queryClie
             break
         case 'settings':
             void loadSettingsPage()
+            break
+        case 'me':
+            void loadMePage()
             break
     }
 }

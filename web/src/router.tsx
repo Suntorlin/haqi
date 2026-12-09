@@ -34,7 +34,8 @@ import {
     loadGalleryPage,
     loadScheduledDetailPage,
     loadSessionChat,
-    loadSettingsPage
+    loadSettingsPage,
+    loadMePage
 } from '@/lib/route-preload'
 import { PinnedStoriesStrip } from '@/components/mobile/PinnedStoriesStrip'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
@@ -128,6 +129,7 @@ const NewTaskForm = lazy(() => loadNewTaskForm().then((m) => ({ default: m.NewTa
 
 const MemoryPage = lazyRouteComponent(loadMemoryPage, 'MemoryPage')
 const SettingsPage = lazyRouteComponent(loadSettingsPage)
+const MePage = lazyRouteComponent(loadMePage)
 const ScheduledDetailPage = lazyRouteComponent(loadScheduledDetailPage)
 const GalleryPage = lazyRouteComponent(loadGalleryPage)
 const EmployeeDetailPage = lazyRouteComponent(loadEmployeeDetailPage)
@@ -1878,6 +1880,13 @@ const newSessionRoute = createRoute({
     component: NewSessionPage,
 })
 
+/** 我: the fifth tab; memory, gallery, loops and settings are its rows. */
+const meRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/me',
+    component: MePage,
+})
+
 /** The settings page reads the open group from the child route and lays the page out itself. */
 const settingsRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -2016,6 +2025,7 @@ export const routeTree = rootRoute.addChildren([
         reviewLoopsIndexRoute,
         reviewLoopDetailRoute,
     ]),
+    meRoute,
     memoryRoute,
     scheduledRoute.addChildren([
         scheduledIndexRoute,

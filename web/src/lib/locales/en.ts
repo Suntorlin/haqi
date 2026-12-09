@@ -1103,6 +1103,8 @@ export default {
   'mobile.tab.memory': 'Memory',
   'mobile.tab.scheduled': 'Scheduled',
   'mobile.tab.me': 'Me',
+  'mobile.tab.scheduledShort': 'Scheduled',
+  'mePage.pick': 'Pick an item',
   'mobile.stories.new': 'New',
   'mobile.stories.live': 'LIVE',
   'mobile.stories.pending': 'ASK',

@@ -1093,6 +1093,8 @@ export default {
   'mobile.tab.memory': '记忆',
   'mobile.tab.scheduled': '定时任务',
   'mobile.tab.me': '我',
+  'mobile.tab.scheduledShort': '定时',
+  'mePage.pick': '选一项',
   'mobile.stories.new': '新会话',
   'mobile.stories.live': '运行中',
   'mobile.stories.pending': '待批准',
