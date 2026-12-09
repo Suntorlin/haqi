@@ -1,3 +1,4 @@
+import { FitLine } from '@/components/ui/FitText'
 import { CountBadge } from '@/components/ui/badge'
 import { UsersIcon } from '@/components/mobile/icons'
 import { cn } from '@/lib/utils'
@@ -21,7 +22,7 @@ export function NeedText(props: { children: React.ReactNode; className?: string 
     return (
         <span className={cn('inline-flex min-w-0 items-center gap-1.5 text-[var(--social-warning)]', props.className)}>
             <CautionDot />
-            <span className="min-w-0 truncate">{props.children}</span>
+            <FitLine text={props.children} />
         </span>
     )
 }

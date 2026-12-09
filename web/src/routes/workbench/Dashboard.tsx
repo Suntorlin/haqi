@@ -1,3 +1,4 @@
+import { FitLine } from '@/components/ui/FitText'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { CountBadge } from '@/components/ui/badge'
@@ -192,7 +193,7 @@ function Week(props: { data: WorkbenchData }) {
             <div className="flex items-center gap-4 text-caption text-[var(--social-fg-muted)]">
                 <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"><span className="h-2.5 w-2.5 rounded-full bg-[var(--social-fg-subtle)]" />{t('workbench.dash.added')}</span>
                 <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"><span className="h-2.5 w-2.5 rounded-full bg-[var(--social-fg)]" />{t('workbench.dash.finished')}</span>
-                <span className="ml-auto min-w-0 truncate tabular-nums">{t('workbench.dash.weekTotal', { added: week.reduce((s, d) => s + d.added, 0), done: week.reduce((s, d) => s + d.done, 0) })}</span>
+                <FitLine className="ml-auto tabular-nums" text={t('workbench.dash.weekTotal', { added: week.reduce((s, d) => s + d.added, 0), done: week.reduce((s, d) => s + d.done, 0) })} />
             </div>
             <div className="relative mt-5 flex items-end justify-between border-b border-[var(--social-border)] px-1" aria-hidden="true">
                 {week.map((day, index) => (
@@ -251,7 +252,7 @@ function TimeTab(props: DashboardProps) {
                         <span className="shrink-0 text-footnote tabular-nums text-[var(--social-fg)]">{fm(elapsed(item))}</span>
                     </div>
                     <div className="mt-1 flex items-center gap-2 text-caption text-[var(--social-fg-muted)]">
-                        <span className="min-w-0 truncate">{ownerName(item.ownerId, employeesById, t)} · {item.phase ? t(phaseKey(item.phase)) : itemWork(item, t)}</span>
+                        <FitLine text={`${ownerName(item.ownerId, employeesById, t)} · ${item.phase ? t(phaseKey(item.phase)) : itemWork(item, t)}`} />
                         {item.stuckAt !== null ? <span className="ml-auto shrink-0"><StatusText tone="caution">{t('workbench.dash.stuckFor', { time: fm((now - item.stuckAt) / 60_000) })}</StatusText></span> : null}
                     </div>
                     <div className="relative mt-2 h-1.5 rounded-full bg-[var(--social-muted)]" title={t('workbench.dash.elapsed', { time: fm(elapsed(item)) })}>
