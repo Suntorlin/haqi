@@ -130,7 +130,7 @@ export default function ScheduledListPage(props: {
                             variant="page"
                             title={t('scheduled.empty.title')}
                             subtitle={t('scheduled.empty.subtitle')}
-                            action={panel ? undefined : { label: t('scheduled.new'), onClick: () => setCreateOpen(true) }}
+                            action={{ label: t('scheduled.new'), onClick: () => setCreateOpen(true) }}
                         />
                     ) : panel ? (
                         schedules.map((schedule) => (

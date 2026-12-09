@@ -69,6 +69,7 @@ import { isTelegramApp } from '@/hooks/useTelegram'
 import { useMessages } from '@/hooks/queries/useMessages'
 import { useConversationTurns } from '@/hooks/queries/useConversationTurns'
 import { useEmployees } from '@/hooks/queries/useEmployees'
+import { useSchedules } from '@/hooks/queries/useSchedules'
 import { useMachines } from '@/hooks/queries/useMachines'
 import { useSession } from '@/hooks/queries/useSession'
 import { useSessions } from '@/hooks/queries/useSessions'
@@ -649,7 +650,7 @@ function SessionsPage() {
             empty={isLoading ? (
                 <div className="px-6 py-16 text-center text-footnote text-[var(--social-fg-muted)]">{t('mobile.feed.loading')}</div>
             ) : (
-                <EmptyState variant="page" title={t('mobile.feed.empty')} />
+                <EmptyState variant="page" title={t('mobile.feed.empty')} action={{ label: t('desktop.empty.new'), onClick: () => openNewSession() }} />
             )}
         />
     ) : (
@@ -738,10 +739,13 @@ function SessionsPage() {
                 )}
             >
                 {isSessionsIndex ? (
-                    <DesktopEmptyState
-                        title={t('desktop.empty.title')}
-                        action={{ label: t('desktop.empty.new'), onClick: () => openNewSession() }}
-                    />
+                    // An empty list already shows the one empty state (with "New"); the pane stays blank (A6).
+                    !isLoading && sessions.length === 0 ? null : (
+                        <DesktopEmptyState
+                            title={t('desktop.empty.title')}
+                            action={{ label: t('desktop.empty.new'), onClick: () => openNewSession() }}
+                        />
+                    )
                 ) : (
                     <Outlet />
                 )}
@@ -1367,7 +1371,7 @@ function GroupsLayout() {
             {isLoading ? (
                 <div className="px-6 py-16 text-center text-footnote text-[var(--social-fg-muted)]">{t('mobile.feed.loading')}</div>
             ) : visibleGroups.length === 0 && archivedGroups.length === 0 ? (
-                <EmptyState variant="page" title={t('mobile.groups.empty')} />
+                <EmptyState variant="page" title={t('mobile.groups.empty')} action={{ label: t('mobile.groups.new'), onClick: () => setShowCreateModal(true) }} />
             ) : (
                 <>
                     {visibleGroups.map((item) => (
@@ -1472,7 +1476,12 @@ function GroupsLayout() {
                 )}
             >
                 {isGroupsIndex ? (
-                    <DesktopEmptyState title={isLoading || groups.length > 0 ? t('desktop.groups.pick') : t('mobile.groups.empty')} />
+                    !isLoading && groups.length === 0 ? null : (
+                        <DesktopEmptyState
+                            title={t('desktop.groups.pick')}
+                            action={{ label: t('mobile.groups.new'), onClick: () => setShowCreateModal(true) }}
+                        />
+                    )
                 ) : (
                     <div className="flex h-full min-h-0 flex-col">
                         <DesktopPaneHeader
@@ -1539,6 +1548,9 @@ function ScheduledLayout() {
     const detailMatch = matchRoute({ to: '/scheduled/$scheduleId', fuzzy: true })
     const selectedId = detailMatch ? detailMatch.scheduleId : null
 
+    const { api } = useAppContext()
+    const { schedules, isLoading } = useSchedules(api)
+
     if (isMobileLayout) {
         return selectedId ? <Outlet /> : <ScheduledListPage />
     }
@@ -1548,7 +1560,8 @@ function ScheduledLayout() {
             listVisible
             list={<ScheduledListPage variant="panel" selectedId={selectedId} createOpen={createOpen} onCreateOpenChange={setCreateOpen} />}
         >
-            {selectedId ? <Outlet /> : (
+            {/* An empty list already shows the one empty state (with "New"); the pane stays blank (A6). */}
+            {selectedId ? <Outlet /> : !isLoading && schedules.length === 0 ? null : (
                 <DesktopEmptyState
                     title={t('scheduled.desktop.pick')}
                     action={{ label: t('scheduled.new'), onClick: () => setCreateOpen(true) }}
@@ -1563,8 +1576,11 @@ function EmployeesLayout() {
     const { t } = useTranslation()
     const matchRoute = useMatchRoute()
     const isMobileLayout = useIsMobileLayout()
+    const [createOpen, setCreateOpen] = useState(false)
     const detailMatch = matchRoute({ to: '/employees/$employeeId', fuzzy: true })
     const selectedId = detailMatch ? detailMatch.employeeId : null
+    const { api } = useAppContext()
+    const { employees, isLoading } = useEmployees(api)
 
     if (isMobileLayout) {
         return selectedId ? <Outlet /> : <EmployeesListPage />
@@ -1573,11 +1589,13 @@ function EmployeesLayout() {
     return (
         <DesktopSplitView
             listVisible
-            list={<EmployeesListPage variant="panel" selectedId={selectedId} />}
+            list={<EmployeesListPage variant="panel" selectedId={selectedId} createOpen={createOpen} onCreateOpenChange={setCreateOpen} />}
         >
-            {selectedId ? <Outlet /> : (
+            {/* An empty list already shows the one empty state (with "New"); the pane stays blank (A6). */}
+            {selectedId ? <Outlet /> : !isLoading && employees.length === 0 ? null : (
                 <DesktopEmptyState
                     title={t('employees.desktop.pick')}
+                    action={{ label: t('employees.new'), onClick: () => setCreateOpen(true) }}
                 />
             )}
         </DesktopSplitView>
@@ -1746,11 +1764,13 @@ function ReviewLoopsLayout() {
                 )}
             >
                 {isLoopsIndex ? (
-                    <DesktopEmptyState
-                        title={t('desktop.loops.pick')}
-                        // One primary per screen: when the list is empty, its own empty state already offers "New loop".
-                        action={!isLoading && visibleLoops.length === 0 ? undefined : { label: t('mobile.loops.new'), onClick: () => setCreateModalOpen(true) }}
-                    />
+                    // One empty state per screen: when the list is empty, its own empty state offers "New loop" (A6).
+                    !isLoading && loops.length === 0 ? null : (
+                        <DesktopEmptyState
+                            title={t('desktop.loops.pick')}
+                            action={{ label: t('mobile.loops.new'), onClick: () => setCreateModalOpen(true) }}
+                        />
+                    )
                 ) : (
                     <div className="flex h-full min-h-0 flex-col">
                         <DesktopPaneHeader
