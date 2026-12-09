@@ -3155,7 +3155,7 @@ export default function GroupDetailPage() {
                                     setToolPanelOpen((open) => !open)
                                 }}
                             />
-                            <div className="flex min-h-11 min-w-0 flex-1 items-center rounded-[22px] border border-[var(--social-border)] bg-[var(--social-surface)] px-4 py-3 transition-colors focus-within:border-[var(--social-fg-subtle)]">
+                            <div className="flex min-h-11 min-w-0 flex-1 items-center social-composer-capsule rounded-[22px] bg-[var(--social-surface)] px-4 py-3">
                                 {composerTextarea('-my-2.5 max-h-[152px] min-h-[44px] py-2.5', options?.placeholder)}
                             </div>
                             {action}
@@ -3193,7 +3193,7 @@ export default function GroupDetailPage() {
                     {dictationBar ? <div className="pb-2 empty:hidden">{dictationBar}</div> : null}
                     <div
                         {...dragProps}
-                        className="social-composer-glass relative overflow-hidden rounded-2xl border border-transparent transition-colors focus-within:border-[var(--social-fg-subtle)] data-[dragging=true]:border-[var(--social-fg)]"
+                        className="social-composer-glass relative overflow-hidden rounded-2xl border border-transparent transition-colors data-[dragging=true]:border-[var(--social-fg)]"
                     >
                         {attachmentList('px-4 pt-3')}
                         {quotedPreview ? <div className="px-4 pt-3">{quotedPreview}</div> : null}

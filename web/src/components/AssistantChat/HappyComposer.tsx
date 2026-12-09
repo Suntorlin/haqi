@@ -1262,7 +1262,7 @@ export function HappyComposer(props: {
         return (
             <div
                 ref={mobileComposerRef}
-                className={`social-bar relative z-10 shrink-0 border-t border-[var(--social-border)] ${cliMode ? 'cli-composer' : ''}`}
+                className={`social-bar relative z-10 shrink-0 border-t-[0.5px] border-[var(--social-border)] ${cliMode ? 'cli-composer' : ''}`}
                 style={{ paddingBottom: isIOSPWA ? 'max(var(--safe-bottom), 0.5rem)' : '0.5rem' }}
             >
                 <ComposerPrimitive.Root className="relative mx-auto w-full max-w-content" onSubmit={handleSubmit}>
@@ -1295,7 +1295,7 @@ export function HappyComposer(props: {
 
                             <MobileComposerToggle open={showToolPanel} onClick={toggleToolPanel} />
 
-                            <div className="flex min-h-11 min-w-0 flex-1 items-center rounded-[22px] border border-[var(--social-border)] bg-[var(--social-surface)] px-4 py-3 transition-colors focus-within:border-[var(--social-fg-subtle)]">
+                            <div className="flex min-h-11 min-w-0 flex-1 items-center social-composer-capsule rounded-[22px] bg-[var(--social-surface)] px-4 py-3">
                                 {cliMode ? (
                                     <span className="mr-1 shrink-0 select-none text-body font-semibold text-[var(--cli-prompt-color,var(--app-badge-info-text))]">{'❯'}</span>
                                 ) : null}
@@ -1370,7 +1370,7 @@ export function HappyComposer(props: {
                 {inlineQueuePanel ? <div className="pb-2">{inlineQueuePanel}</div> : null}
 
                 <ComposerPrimitive.AttachmentDropzone asChild disabled={controlsDisabled}>
-                    <div className="social-composer-glass relative overflow-hidden rounded-2xl border border-transparent transition-colors focus-within:border-[var(--social-fg-subtle)] data-[dragging=true]:border-[var(--social-fg)]">
+                    <div className="social-composer-glass relative overflow-hidden rounded-2xl border border-transparent transition-colors data-[dragging=true]:border-[var(--social-fg)]">
                         {!active ? (
                             <div className="absolute inset-0 z-20 flex items-center justify-between gap-3 bg-[var(--social-surface)] pl-5 pr-3 text-body text-[var(--social-fg-muted)]">
                                 <FitText kind="label" lines={2} text={offlineWakeMessage ?? t('session.inactiveMessage')} />

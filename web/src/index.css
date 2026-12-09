@@ -536,8 +536,9 @@ html.social-app {
 /* The composer floats over the thread (desktop). It sets --composer-h on the chat column; a scroll area under it
    fades out over the composer's top 32px (Spaces .s-scroll-edge, bottom edge) and nothing shows further down. */
 .social-composer-edge {
-    -webkit-mask-image: linear-gradient(to top, transparent calc(var(--composer-h, 0px) - 2rem), #000 var(--composer-h, 0px));
-    mask-image: linear-gradient(to top, transparent calc(var(--composer-h, 0px) - 2rem), #000 var(--composer-h, 0px));
+    /* Only the 20px gap under the composer is hidden; the next 28px fade in, so the thread passes behind the glass (A2'). */
+    -webkit-mask-image: linear-gradient(to top, transparent 0 20px, #000 48px);
+    mask-image: linear-gradient(to top, transparent 0 20px, #000 48px);
 }
 
 /* A row that scrolls sideways (ScrollRow / useScrollEdge): the end with more content fades over 32px
@@ -581,16 +582,84 @@ html.social-app {
     background: #34343a;
 }
 
-/* Floating composer on the reading canvas: surface 88% + glass blur, 0.5px inner hairline, a soft drop shadow. */
+/* Floating composer on the reading canvas (A2'): surface 84% + blur 40 + a little brightness, a light edge with a top
+   highlight, three-layer shadow. Secondary text on the glass uses the high-contrast step (#4a4a51 / #c2c2ca): over
+   busy content behind the glass the normal secondary falls under 4.5:1. */
 .social-composer-glass {
-    background: color-mix(in srgb, var(--social-surface) 88%, transparent);
-    -webkit-backdrop-filter: blur(28px) saturate(180%);
-    backdrop-filter: blur(28px) saturate(180%);
-    box-shadow: inset 0 0 0 0.5px rgba(17, 17, 20, 0.1), 0 8px 24px rgba(17, 17, 20, 0.12);
+    --social-fg-muted: var(--social-fg-on-fill);
+    --social-fg-subtle: var(--social-fg-on-fill);
+    isolation: isolate;
+    background:
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%),
+        color-mix(in srgb, var(--social-surface) 84%, transparent);
+    -webkit-backdrop-filter: blur(40px) saturate(180%) brightness(1.06);
+    backdrop-filter: blur(40px) saturate(180%) brightness(1.06);
+    box-shadow:
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.6),
+        inset 0 1px 0 rgba(255, 255, 255, 0.75),
+        0 0 1px rgba(17, 17, 20, 0.1),
+        0 1px 2px rgba(17, 17, 20, 0.06),
+        0 6px 16px rgba(17, 17, 20, 0.07),
+        0 24px 60px rgba(20, 20, 40, 0.16);
+    transition: box-shadow var(--motion-fast, 150ms);
+}
+
+/* Focus: the light edge brightens and a faint 3px ring appears; the shadow stays. */
+.social-composer-glass:focus-within {
+    box-shadow:
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.95),
+        inset 0 1px 0 rgba(255, 255, 255, 0.75),
+        0 0 0 3px rgba(17, 17, 20, 0.07),
+        0 0 1px rgba(17, 17, 20, 0.1),
+        0 1px 2px rgba(17, 17, 20, 0.06),
+        0 6px 16px rgba(17, 17, 20, 0.07),
+        0 24px 60px rgba(20, 20, 40, 0.16);
 }
 
 [data-theme="dark"] .social-composer-glass {
-    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.5);
+    --social-fg-muted: #c2c2ca;
+    --social-fg-subtle: #c2c2ca;
+    background:
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 55%),
+        color-mix(in srgb, var(--social-surface) 84%, transparent);
+    -webkit-backdrop-filter: blur(40px) saturate(160%) brightness(0.94);
+    backdrop-filter: blur(40px) saturate(160%) brightness(0.94);
+    box-shadow:
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1),
+        0 0 1px rgba(0, 0, 0, 0.6),
+        0 1px 2px rgba(0, 0, 0, 0.5),
+        0 8px 20px rgba(0, 0, 0, 0.4),
+        0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme="dark"] .social-composer-glass:focus-within {
+    box-shadow:
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.3),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1),
+        0 0 0 3px rgba(255, 255, 255, 0.1),
+        0 0 1px rgba(0, 0, 0, 0.6),
+        0 1px 2px rgba(0, 0, 0, 0.5),
+        0 8px 20px rgba(0, 0, 0, 0.4),
+        0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+/* Phone composer capsule on the solid bottom bar (A2' item 8): the glass's light edge and a small shadow, focus as the glass. */
+.social-composer-capsule {
+    box-shadow: inset 0 0 0 0.5px var(--social-border), 0 1px 2px rgba(17, 17, 20, 0.06);
+    transition: box-shadow var(--motion-fast, 150ms);
+}
+
+.social-composer-capsule:focus-within {
+    box-shadow: inset 0 0 0 0.5px var(--social-fg-subtle), 0 0 0 3px rgba(17, 17, 20, 0.07), 0 1px 2px rgba(17, 17, 20, 0.06);
+}
+
+[data-theme="dark"] .social-composer-capsule {
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+[data-theme="dark"] .social-composer-capsule:focus-within {
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.3), 0 0 0 3px rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
 /* Their bubble is a small white card on the canvas (Spaces 7: canvas grey + white surface, no border). */
@@ -944,7 +1013,8 @@ html.social-app {
     :root:not([data-theme="dark"]) { --social-bar-bg: #f2f2f4; }
     [data-theme="dark"] { --social-bar-bg: #0c0c0e; }
     .social-reading { --social-bar-bg: var(--social-reading); }
-    .social-composer-glass {
+    .social-composer-glass,
+    [data-theme="dark"] .social-composer-glass {
         background: var(--social-surface);
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
