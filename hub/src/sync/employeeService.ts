@@ -1034,7 +1034,7 @@ export class EmployeeService {
             '## 本周指标（自动统计）',
             `- 工作量：开了 ${work.sessions} 个会话，涉及 ${work.tasks} 个任务`,
             `- 定时任务：${metrics.scheduledRuns.total} 次运行，成功 ${metrics.scheduledRuns.succeeded}，失败 ${metrics.scheduledRuns.failed}${Object.keys(metrics.scheduledRuns.failures).length > 0 ? `（${Object.entries(metrics.scheduledRuns.failures).map(([why, n]) => `${why} ${n}`).join('、')}）` : ''}`,
-            `- 评审循环：${metrics.reviews.loops} 个，通过 ${metrics.reviews.accepted}/${metrics.reviews.closed}${metrics.reviews.avgRounds !== null ? `，平均 ${metrics.reviews.avgRounds.toFixed(1)} 轮` : ''}`,
+            `- 循环：${metrics.reviews.loops} 个，通过 ${metrics.reviews.accepted}/${metrics.reviews.closed}${metrics.reviews.avgRounds !== null ? `，平均 ${metrics.reviews.avgRounds.toFixed(1)} 轮` : ''}`,
             `- 任务决策：${metrics.decisions.answered} 个，按先例自主 ${metrics.decisions.byPrecedent}，找用户 ${metrics.decisions.byUser}`,
             `- 原则检查：${metrics.guard.sessions} 个会话，warn ${metrics.guard.warnings}，alert ${metrics.guard.alerts}`,
             `- 遗留问题：新增 ${metrics.issues.opened}，关闭 ${metrics.issues.closed}，还开着 ${metrics.issues.open}${metrics.issues.avgResolutionDays !== null ? `，平均 ${metrics.issues.avgResolutionDays.toFixed(1)} 天解决` : ''}`,

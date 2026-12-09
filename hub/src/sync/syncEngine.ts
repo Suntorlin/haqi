@@ -3761,7 +3761,7 @@ Remember: Call review_loop_reviewer_submit when you have formed your assessment.
             type: 'toast',
             namespace: payload.namespace,
             data: {
-                title: `Review Loop [Round ${payload.round}]`,
+                title: `Loop [Round ${payload.round}]`,
                 body: payload.message,
                 sessionId: payload.loopId,
                 url: `/review-loops/${payload.loopId}`

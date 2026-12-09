@@ -135,7 +135,7 @@ export function createReviewLoopsRoutes(getSyncEngine: () => SyncEngine | null):
         const namespace = c.get('namespace')
         const result = engine.getReviewLoopByNamespace(c.req.param('id'), namespace)
         if (!result) {
-            return c.json({ error: 'Review loop not found' }, 404)
+            return c.json({ error: 'Loop not found' }, 404)
         }
         return c.json({ loop: result.loop, rounds: result.rounds })
     })
@@ -162,7 +162,7 @@ export function createReviewLoopsRoutes(getSyncEngine: () => SyncEngine | null):
             }
             const result = engine.getReviewLoopByNamespace(loopId, namespace)
             if (!result) {
-                return c.json({ error: 'Review loop not found' }, 404)
+                return c.json({ error: 'Loop not found' }, 404)
             }
             return c.json({ loop: result.loop })
         } catch (error) {
@@ -193,7 +193,7 @@ export function createReviewLoopsRoutes(getSyncEngine: () => SyncEngine | null):
         try {
             const loop = engine.pauseReviewLoop(c.req.param('id'), namespace)
             if (!loop) {
-                return c.json({ error: 'Review loop not found' }, 404)
+                return c.json({ error: 'Loop not found' }, 404)
             }
             return c.json({ loop })
         } catch (error) {
@@ -210,7 +210,7 @@ export function createReviewLoopsRoutes(getSyncEngine: () => SyncEngine | null):
         try {
             const loop = engine.cancelReviewLoop(c.req.param('id'), namespace)
             if (!loop) {
-                return c.json({ error: 'Review loop not found' }, 404)
+                return c.json({ error: 'Loop not found' }, 404)
             }
             return c.json({ loop })
         } catch (error) {
