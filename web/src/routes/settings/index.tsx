@@ -1422,8 +1422,8 @@ export default function SettingsPage() {
     return (
         <>
             <DesktopSplitView
-                listVisible={!routeGroup || !desktopSidebarHidden}
-                onToggleList={routeGroup ? toggleDesktopSidebar : undefined}
+                listVisible={!shownGroup || !desktopSidebarHidden}
+                onToggleList={shownGroup ? toggleDesktopSidebar : undefined}
                 list={(
                     <>
                         <MobilePageHeader title={t('settings.title')} />
