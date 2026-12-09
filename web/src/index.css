@@ -570,8 +570,9 @@ html.social-app {
     transition: background-color var(--motion-fast, 150ms);
 }
 
+/* The picked dot is primary ink, like a picked Chip; blue stays for info and unread (design change C5). */
 .social-tab[aria-selected="true"]::before {
-    background: var(--social-info);
+    background: var(--social-fg);
 }
 
 /* The picked segment of a SegmentedControl: the surface in light; in dark a step above the fill track
