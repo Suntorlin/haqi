@@ -2038,7 +2038,7 @@ export default {
   'employeeFold.state.waiting': '等你',
   'employeeFold.state.running': '在跑',
   'employeeFold.state.queued': '排队',
-  'employeeFold.state.done': '✓',
+  'employeeFold.state.done': '已完成',
   'employeeFold.state.stopped': '停了',
   'employeeFold.go': '去处理',
   'employeeFold.stub': '没有主会话 · 打开员工页',
