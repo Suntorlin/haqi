@@ -22,10 +22,13 @@ export type WorkItem = {
     kind: WorkKind
     /** Employee id, or null when no employee owns the work (an old task without a lead employee). */
     ownerId: string | null
-    /** Question (need) or name of the work. */
+    /** Question (need) or name of the work; empty when `titleKey` says it. */
     title: string
-    /** What the work is about, after the owner name in the subtitle. */
+    /** A locale key that stands for the title (generated titles such as "report waits for your review"). */
+    titleKey: string | null
+    /** What the work is about, after the owner name in the subtitle; empty when `workKey` says it. */
     work: string
+    workKey: string | null
     state: WorkState
     /** The time to show and sort by: asked at (need), started (running / queued), finished (done). */
     at: number
@@ -51,19 +54,9 @@ const DONE_DAYS = 7
 
 const RUN_PHASES = new Set(['planning', 'running', 'integrating', 'reviewing', 'fixing', 'delivering'])
 
-export const PHASE_LABEL: Record<string, string> = {
-    planning: '规划',
-    running: '执行',
-    integrating: '合并',
-    reviewing: '评审',
-    fixing: '返工',
-    delivering: '交付',
-    reporting: '等验收',
-    accepted: '已验收',
-    drafting: '写草稿',
-    starting: '写草稿',
-    queued: '排队',
-    clone: '分身'
+/** The locale key of a task phase or guide state (the time view's phase column). */
+export function phaseKey(phase: string): string {
+    return `workbench.phase.${phase === 'starting' ? 'drafting' : phase}`
 }
 
 function isCloneSession(session: SessionSummary): boolean {
@@ -90,7 +83,7 @@ export function taskOwner(task: TaskView, sessionsById: Map<string, SessionSumma
 /** The first line of a task name or goal, without a "目标：" prefix. */
 export function taskTitle(task: TaskView): string {
     const text = (task.name || task.goal || '').split('\n')[0]?.trim() ?? ''
-    return text.replace(/^(目标|任务)[:：]\s*/, '') || '未命名任务'
+    return text.replace(/^(目标|任务)[:：]\s*/, '')
 }
 
 export type WorkbenchModel = {
@@ -111,7 +104,7 @@ export function buildWorkbench(input: {
     const sessionsById = new Map(input.sessions.map((session) => [session.id, session]))
     const employeeById = new Map(input.employees.map((employee) => [employee.id, employee]))
     const items: WorkItem[] = []
-    const base = { thinking: false, taskId: null, sessionId: null, clone: false, phase: null, decision: null, stuckAt: null }
+    const base = { titleKey: null, workKey: null, thinking: false, taskId: null, sessionId: null, clone: false, phase: null, decision: null, stuckAt: null }
     let stale = 0
 
     for (const task of input.tasks) {
@@ -149,18 +142,18 @@ export function buildWorkbench(input: {
         const phase = task.run?.phase ?? null
         const stuck = task.run?.signals.filter((signal) => signal.kind === 'stuck').sort((a, b) => b.at - a.at)[0]
         if (task.status === 'active' && phase === 'reporting') {
-            items.push({ ...common, id: `task:${task.id}`, kind: 'verdict', title: '报告等你验收', work: title, state: 'need', at: task.run?.report?.at ?? task.updatedAt, thinking: false, phase })
+            items.push({ ...common, id: `task:${task.id}`, kind: 'verdict', title: '', titleKey: 'workbench.item.verdict', work: title, state: 'need', at: task.run?.report?.at ?? task.updatedAt, thinking: false, phase })
         } else if (task.status === 'guiding' && task.guide.state === 'ready') {
-            items.push({ ...common, id: `task:${task.id}`, kind: 'draft', title: '草稿等你确认', work: title, state: 'need', at: task.updatedAt, thinking: false, phase: 'drafting' })
+            items.push({ ...common, id: `task:${task.id}`, kind: 'draft', title: '', titleKey: 'workbench.item.draft', work: title, state: 'need', at: task.updatedAt, thinking: false, phase: 'drafting' })
         } else if (task.status === 'guiding') {
-            items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '写草稿', state: 'running', at: task.createdAt, phase: 'drafting' })
+            items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: 'workbench.work.drafting', state: 'running', at: task.createdAt, phase: 'drafting' })
         } else if (task.status === 'active' && phase && RUN_PHASES.has(phase)) {
             const started = Math.min(task.createdAt, ...(task.run?.subtasks.map((subtask) => subtask.startedAt ?? Infinity) ?? []))
-            items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: PHASE_LABEL[phase] ?? phase, state: 'running', at: started, phase, stuckAt: stuck?.at ?? null })
+            items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: phaseKey(phase), state: 'running', at: started, phase, stuckAt: stuck?.at ?? null })
         } else if (task.status === 'active' && !task.run) {
-            items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '还没开工', state: 'queued', at: task.updatedAt, phase: 'queued' })
+            items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: 'workbench.work.notStarted', state: 'queued', at: task.updatedAt, phase: 'queued' })
         } else if (task.status === 'done' && task.completedAt && now - task.completedAt < DONE_DAYS * DAY) {
-            items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '任务', state: 'done', at: task.completedAt, thinking: false, phase })
+            items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: 'workbench.work.task', state: 'done', at: task.completedAt, thinking: false, phase })
         }
     }
 
@@ -171,7 +164,8 @@ export function buildWorkbench(input: {
         const employee = ownerId ? employeeById.get(ownerId) : undefined
         const waiting = session.active && session.pendingRequestsCount > 0
         const clone = isCloneSession(session)
-        const name = (employee ? bareTitle(session, employee) : session.metadata?.name?.trim()) || '会话'
+        const name = (employee ? bareTitle(session, employee) : session.metadata?.name?.trim()) || ''
+        const nameKey = name ? null : 'workbench.session'
         if (waiting) {
             const questions = session.pendingQuestionsCount ?? 0
             items.push({
@@ -179,8 +173,10 @@ export function buildWorkbench(input: {
                 id: `request:${session.id}`,
                 kind: 'request',
                 ownerId,
-                title: questions > 0 && questions === session.pendingRequestsCount ? '有问题等你回答' : '等你批准',
+                title: '',
+                titleKey: questions > 0 && questions === session.pendingRequestsCount ? 'workbench.item.question' : 'workbench.item.approval',
                 work: name,
+                workKey: nameKey,
                 state: 'need',
                 at: session.updatedAt,
                 sessionId: session.id,
@@ -191,10 +187,10 @@ export function buildWorkbench(input: {
         if (session.active) {
             liveClones.set(ownerId, [...(liveClones.get(ownerId) ?? []), session])
             if (!waiting) {
-                items.push({ ...base, id: `clone:${session.id}`, kind: 'clone', ownerId, title: name, work: '分身', state: 'running', at: session.createdAt, thinking: session.thinking, sessionId: session.id, clone: true, phase: 'clone' })
+                items.push({ ...base, id: `clone:${session.id}`, kind: 'clone', ownerId, title: name, titleKey: nameKey, work: '', workKey: 'workbench.clone', state: 'running', at: session.createdAt, thinking: session.thinking, sessionId: session.id, clone: true, phase: 'clone' })
             }
         } else if (session.updatedAt >= today) {
-            items.push({ ...base, id: `clone:${session.id}`, kind: 'clone', ownerId, title: name, work: '分身', state: 'done', at: session.updatedAt, sessionId: session.id, clone: true, phase: 'clone' })
+            items.push({ ...base, id: `clone:${session.id}`, kind: 'clone', ownerId, title: name, titleKey: nameKey, work: '', workKey: 'workbench.clone', state: 'done', at: session.updatedAt, sessionId: session.id, clone: true, phase: 'clone' })
         }
     }
 
