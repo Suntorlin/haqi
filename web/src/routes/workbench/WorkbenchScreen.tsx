@@ -3,7 +3,6 @@ import { useTranslation } from '@/lib/use-translation'
 import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
 import { TabScreen } from '@/components/mobile/TabScreen'
-import { SegmentedControl } from '@/components/ui/FormControls'
 import { Dashboard } from './Dashboard'
 import type { WorkItem, WorkState } from './model'
 import type { Owner } from './parts'
@@ -15,14 +14,15 @@ type Saved = { filter: Filter; owner: Owner; view: 'list' | 'dash' }
 function readSaved(): Saved {
     try {
         const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<Saved> | null
-        return { filter: saved?.filter ?? 'need', owner: saved?.owner ?? null, view: saved?.view === 'dash' ? 'dash' : 'list' }
+        // "概览" is picked on the first visit (W7).
+        return { filter: saved?.filter ?? 'need', owner: saved?.owner ?? null, view: saved?.view === 'list' ? 'list' : 'dash' }
     } catch {
-        return { filter: 'need', owner: null, view: 'list' }
+        return { filter: 'need', owner: null, view: 'dash' }
     }
 }
 
 /**
- * What the workbench shows: the chip, the owner, phone list or overview, and the decision sheet. Chip, owner and
+ * What the workbench shows: the chip ("概览" or a list chip), the owner, and the decision sheet. Chip, owner and
  * view live in sessionStorage, so coming back from a chat finds the list as it was.
  */
 export function useWorkbenchState() {
@@ -40,7 +40,10 @@ export function useWorkbenchState() {
     }, [filter, owner, view])
     const setOwner = (next: Owner) => {
         setOwnerState(next)
-        if (next) setFilter('all')
+        if (next) {
+            setFilter('all')
+            setView('list')
+        }
     }
     return { filter, setFilter, owner, setOwner, view, setView, sheet, setSheet }
 }
@@ -53,9 +56,11 @@ type ScreenProps = {
     onOpen: (item: WorkItem) => void
     actions: ReactNode
     selectedId?: string | null
+    /** The "概览" chip; the desktop also closes an open thing. Defaults to switching the view. */
+    onDashboard?: () => void
 }
 
-function list(props: ScreenProps, isMobile: boolean) {
+function list(props: ScreenProps, isMobile: boolean, dashboardView?: ReactNode) {
     const { state } = props
     return (
         <WorkbenchList
@@ -64,6 +69,9 @@ function list(props: ScreenProps, isMobile: boolean) {
             onFilter={(filter) => { state.setFilter(filter); state.setView('list') }}
             owner={state.owner}
             onOwner={state.setOwner}
+            view={state.view}
+            onDashboard={props.onDashboard ?? (() => state.setView('dash'))}
+            dashboard={dashboardView}
             isMobile={isMobile}
             selectedId={props.selectedId ?? null}
             onOpen={props.onOpen}
@@ -79,12 +87,15 @@ function dashboard(props: ScreenProps, compact: boolean) {
             compact={compact}
             onFilter={(filter: WorkState) => { state.setFilter(filter); state.setOwner(null); state.setView('list') }}
             onOpen={props.onOpen}
-            onOwner={(ownerId) => { state.setOwner({ ownerId }); state.setView('list') }}
+            onOwner={(ownerId) => state.setOwner({ ownerId })}
         />
     )
 }
 
-/** Phone: the tab screen with a "事情 / 概览" switch under the header; decisions open as a sheet. */
+/**
+ * Phone: the tab screen; "概览" is the first chip and the overview stands where the list was (W7 merged the old
+ * "事情 / 概览" switch into it). Decisions open as a sheet.
+ */
 export function WorkbenchMobile(props: ScreenProps & { overlays?: ReactNode; onOpenTask: (taskId: string) => void }) {
     const { state } = props
     const { t } = useTranslation()
@@ -101,15 +112,7 @@ export function WorkbenchMobile(props: ScreenProps & { overlays?: ReactNode; onO
                 </>
             )}
         >
-            <div className="px-5 pb-3">
-                <SegmentedControl
-                    label={t('workbench.view.label')}
-                    value={state.view}
-                    options={[{ value: 'list', label: t('workbench.view.list') }, { value: 'dash', label: t('workbench.view.overview') }]}
-                    onChange={state.setView}
-                />
-            </div>
-            {state.view === 'dash' ? dashboard(props, true) : list(props, true)}
+            {list(props, true, dashboard(props, true))}
         </TabScreen>
     )
 }
