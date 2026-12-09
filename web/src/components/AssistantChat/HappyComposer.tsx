@@ -1262,7 +1262,7 @@ export function HappyComposer(props: {
         return (
             <div
                 ref={mobileComposerRef}
-                className={`social-bar relative z-10 shrink-0 border-t-[0.5px] border-[var(--social-border)] ${cliMode ? 'cli-composer' : ''}`}
+                className={`social-bar social-bar-hairline relative z-10 shrink-0 ${cliMode ? 'cli-composer' : ''}`}
                 style={{ paddingBottom: isIOSPWA ? 'max(var(--safe-bottom), 0.5rem)' : '0.5rem' }}
             >
                 <ComposerPrimitive.Root className="relative mx-auto w-full max-w-content" onSubmit={handleSubmit}>
