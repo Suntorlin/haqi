@@ -8,7 +8,6 @@ import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
 import { TabScreen } from '@/components/mobile/TabScreen'
 import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
 import { DesktopSplitView } from '@/components/mobile/DesktopSplitView'
-import { Orb } from '@/components/mobile/SessionAvatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -504,13 +503,9 @@ export function MemoryPage() {
                 // Memories but none open: one muted line; the import stays in the more menu (M1).
                 <EmptyState variant="pick" title={t('memoryPage.pane.emptyTitle')} />
             ) : (
-                // One empty state per screen: with no memories the list column already offers the import (A6).
-                <EmptyState
-                    variant="page"
-                    className="h-full py-0"
-                    illustration={<Orb seed="haqi" size={76} />}
-                    title={t('memoryPage.pane.emptyTitle')}
-                />
+                // A6 / W10: with no memories the pane stays empty like the other split pages; the empty state and
+                // the import live in the list column.
+                null
             )}
         </DesktopSplitView>
     )
