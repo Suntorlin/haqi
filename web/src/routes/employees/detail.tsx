@@ -45,14 +45,13 @@ function InfoRow(props: { label: string; value: ReactNode; long?: boolean }) {
 const SECTIONS = ['overview', 'identity', 'memory', 'performance', 'sessions'] as const
 type Section = typeof SECTIONS[number]
 
-/** 概览: the switch, the settings and the delete; the other sections live in their own components below. */
+/** 概览: the switch and the settings; delete lives in the header's 更多 menu (B6). The other sections live in their own components below. */
 function OverviewSection(props: {
     employee: Employee
     openIssues: EmployeeIssue[]
     machineName: string
     updatePending: boolean
     onToggle: (active: boolean) => void
-    onDelete: () => void
 }) {
     const { t, locale } = useTranslation()
     const { employee, openIssues } = props
@@ -92,13 +91,6 @@ function OverviewSection(props: {
                         })}
                     />
                 ))}
-            </ListGroup>
-
-            <ListGroup>
-                <ListRow
-                    title={<span className="text-[var(--social-danger)]">{t('employees.detail.delete')}</span>}
-                    onClick={props.onDelete}
-                />
             </ListGroup>
         </>
     )
@@ -541,25 +533,19 @@ export default function EmployeeDetailPage() {
                                     onClaudeAccountChange={clone.edit('claudeAccount')}
                                 />
                             ) : null}
-                            {/* Three buttons do not fit 358px: the row wraps instead of running off the edge (Spaces 16). */}
-                            <div className="flex flex-wrap gap-2">
-                                <Button className="flex-1 sm:flex-none" onClick={handleWake} disabled={wake.isPending || employee.status !== 'active'}>
+                            {/* Main action row (B6): one primary, the rest secondary, equal widths. Opening the main session lives in 更多. */}
+                            <div className="grid grid-cols-2 gap-2">
+                                <Button onClick={handleWake} disabled={wake.isPending || employee.status !== 'active'}>
                                     {wake.isPending ? t('employees.detail.waking') : t('employees.detail.wakeNow')}
                                 </Button>
                                 <Button
                                     variant="secondary"
-                                    className="flex-1 sm:flex-none"
                                     onClick={handleClone}
                                     disabled={spawnClone.isPending || employee.status !== 'active' || !wakeText.trim()}
                                     title={t('employees.detail.cloneHint')}
                                 >
                                     {spawnClone.isPending ? t('employees.detail.cloning') : t('employees.detail.cloneNow')}
                                 </Button>
-                                {employee.mainSessionId ? (
-                                    <Button variant="secondary" onClick={() => navigate({ to: '/sessions/$sessionId', params: { sessionId: employee.mainSessionId! } })}>
-                                        {t('employees.detail.openMainSession')}
-                                    </Button>
-                                ) : null}
                             </div>
                             {notice ? <p role="status" className="px-1 text-footnote text-[var(--social-fg-muted)]">{notice}</p> : null}
                         </div>
@@ -578,7 +564,6 @@ export default function EmployeeDetailPage() {
                                 machineName={machineName}
                                 updatePending={update.isPending}
                                 onToggle={handleToggle}
-                                onDelete={() => setDeleteOpen(true)}
                             />
                         ) : section === 'identity' ? (
                             <IdentitySection employee={employee} onNotice={report} onError={fail} />

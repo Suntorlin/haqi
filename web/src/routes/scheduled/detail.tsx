@@ -211,12 +211,13 @@ export default function ScheduledDetailPage() {
                 />
             )}
             <div className="min-h-0 flex-1 overflow-y-auto">
-                {/* Wide desktop panes put the run history beside the settings, so it shows without scrolling. */}
-                <div className="mx-auto w-full max-w-content px-5 pb-10 pt-4 xl:grid xl:max-w-[1240px] xl:grid-cols-2 xl:items-start xl:gap-6 xl:px-6">
+                {/* One column like the employee detail (B6): header, main action row, settings cards, run history. Delete lives in 更多. */}
+                <div className="mx-auto w-full max-w-content px-5 pb-10 pt-4">
                     <div className="flex flex-col gap-5">
                         <div className="flex flex-col gap-2">
-                            <div className="flex gap-2">
-                                <Button className="flex-1 sm:flex-none" onClick={handleRun} disabled={runNow.isPending}>
+                            {/* Main action row: one primary, one secondary, equal widths. */}
+                            <div className="grid grid-cols-2 gap-2">
+                                <Button onClick={handleRun} disabled={runNow.isPending}>
                                     {runNow.isPending ? t('scheduled.detail.starting') : t('scheduled.detail.runNow')}
                                 </Button>
                                 <Button variant="secondary" onClick={() => setEditOpen(true)}>{t('scheduled.detail.edit')}</Button>
@@ -273,13 +274,6 @@ export default function ScheduledDetailPage() {
                             ) : null}
                         </ListGroup>
 
-                        <div className="hidden xl:block">
-                            <ListGroup>
-                                <ListRow title={t('scheduled.detail.delete')} destructive chevron={false} onClick={() => setDeleteOpen(true)} />
-                            </ListGroup>
-                        </div>
-                    </div>
-                    <div className="mt-5 flex flex-col gap-5 xl:mt-0">
                         <ListGroup title={t('scheduled.detail.history')}>
                             {runs.length === 0 ? (
                                 <EmptyState title={t('scheduled.detail.noRuns')} />
@@ -292,11 +286,6 @@ export default function ScheduledDetailPage() {
                                 />
                             ))}
                         </ListGroup>
-                        <div className="xl:hidden">
-                            <ListGroup>
-                                <ListRow title={t('scheduled.detail.delete')} destructive chevron={false} onClick={() => setDeleteOpen(true)} />
-                            </ListGroup>
-                        </div>
                     </div>
                 </div>
             </div>
