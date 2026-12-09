@@ -17,7 +17,6 @@ import { ChoiceChips, FormField } from '@/components/ui/FormControls'
 import { FeedRow } from '@/components/ui/FeedRow'
 import { IconButton } from '@/components/ui/IconButton'
 import { InputHistory } from '@/components/ui/InputHistory'
-import { ListGroup, ListRow } from '@/components/ui/ListRow'
 import { TextField } from '@/components/ui/TextField'
 import { useEmployeeActions } from '@/hooks/mutations/useEmployeeActions'
 import { useSessions } from '@/hooks/queries/useSessions'
@@ -205,7 +204,7 @@ export default function EmployeesListPage(props: {
         )
     }
     const content = (
-        <div className={panel ? 'pb-6 pt-1' : 'mx-auto w-full max-w-content px-5 pb-8 pt-3'}>
+        <div className={panel ? 'pb-6 pt-1' : 'mx-auto w-full max-w-content pb-8 pt-1'}>
             {isLoading ? (
                 <LoadingState className="flex w-full justify-center py-16" />
             ) : error ? (
@@ -217,30 +216,19 @@ export default function EmployeesListPage(props: {
                     subtitle={t('employees.empty.subtitle')}
                     action={{ label: t('employees.new'), onClick: () => setCreateOpen(true) }}
                 />
-            ) : panel ? (
+            ) : (
+                // Phone and desktop share one row: the feed row with the orb (B1).
                 employees.map((employee) => (
                     <FeedRow
                         key={employee.id}
                         onClick={() => open(employee.id)}
-                        aria-current={props.selectedId === employee.id ? 'page' : undefined}
+                        aria-current={panel && props.selectedId === employee.id ? 'page' : undefined}
                         avatar={<Orb seed={employee.id} size={44} muted={employee.status !== 'active'} />}
                         title={title(employee)}
                         aside={<StatusBadge status={employee.status} />}
                         subtitle={employee.directory}
                     />
                 ))
-            ) : (
-                <ListGroup>
-                    {employees.map((employee) => (
-                        <ListRow
-                            key={employee.id}
-                            title={title(employee)}
-                            subtitle={employee.directory}
-                            trailing={<StatusBadge status={employee.status} />}
-                            onClick={() => open(employee.id)}
-                        />
-                    ))}
-                </ListGroup>
             )}
         </div>
     )

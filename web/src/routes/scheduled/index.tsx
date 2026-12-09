@@ -11,7 +11,6 @@ import { PausedBadge, RunStatusBadge } from '@/components/scheduled/RunBadges'
 import { ScheduleFormDialog } from '@/components/scheduled/ScheduleFormDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
-import { ListGroup, ListRow } from '@/components/ui/ListRow'
 import { FeedRow } from '@/components/ui/FeedRow'
 import { useScheduleActions } from '@/hooks/mutations/useScheduleActions'
 import { useMachines } from '@/hooks/queries/useMachines'
@@ -42,22 +41,7 @@ function ScheduleBadges(props: { schedule: ScheduledTask }) {
     )
 }
 
-function ScheduleRow(props: { schedule: ScheduledTask; now: number; onOpen: () => void }) {
-    const { locale } = useTranslation()
-    const { schedule } = props
-    const label = describeSpec(schedule.spec, schedule.timezone, locale === 'zh-CN' ? 'zh' : 'en')
-    const next = useNextText(schedule, props.now)
-    return (
-        <ListRow
-            title={schedule.name}
-            subtitle={[label, next].filter(Boolean).join(' · ')}
-            trailing={<ScheduleBadges schedule={schedule} />}
-            onClick={props.onOpen}
-        />
-    )
-}
-
-/** A row of the desktop list column: the selected task stays highlighted while its detail is open. */
+/** A row of the list (phone page and desktop column): on desktop the selected task stays highlighted while its detail is open. */
 function ScheduleFeedRow(props: { schedule: ScheduledTask; now: number; selected: boolean; onOpen: () => void }) {
     const { locale } = useTranslation()
     const { schedule } = props
@@ -118,7 +102,7 @@ export default function ScheduledListPage(props: {
         )
     }
     const content = (
-        <div className={panel ? 'pb-6 pt-1' : 'mx-auto w-full max-w-content px-5 pb-8 pt-3'}>
+        <div className={panel ? 'pb-6 pt-1' : 'mx-auto w-full max-w-content pb-8 pt-1'}>
             {isLoading ? (
                 <LoadingState className="flex w-full justify-center py-16" />
             ) : error ? (
@@ -130,22 +114,16 @@ export default function ScheduledListPage(props: {
                     subtitle={t('scheduled.empty.subtitle')}
                     action={{ label: t('scheduled.new'), onClick: () => setCreateOpen(true) }}
                 />
-            ) : panel ? (
+            ) : (
                 schedules.map((schedule) => (
                     <ScheduleFeedRow
                         key={schedule.id}
                         schedule={schedule}
                         now={now}
-                        selected={props.selectedId === schedule.id}
+                        selected={panel && props.selectedId === schedule.id}
                         onOpen={() => open(schedule.id)}
                     />
                 ))
-            ) : (
-                <ListGroup>
-                    {schedules.map((schedule) => (
-                        <ScheduleRow key={schedule.id} schedule={schedule} now={now} onOpen={() => open(schedule.id)} />
-                    ))}
-                </ListGroup>
             )}
         </div>
     )
