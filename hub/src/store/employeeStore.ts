@@ -8,6 +8,8 @@ import {
     markEmployeeInboxDone,
     closeEmployeeIssue,
     deleteEmployee,
+    employeeOverview,
+    touchEmployeeLog,
     getEmployee,
     getEmployeeByName,
     getEmployeeBySlug,
@@ -34,6 +36,7 @@ import {
     setEmployeeSessionResult,
     updateEmployee,
     type EmployeeDbPatch,
+    type EmployeeOverviewDbRow,
     type NewEmployee
 } from './employees'
 import type { StoredEmployee, StoredEmployeeInboxItem, StoredEmployeeIssue, StoredEmployeeMemoryView, StoredEmployeeReview, StoredEmployeeSession } from './types'
@@ -48,6 +51,8 @@ export class EmployeeStore {
     listAll(): StoredEmployee[] { return listAllEmployees(this.db) }
     update(id: string, namespace: string, patch: EmployeeDbPatch): StoredEmployee | null { return updateEmployee(this.db, id, namespace, patch) }
     delete(id: string, namespace: string): boolean { return deleteEmployee(this.db, id, namespace) }
+    touchLog(id: string, namespace: string, at: number): void { touchEmployeeLog(this.db, id, namespace, at) }
+    overview(namespace: string, todayStart: (timezone: string) => number): EmployeeOverviewDbRow[] { return employeeOverview(this.db, namespace, todayStart) }
     openIssue(namespace: string, employeeId: string, text: string): StoredEmployeeIssue { return openEmployeeIssue(this.db, namespace, employeeId, text) }
     closeIssue(namespace: string, employeeId: string, text: string, note?: string): StoredEmployeeIssue | null { return closeEmployeeIssue(this.db, namespace, employeeId, text, note) }
     issue(id: string, namespace: string): StoredEmployeeIssue | null { return getEmployeeIssue(this.db, id, namespace) }

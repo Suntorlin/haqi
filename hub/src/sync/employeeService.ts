@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import type { EmployeeInput, EmployeeLogKind, EmployeePatch, EmployeeSessionView } from '@hapi/protocol/schemas'
+import type { EmployeeInput, EmployeeLogKind, EmployeeOverview, EmployeePatch, EmployeeSessionView } from '@hapi/protocol/schemas'
 import type { Store, StoredEmployee, StoredEmployeeIssue } from '../store'
 import type { StoredEmployeeReview, StoredEmployeeSession, StoredMemory } from '../store/types'
-import { changedLines, dayInZone, diffMemoryView, hourInZone, renderMemoryView, timeInZone, weekdayInZone } from './employeeMemoryView'
+import { changedLines, dayInZone, diffMemoryView, hourInZone, renderMemoryView, startOfDayInZone, timeInZone, weekdayInZone } from './employeeMemoryView'
 
 /** Open this long without a fix, the user hears about it once, and never again for the same issue. */
 const ISSUE_ESCALATE_AFTER_MS = 3 * 24 * 60 * 60 * 1000
@@ -264,6 +264,19 @@ export class EmployeeService {
     issues(namespace: string, id: string, status?: 'open' | 'closed'): StoredEmployeeIssue[] {
         this.get(namespace, id)
         return this.store.employees.issues(namespace, id, status)
+    }
+
+    /** The workbench overview: every employee's counts and newest memories, in a fixed number of queries. */
+    overview(namespace: string): EmployeeOverview {
+        const now = this.now()
+        const employees = this.store.employees.overview(namespace, (timezone) => startOfDayInZone(now, timezone))
+        return {
+            employees,
+            summary: {
+                memoryCount: employees.reduce((sum, row) => sum + row.memoryCount, 0),
+                memoryNewToday: employees.reduce((sum, row) => sum + row.memoryNewToday, 0)
+            }
+        }
     }
 
     /** What the web's memory tab shows: the MEMORY.md snapshot (the diff baseline) and the employee's own memories. */
@@ -899,6 +912,7 @@ export class EmployeeService {
             const stat = await this.host.fs.stat(employee.machineId, { home: employee.homePath, path: entry.path })
             const content = stat.exists ? line : `# 运行日志 ${dayInZone(this.now(), employee.timezone)} · 会话 ${sessionId.slice(0, 8)}\n\n${line}`
             await this.host.fs.write(employee.machineId, { home: employee.homePath, path: entry.path, content, append: stat.exists })
+            this.store.employees.touchLog(employee.id, namespace, this.now())
             return true
         } catch {
             return false

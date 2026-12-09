@@ -86,6 +86,13 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
         return c.json({ employees: ctx.employees.list(c.get('namespace')) })
     })
 
+    /** The workbench overview: one row per employee with log, inbox, issue and memory counts. Before /employees/:id. */
+    app.get('/employees/overview', (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        return c.json(ctx.employees.overview(c.get('namespace')))
+    })
+
     app.post('/employees', async (c) => {
         const ctx = withEmployees(c)
         if (ctx instanceof Response) return ctx

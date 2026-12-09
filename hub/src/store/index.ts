@@ -16,7 +16,7 @@ import { ReviewLoopStore } from './reviewLoopStore'
 import { MemoryStore } from './memoryStore'
 import { MEMORY_ADDED_COLUMNS, MEMORY_SCHEMA_SQL } from './memories'
 import { EmployeeStore } from './employeeStore'
-import { EMPLOYEE_SCHEMA_SQL } from './employees'
+import { EMPLOYEE_ADDED_COLUMNS, EMPLOYEE_SCHEMA_SQL } from './employees'
 import { GUARD_SCHEMA_SQL, GuardStore } from './guardStore'
 import { HANDOFF_SCHEMA_SQL, HandoffExportStore } from './handoffExportStore'
 import { MessageClassStore } from './messageClassStore'
@@ -211,6 +211,7 @@ export class Store {
         this.ensureGroupMessageColumnsPresent()
         this.ensureGroupColumnsPresent()
         this.ensureMemoryColumnsPresent()
+        this.ensureEmployeeColumnsPresent()
         this.mergeSessionTasksIntoGroups()
     }
 
@@ -1566,6 +1567,13 @@ export class Store {
 
     private ensureMemoryColumnsPresent(): void {
         for (const { table, column, type } of MEMORY_ADDED_COLUMNS) {
+            const columns = new Set((this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((row) => row.name))
+            if (columns.size > 0 && !columns.has(column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+        }
+    }
+
+    private ensureEmployeeColumnsPresent(): void {
+        for (const { table, column, type } of EMPLOYEE_ADDED_COLUMNS) {
             const columns = new Set((this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((row) => row.name))
             if (columns.size > 0 && !columns.has(column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
         }
