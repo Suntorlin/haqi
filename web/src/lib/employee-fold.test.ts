@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Employee, SessionSummary, TaskView } from '@/types/api'
-import { attentionFirst, canExpandFamily, familyOnline, familyRows, foldEmployeeSessions, isEmployeeStub, isFamilyExpanded } from './employee-fold'
+import { attentionFirst, canExpandFamily, familyOnline, familyRows, foldEmployeeSessions, isEmployeeStub, isFamilyExpanded, sessionOrbSeed } from './employee-fold'
 
 function employee(overrides: Partial<Employee> = {}): Employee {
     return {
@@ -192,5 +192,16 @@ describe('familyRows', () => {
         expect(familyOnline(family.parent, family)).toBe(true)
         const other = session('other', { employeeId: null })
         expect(attentionFirst([other, family.parent], fold.families).map((s) => s.id)).toEqual(['main', 'other'])
+    })
+})
+
+describe('sessionOrbSeed', () => {
+    const staff = [{ id: 'emp-1', mainSessionId: 'main-1' }, { id: 'emp-2', mainSessionId: null }]
+    it('gives an employee main session the employee id, so the employee has one colour everywhere', () => {
+        expect(sessionOrbSeed('main-1', staff)).toBe('emp-1')
+    })
+    it('keeps the session id for other sessions', () => {
+        expect(sessionOrbSeed('clone-9', staff)).toBe('clone-9')
+        expect(sessionOrbSeed('main-1', [])).toBe('main-1')
     })
 })

@@ -79,6 +79,14 @@ export function isEmployeeStub(sessionId: string): boolean {
     return sessionId.startsWith(EMPLOYEE_STUB_PREFIX)
 }
 
+/**
+ * The orb seed of a session: an employee's main session takes the employee id, so the employee has one colour
+ * everywhere (session list, chat header, workbench, employee page). Other sessions keep their own id.
+ */
+export function sessionOrbSeed(sessionId: string, employees: readonly Pick<Employee, 'id' | 'mainSessionId'>[]): string {
+    return employees.find((employee) => employee.mainSessionId === sessionId)?.id ?? sessionId
+}
+
 export function employeeIdOfSession(session: SessionSummary): string | null {
     const direct = session.metadata?.employeeId
     if (direct) return direct

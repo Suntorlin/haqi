@@ -1,4 +1,8 @@
-import { useMemo, type CSSProperties } from 'react'
+import { useContext, useMemo, type CSSProperties } from 'react'
+import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query'
+import { queryKeys } from '@/lib/query-keys'
+import { sessionOrbSeed } from '@/lib/employee-fold'
+import type { Employee } from '@/types/api'
 import { CountBadge, DotBadge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
@@ -111,6 +115,17 @@ const RING_BACKGROUNDS: Record<Exclude<AvatarRing, null>, string> = {
     seen: 'var(--social-border)'
 }
 
+const NO_EMPLOYEES: Employee[] = []
+// Avatars outside a provider (isolated tests, previews) read an empty cache instead of throwing.
+const EMPTY_CLIENT = new QueryClient()
+
+/** The employees already in the query cache (never fetches); empty outside a QueryClientProvider. */
+function useCachedEmployees(): readonly Employee[] {
+    const client = useContext(QueryClientContext)
+    const { data } = useQuery<{ employees: Employee[] }>({ queryKey: queryKeys.employees, enabled: false }, client ?? EMPTY_CLIENT)
+    return data?.employees ?? NO_EMPLOYEES
+}
+
 /**
  * Session avatar: an orb wrapped Instagram-style. The ring is the only status signal (live / pending /
  * seen); offline sessions fade. The outer box size never changes, so rows stay aligned, and pending
@@ -119,6 +134,8 @@ const RING_BACKGROUNDS: Record<Exclude<AvatarRing, null>, string> = {
 export function SessionAvatar(props: {
     session: Pick<SessionLike, 'id'>
     size: number
+    /** Orb seed; defaults to the session id. An employee's main session passes the employee id (W9). */
+    seed?: string
     ring?: AvatarRing
     badgeCount?: number
     /** Finished while you were elsewhere: a small dot (a pending-approval counter takes its place). */
@@ -127,6 +144,8 @@ export function SessionAvatar(props: {
     className?: string
 }) {
     const { size } = props
+    const employees = useCachedEmployees()
+    const seed = props.seed ?? sessionOrbSeed(props.session.id, employees)
     const ring = props.ring ?? null
     const ringWidth = ring === 'seen' ? 1 : Math.max(2, Math.round(size * 0.04))
     const gap = ring ? Math.max(2, Math.round(size * 0.05)) : 0
@@ -142,7 +161,7 @@ export function SessionAvatar(props: {
                 </>
             ) : null}
             <Orb
-                seed={props.session.id}
+                seed={seed}
                 size={size - inset * 2}
                 muted={props.muted}
                 className="absolute"
