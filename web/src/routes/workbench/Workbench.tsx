@@ -1,3 +1,4 @@
+import { FitLine } from '@/components/ui/FitText'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ApiClient } from '@/api/client'
 import { BottomSheet } from '@/components/mobile/BottomSheet'
@@ -64,7 +65,7 @@ export function WorkbenchSubtitle(props: { model: WorkbenchModel }) {
     return (
         <span className="inline-flex min-w-0 items-center gap-1">
             {need > 0 ? <NeedText>{t('workbench.summary.need', { n: need })}</NeedText> : <span>{t('workbench.summary.none')}</span>}
-            <span className="truncate">{t('workbench.summary.rest', { running: count('running'), done: count('done') })}</span>
+            <FitLine text={t('workbench.summary.rest', { running: count('running'), done: count('done') })} />
         </span>
     )
 }
