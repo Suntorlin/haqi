@@ -3138,7 +3138,7 @@ export default function GroupDetailPage() {
         if (isMobileLayout) {
             return (
                 <div
-                    className="social-bar relative z-10 shrink-0 border-t border-[var(--social-border)]"
+                    className="social-bar social-bar-hairline relative z-10 shrink-0"
                     style={{ paddingBottom: 'max(var(--safe-bottom), 0.5rem)' }}
                 >
                     <form onSubmit={submit} className="relative mx-auto w-full max-w-content">
