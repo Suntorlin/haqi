@@ -53,6 +53,8 @@ function LiveRing(props: { live: boolean; size: number; children: React.ReactNod
  */
 export function EmployeeFace(props: {
     employee: Employee | null
+    /** The employee id when the employee row is not loaded yet (overview rows); the orb stays the same. */
+    seed?: string
     size: number
     live?: boolean
     need?: number
@@ -60,8 +62,9 @@ export function EmployeeFace(props: {
     className?: string
 }) {
     const inner = props.live ? props.size - 2 * (Math.max(2, Math.round(props.size * 0.04)) + Math.max(2, Math.round(props.size * 0.05))) : props.size
-    const face = props.employee ? (
-        <Orb seed={props.employee.id} size={inner} muted={props.muted} />
+    const seed = props.employee?.id ?? props.seed
+    const face = seed ? (
+        <Orb seed={seed} size={inner} muted={props.muted} />
     ) : (
         <span
             className={cn(
