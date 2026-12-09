@@ -561,7 +561,7 @@ function SessionPickRow(props: { session: SessionSummary; disabled: boolean; onP
             type="button"
             disabled={props.disabled}
             onClick={props.onPick}
-            className="social-pressable flex min-h-[56px] w-full items-center gap-3 px-4 py-2 text-left disabled:opacity-50 [&+&]:border-t [&+&]:border-[var(--social-border)]"
+            className="social-pressable flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left disabled:opacity-50 [&+&]:border-t [&+&]:border-[var(--social-divider)]"
         >
             <SessionAvatar session={session} size={36} muted={!session.active} />
             <span className="min-w-0 flex-1">
@@ -716,12 +716,12 @@ function MemberRow(props: {
     })
 
     return (
-        <div className="flex items-center gap-1 pr-2 [&+&]:border-t [&+&]:border-[var(--social-border)]">
+        <div className="flex items-center gap-1 pr-2 [&+&]:border-t [&+&]:border-[var(--social-divider)]">
             <button
                 type="button"
                 {...longPressHandlers}
                 disabled={!hasSession}
-                className="social-pressable flex min-w-0 flex-1 select-none items-center gap-3 py-2 pl-4 pr-1 text-left"
+                className="social-pressable flex min-h-[52px] min-w-0 flex-1 select-none items-center gap-3 py-1.5 pl-4 pr-1 text-left"
                 style={{ WebkitTouchCallout: 'none' }}
             >
                 <SessionAvatar
@@ -857,7 +857,7 @@ function GroupInfoSheet(props: {
                     disabled={props.isPending}
                     className={cn(
                         'social-pressable flex w-full items-center gap-3 px-4 py-2 text-left disabled:opacity-50',
-                        props.members.length > 0 ? 'border-t border-[var(--social-border)]' : ''
+                        props.members.length > 0 ? 'border-t border-[var(--social-divider)]' : ''
                     )}
                 >
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--social-muted)] text-[var(--social-fg)]">

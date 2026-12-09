@@ -81,7 +81,7 @@ function SessionPicker(props: {
                             leading={<SearchIcon className="h-4 w-4" />}
                         />
                     </div>
-                    <div className="max-h-64 overflow-y-auto border-t border-[var(--social-border)]">
+                    <div className="max-h-64 overflow-y-auto border-t border-[var(--social-divider)]">
                         {candidates.length === 0 ? (
                             <EmptyState title={t('loops.create.noMatch')} />
                         ) : candidates.map((session) => (
@@ -93,7 +93,7 @@ function SessionPicker(props: {
                                     setOpen(false)
                                 }}
                                 aria-current={session.id === props.selectedId ? 'true' : undefined}
-                                className="social-pressable flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left aria-[current=true]:bg-[var(--social-muted)]"
+                                className="social-pressable flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left aria-[current=true]:bg-[var(--social-muted)]"
                             >
                                 <SessionAvatar session={session} size={28} muted={!session.active} />
                                 <span className="min-w-0 flex-1">
@@ -199,7 +199,7 @@ export function CreateLoopModal({ open, onClose, onSubmit, sessions }: CreateLoo
                 </div>
 
                 <SheetSection>
-                    <div className="flex min-h-[48px] items-center gap-3 px-4 py-2">
+                    <div className="flex min-h-[52px] items-center gap-3 px-4 py-2">
                         <label htmlFor={maxRoundsId} className="flex-1 text-body text-[var(--social-fg)]">{t('loops.create.maxRounds')}</label>
                         <TextField
                             id={maxRoundsId}
