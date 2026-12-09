@@ -11,20 +11,20 @@ const ov = (employeeId: string, patch: Partial<EmployeeOverviewRow> = {}): Emplo
 })
 
 describe('loadRows', () => {
-    it('sorts by "needs you", then the quietest first; hides retired, puts unassigned then paused last', () => {
+    it('sorts by "needs you", then in progress, then clones running, then the most recent first; hides retired, puts unassigned then paused last', () => {
         const model: WorkbenchModel = {
-            items: [item('a', 'need', 100), item('b', 'need', 50), item('b', 'need', 60), item('c', 'running', 300), item('d', 'running', 200), item(null, 'running', 10)],
+            items: [item('a', 'need', 100), item('b', 'need', 50), item('b', 'need', 60), item('c', 'running', 300), item('d', 'running', 200), item('e', 'running', 100), item('e', 'running', 110), item(null, 'running', 10)],
             stale: 0,
-            liveClones: new Map()
+            liveClones: new Map([['f', [{}] as never]])
         }
-        const employees = [emp('a'), emp('b'), emp('c'), emp('d'), emp('p'), emp('r')]
+        const employees = [emp('a'), emp('b'), emp('c'), emp('d'), emp('e'), emp('f'), emp('p'), emp('r')]
         const overviewById = new Map([
             ['p', ov('p', { status: 'paused' })],
             ['r', ov('r', { status: 'retired' })],
             ['c', ov('c', { lastLogAt: 400 })]
         ])
         const rows = loadRows({ model, employees, overviewById })
-        expect(rows.map((row) => row.ownerId)).toEqual(['b', 'a', 'd', 'c', null, 'p'])
+        expect(rows.map((row) => row.ownerId)).toEqual(['b', 'a', 'e', 'c', 'd', 'f', null, 'p'])
         expect(rows.find((row) => row.ownerId === 'c')?.lastAt).toBe(400)
         expect(rows.find((row) => row.ownerId === 'p')?.paused).toBe(true)
         expect(rows.find((row) => row.ownerId === 'p')?.lastAt).toBeNull()
@@ -70,6 +70,13 @@ describe('employeeOffline', () => {
     it('is online while the main session or a clone is live, like the session list', () => {
         expect(employeeOffline('e1', data({ mainActive: true }))).toBe(false)
         expect(employeeOffline('e1', data({ mainActive: false, clones: 1 }))).toBe(false)
+    })
+    it('counts any live session tagged with the employee, not only the registered main session', () => {
+        const d = data({ mainActive: false })
+        d.sessions = [{ id: 'main', active: false }, { id: 'other', active: true, metadata: { tags: ['employee:e1'] } }] as never
+        expect(employeeOffline('e1', d)).toBe(false)
+        d.sessions = [{ id: 'other', active: false, metadata: { employeeId: 'e1' } }] as never
+        expect(employeeOffline('e1', d)).toBe(true)
     })
     it('is offline with nothing live, and always when paused', () => {
         expect(employeeOffline('e1', data({ mainActive: false }))).toBe(true)

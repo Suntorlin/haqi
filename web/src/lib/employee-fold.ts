@@ -94,6 +94,19 @@ export function employeeIdOfSession(session: SessionSummary): string | null {
     return tag ? tag.slice('employee:'.length) : null
 }
 
+/**
+ * Whether an employee shows as offline (grey orb) everywhere: not on duty (paused or retired), or no live session under
+ * its name. Every session counts: the main session, clones, task sessions and any other session tagged with the employee.
+ */
+export function employeeIsOffline(
+    employee: Pick<Employee, 'id' | 'mainSessionId'> & { status?: Employee['status'] },
+    sessions: readonly Pick<SessionSummary, 'id' | 'active' | 'metadata'>[],
+    status: Employee['status'] | undefined = employee.status
+): boolean {
+    if (status !== 'active') return true
+    return !sessions.some((session) => session.active && (session.id === employee.mainSessionId || employeeIdOfSession(session as SessionSummary) === employee.id))
+}
+
 function titleOf(session: SessionSummary): string {
     return session.metadata?.name?.trim() ?? ''
 }
