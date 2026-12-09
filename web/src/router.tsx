@@ -40,7 +40,7 @@ import {
 import { PinnedStoriesStrip } from '@/components/mobile/PinnedStoriesStrip'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
 import { TabScreen } from '@/components/mobile/TabScreen'
-import { ChevronRightIcon, FolderIcon, MoreHorizontalIcon, PlusCircleIcon, RecentIcon, TagIcon } from '@/components/mobile/icons'
+import { ChatBubbleIcon, ChevronRightIcon, FolderIcon, MoreHorizontalIcon, PlusCircleIcon, RecentIcon, TagIcon } from '@/components/mobile/icons'
 import { tagChipClass } from '@/components/ui/tagChip'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
 import { GroupAvatar, Orb, PairAvatar } from '@/components/mobile/SessionAvatar'
@@ -116,6 +116,9 @@ import { useSessionPin, useSessionSnooze } from '@/hooks/mutations/useSessionPin
 import { useArchiveSession } from '@/hooks/mutations/useArchiveSession'
 import { SessionDockLayout } from '@/components/SessionDockLayout'
 import { GroupInfoPanelContext } from '@/routes/groups/group-info'
+import { useWorkbenchData } from '@/routes/workbench/Workbench'
+import { WorkbenchDesktopList, WorkbenchMobile, WorkbenchOverviewPane, useWorkbenchState } from '@/routes/workbench/WorkbenchScreen'
+import type { WorkItem } from '@/routes/workbench/model'
 import ScheduledListPage from '@/routes/scheduled/index'
 import EmployeesListPage from '@/routes/employees/index'
 import { useGroups } from '@/hooks/queries/useGroups'
@@ -1126,6 +1129,10 @@ function GroupsLayout() {
     const { tasks } = useTasks(api)
     const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks])
     const { createTask } = useTaskActions(api)
+    // The task tab is the workbench; the old group list (chats included) stays one tap away.
+    const workbench = useWorkbenchData(api)
+    const workbenchState = useWorkbenchState()
+    const [groupList, setGroupList] = useState(false)
 
     const groupMatch = matchRoute({ to: '/groups/$groupId', fuzzy: true })
     const selectedGroupId = groupMatch ? groupMatch.groupId : null
@@ -1167,8 +1174,8 @@ function GroupsLayout() {
     }, [isGroupsIndex, desktopSidebarHidden, setDesktopSidebarHidden])
 
     useEffect(() => {
-        // Desktop opens the first group next to the list; on phones the list itself is the page.
-        if (isMobileLayout || !isGroupsIndex || isLoading || groups.length === 0) {
+        // In the group list, desktop opens the first group next to the list; the workbench shows its overview there.
+        if (!groupList || isMobileLayout || !isGroupsIndex || isLoading || groups.length === 0) {
             return
         }
         const firstGroupId = groups[0]?.group.id
@@ -1180,7 +1187,7 @@ function GroupsLayout() {
             params: { groupId: firstGroupId },
             replace: true
         })
-    }, [groups, isGroupsIndex, isLoading, isMobileLayout, navigate])
+    }, [groupList, groups, isGroupsIndex, isLoading, isMobileLayout, navigate])
 
     const handleOpenGroupActions = (groupId: string, point: { x: number; y: number }) => {
         setActionGroupId(groupId)
@@ -1302,11 +1309,37 @@ function GroupsLayout() {
         title: t('mobile.tab.groups'),
         subtitle: t('mobile.groups.summary', { n: visibleGroups.length, m: totalMemberCount }),
         actions: (
-            <IconButton className="text-[var(--social-fg)]" label={t('mobile.groups.new')} onClick={() => setShowCreateModal(true)}>
-                <PlusCircleIcon className="h-[24px] w-[24px]" />
-            </IconButton>
+            <>
+                <IconButton className="text-[var(--social-fg)]" label="回到工作台" variant="muted" onClick={() => setGroupList(false)}>
+                    <ChatBubbleIcon className="h-[22px] w-[22px]" />
+                </IconButton>
+                <IconButton className="text-[var(--social-fg)]" label={t('mobile.groups.new')} onClick={() => setShowCreateModal(true)}>
+                    <PlusCircleIcon className="h-[24px] w-[24px]" />
+                </IconButton>
+            </>
         )
     }
+    const workbenchActions = (
+        <>
+            <IconButton className="text-[var(--social-fg)]" label="群聊列表" onClick={() => setGroupList(true)}>
+                <ChatBubbleIcon className="h-[22px] w-[22px]" />
+            </IconButton>
+            <IconButton className="text-[var(--social-fg)]" label="派新任务" onClick={() => setShowCreateModal(true)}>
+                <PlusCircleIcon className="h-[24px] w-[24px]" />
+            </IconButton>
+        </>
+    )
+    // A thing opens its task (the task's group) or its session; on phones a decision opens as a sheet first.
+    const openWork = (item: WorkItem) => {
+        if (isMobileLayout && item.kind === 'decision') {
+            workbenchState.setSheet(item)
+        } else if (item.taskId) {
+            navigate({ to: '/groups/$groupId', params: { groupId: item.taskId } })
+        } else if (item.sessionId) {
+            navigate({ to: '/sessions/$sessionId', params: { sessionId: item.sessionId } })
+        }
+    }
+    const workbenchSelectedId = selectedGroupId ? `task:${selectedGroupId}` : null
     const listHeader = <MobilePageHeader {...listHeaderProps} />
     const listBody = (
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -1378,6 +1411,9 @@ function GroupsLayout() {
     const groupInfoLabel = t('groups.info.title')
 
     if (isMobileLayout) {
+        if (isGroupsIndex && !groupList) {
+            return <WorkbenchMobile data={workbench} state={workbenchState} onOpen={openWork} actions={workbenchActions} overlays={groupModals} />
+        }
         if (isGroupsIndex) {
             return (
                 <TabScreen tab="groups" {...listHeaderProps} scroll={false} overlays={groupModals}>
@@ -1415,14 +1451,18 @@ function GroupsLayout() {
             <DesktopSplitView
                 listVisible={showDesktopSidebar}
                 onToggleList={toggleDesktopSidebar}
-                list={(
+                list={groupList ? (
                     <>
                         {listHeader}
                         {listBody}
                     </>
+                ) : (
+                    <WorkbenchDesktopList data={workbench} state={workbenchState} onOpen={openWork} actions={workbenchActions} selectedId={workbenchSelectedId} />
                 )}
             >
-                {isGroupsIndex ? (
+                {isGroupsIndex && !groupList ? (
+                    <WorkbenchOverviewPane data={workbench} state={workbenchState} onOpen={openWork} />
+                ) : isGroupsIndex ? (
                     !isLoading && groups.length === 0 ? null : (
                         <DesktopEmptyState
                             title={t('desktop.groups.pick')}

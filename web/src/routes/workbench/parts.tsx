@@ -1,0 +1,61 @@
+import { CountBadge } from '@/components/ui/badge'
+import { UsersIcon } from '@/components/mobile/icons'
+import { cn } from '@/lib/utils'
+import type { Employee } from '@/types/api'
+
+/** Who the list is filtered to: one employee, or the work no employee owns (null id). */
+export type Owner = { ownerId: string | null } | null
+
+export const UNASSIGNED = '未指派'
+
+export function ownerName(ownerId: string | null, employees: Map<string, Employee>): string {
+    if (!ownerId) return UNASSIGNED
+    return employees.get(ownerId)?.name ?? ownerId
+}
+
+/** A neutral ring that turns while the work thinks (the only "running" signal). */
+function LiveRing(props: { live: boolean; size: number; children: React.ReactNode }) {
+    if (!props.live) return <>{props.children}</>
+    const ring = Math.max(2, Math.round(props.size * 0.04))
+    const gap = Math.max(2, Math.round(props.size * 0.05))
+    return (
+        <span className="relative inline-flex shrink-0" style={{ padding: ring + gap }}>
+            <span className="social-ring-live absolute inset-0 rounded-full" style={{ background: 'var(--ring-live)' }} aria-hidden="true" />
+            <span className="absolute rounded-full bg-[var(--social-canvas)]" style={{ inset: ring }} aria-hidden="true" />
+            <span className="relative inline-flex">{props.children}</span>
+        </span>
+    )
+}
+
+/**
+ * An employee's face: the real emoji on a muted disc (the session list's employee row look). Running work turns the
+ * neutral ring; questions that wait on the user are a caution count on the corner; nothing in hand is muted.
+ */
+export function EmployeeFace(props: {
+    employee: Employee | null
+    size: number
+    live?: boolean
+    need?: number
+    muted?: boolean
+    className?: string
+}) {
+    const inner = props.live ? props.size - 2 * (Math.max(2, Math.round(props.size * 0.04)) + Math.max(2, Math.round(props.size * 0.05))) : props.size
+    const face = (
+        <span
+            className={cn(
+                'flex shrink-0 items-center justify-center rounded-full bg-[var(--social-muted)] text-[var(--social-fg-muted)]',
+                props.muted && 'opacity-60'
+            )}
+            style={{ width: inner, height: inner, fontSize: Math.round(inner * 0.5) }}
+            aria-hidden="true"
+        >
+            {props.employee ? (props.employee.emoji ?? '👤') : <UsersIcon className="h-1/2 w-1/2" />}
+        </span>
+    )
+    return (
+        <span className={cn('relative inline-flex shrink-0', props.className)}>
+            <LiveRing live={Boolean(props.live)} size={props.size}>{face}</LiveRing>
+            {props.need ? <CountBadge count={props.need} className="absolute -right-1 -top-1" /> : null}
+        </span>
+    )
+}
