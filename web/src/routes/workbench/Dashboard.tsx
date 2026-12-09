@@ -447,7 +447,7 @@ function MemorySection(props: { data: WorkbenchData }) {
                         >
                             <EmployeeFace employee={props.data.employeesById.get(memory.employeeId) ?? null} seed={memory.employeeId} size={44} muted={employeeOffline(memory.employeeId, props.data)} />
                             <span className="min-w-0 flex-1">
-                                <FitText kind="preview" lines={2} text={memory.text} className="block text-body text-[var(--social-fg)]" />
+                                <FitText kind="preview" lines={2} text={memory.text} className="text-body text-[var(--social-fg)]" />
                                 <span className="block text-caption tabular-nums text-[var(--social-fg-muted)]">{nameOf(memory.employeeId, memory.name)} · {formatRelativeTime(memory.createdAt, t)}</span>
                             </span>
                             <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--social-fg-subtle)]" />
