@@ -13,6 +13,7 @@ import { parseUnifiedDiff } from '@/lib/gitDiff'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { PermissionFooter } from '@/components/ToolCard/PermissionFooter'
 import { isAskUserQuestionToolName } from '@/components/ToolCard/askUserQuestion'
+import { countQuestionToolQuestions } from '@/components/ToolCard/questionTools'
 import { getExitPlanText, isExitPlanToolName } from '@/components/ToolCard/exitPlanMode'
 import { isRequestUserInputToolName } from '@/components/ToolCard/requestUserInput'
 import { getToolPresentation, type Translate } from '@/components/ToolCard/knownTools'
@@ -1107,7 +1108,7 @@ function ToolCardInner(props: ToolCardProps) {
                             className="mt-3 flex min-h-11 w-full items-center gap-2 rounded-2xl bg-[var(--social-surface)] px-3 py-2 text-left text-footnote text-[var(--social-fg)] shadow-[var(--shadow-card)]"
                         >
                             <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--social-warning)]" aria-hidden="true" />
-                            <span className="flex-1">{t('tool.questionOverlay.inlinePending', { n: 1 })}</span>
+                            <span className="flex-1">{t('tool.questionOverlay.inlinePending', { n: Math.max(countQuestionToolQuestions(props.block.tool), 1) })}</span>
                             <ChevronRightIcon className="h-4 w-4 text-[var(--social-fg-muted)]" />
                         </button>)
                     ) : (

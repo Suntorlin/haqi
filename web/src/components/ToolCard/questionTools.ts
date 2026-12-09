@@ -199,6 +199,11 @@ export function buildQuestionToolModel(tool: ChatToolCall): QuestionToolModel | 
 }
 
 /** Nothing is picked at first: a pre-picked option gets sent as an answer the user never gave. */
+/** How many questions one question tool asks. The inline row and the folded pill both show this number. */
+export function countQuestionToolQuestions(tool: ChatToolCall): number {
+    return buildQuestionToolModel(tool)?.questions.length ?? 0
+}
+
 export function buildInitialQuestionOverlayState(_question: QuestionToolQuestion): QuestionOverlayState {
     return {
         selectedOptionIds: [],

@@ -9,6 +9,7 @@ import {
     QuestionToolOverlay,
     resetQuestionToolOverlayDraftsForTest
 } from '@/components/ToolCard/QuestionToolOverlay'
+import { countQuestionToolQuestions } from '@/components/ToolCard/questionTools'
 
 function renderWithProviders(ui: React.ReactElement) {
     return render(
@@ -182,6 +183,34 @@ describe('QuestionToolOverlay', () => {
         fireEvent.click(screen.getByRole('button', { name: '1 question waiting' }))
 
         expect(screen.getByText('How should we proceed?')).toBeInTheDocument()
+    })
+
+    it('the inline row and the folded pill show the same count: 2 for two questions', () => {
+        const tool = makeTool()
+        const questions = (tool.input as { questions: unknown[] }).questions
+        tool.input = {
+            questions: [
+                questions[0],
+                {
+                    id: 'scope',
+                    header: 'Scope',
+                    question: 'Which parts?',
+                    options: [
+                        { label: 'Web', description: 'Front end' },
+                        { label: 'Hub', description: 'Server' }
+                    ]
+                }
+            ]
+        }
+        // ToolCard's inline row uses this count.
+        expect(countQuestionToolQuestions(tool)).toBe(2)
+
+        const api = { approvePermission: vi.fn(), denyPermission: vi.fn() } as unknown as ApiClient
+        renderWithProviders(
+            <QuestionToolOverlay api={api} sessionId="session-1" tool={tool} disabled={false} onDone={vi.fn()} />
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Fold away' }))
+        expect(screen.getByRole('button', { name: '2 question waiting' })).toBeInTheDocument()
     })
 
     it('folds the card on Escape without aborting the request', () => {
