@@ -1,5 +1,5 @@
 function getProgressColor(progress: number): string {
-    if (progress < 30) return 'var(--app-badge-error-text)'
+    if (progress < 30) return 'var(--social-fg-subtle)'
     if (progress <= 70) return 'var(--app-badge-warning-text)'
     return 'var(--app-badge-success-text)'
 }

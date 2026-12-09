@@ -356,7 +356,7 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
             ) : null}
             <ContextMenuSeparator />
             {props.sessionActive ? (
-                <ContextMenuItem icon={<ArchiveBoxIcon />} label={t('session.action.archive')} destructive onSelect={run(props.onArchive)} />
+                <ContextMenuItem icon={<ArchiveBoxIcon />} label={t('session.action.archive')} onSelect={run(props.onArchive)} />
             ) : (
                 <ContextMenuItem icon={<TrashIcon />} label={t('session.action.delete')} destructive onSelect={run(props.onDelete)} />
             )}

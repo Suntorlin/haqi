@@ -118,7 +118,7 @@ function Legend() {
             <span className="flex items-center gap-2"><LevelIcon level="experience" className="h-3.5 w-3.5 text-[var(--social-fg)]" />{levelLabel('experience', t)}</span>
             <span className="flex items-center gap-2"><LevelIcon level="fact" className="h-3.5 w-3.5 text-[var(--social-fg)]" />{levelLabel('fact', t)}</span>
             <span className="flex items-center gap-2"><span className="h-3 w-5 rounded-full border border-dashed border-[var(--social-warning)]" />{t('memoryPage.status.pending')}</span>
-            <span className="flex items-center gap-2"><span className="h-px w-5 bg-[var(--social-danger)]" />{t('memoryPage.graph.conflict')}</span>
+            <span className="flex items-center gap-2"><span className="h-px w-5 bg-[var(--social-warning)]" />{t('memoryPage.graph.conflict')}</span>
         </div>
     )
 }
@@ -192,7 +192,7 @@ function GraphCanvas(props: { memories: MemoryItem[]; links: MemoryLink[]; onOpe
                 targetHandle: 'r',
                 type: 'straight',
                 animated: true,
-                style: { stroke: 'var(--social-danger)', strokeWidth: 1.5, opacity: off ? 0.12 : 1 }
+                style: { stroke: 'var(--social-warning)', strokeWidth: 1.5, opacity: off ? 0.12 : 1 }
             })
         }
         return list

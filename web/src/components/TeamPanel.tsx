@@ -16,7 +16,7 @@ const ROW_ACTION_CLASS = "relative h-8 px-3 text-caption before:absolute before:
 
 function memberStatusDot(status?: string): string {
     if (status === 'active') return 'bg-[var(--app-badge-success-text)]'
-    if (status === 'shutdown') return 'bg-[var(--app-badge-error-text)]'
+    if (status === 'shutdown') return 'bg-[var(--social-fg-subtle)]'
     return 'bg-[var(--social-fg-subtle)]'
 }
 
