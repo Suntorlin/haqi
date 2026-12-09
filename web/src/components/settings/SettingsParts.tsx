@@ -1,7 +1,7 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { BottomSheet, SheetOption, SheetSection } from '@/components/mobile/BottomSheet'
 import { ContextMenu, ContextMenuItem } from '@/components/mobile/ContextMenu'
-import { CheckIcon, ChevronDownIcon } from '@/components/mobile/icons'
+import { CheckIcon } from '@/components/mobile/icons'
 import { FieldHint } from '@/components/ui/FormControls'
 import { ListGroup, ListRow } from '@/components/ui/ListRow'
 import { Switch } from '@/components/ui/Switch'
@@ -13,37 +13,12 @@ import { InfoTip } from '@/components/ui/InfoTip'
 // Spaces .s-section-label: footnote, secondary, sentence case, on the K1 keyline (the card edge).
 const BLOCK_TITLE_CLASS = 'flex items-center gap-1 text-footnote text-[var(--social-fg-muted)]'
 
-/** Collapsible top-level group of the settings page: header row + stacked blocks. */
-export function SettingsGroup(props: {
-    title: string
-    /** Kept for callers; not shown (Spaces 13.5: no description lines under titles). */
-    description?: string
-    isExpanded: boolean
-    onToggle: () => void
-    children: ReactNode
-}) {
-    const contentId = useId()
-    return (
-        <section className="border-b border-[var(--social-divider)]">
-            <button
-                type="button"
-                onClick={props.onToggle}
-                aria-expanded={props.isExpanded}
-                aria-controls={contentId}
-                className="social-pressable mx-2 flex min-h-[52px] w-[calc(100%-1rem)] items-center gap-3 rounded-2xl px-3 py-3 text-left"
-            >
-                <span className="min-w-0 flex-1 text-headline font-semibold text-[var(--social-fg)]">{props.title}</span>
-                <ChevronDownIcon
-                    className={cn('h-4 w-4 shrink-0 text-[var(--social-fg-subtle)] transition-transform', props.isExpanded && 'rotate-180')}
-                />
-            </button>
-            {props.isExpanded ? (
-                <div id={contentId} className="flex flex-col gap-6 px-5 pb-6 pt-2">
-                    {props.children}
-                </div>
-            ) : null}
-        </section>
-    )
+/**
+ * The content of one settings group (one sub-page of the settings page): stacked blocks on the
+ * page keyline, so their row chevrons end 20px + 16px from the edge (354 on a 390 phone).
+ */
+export function SettingsGroupBody(props: { children: ReactNode }) {
+    return <div className="flex flex-col gap-6 px-5 pb-6 pt-4">{props.children}</div>
 }
 
 /** Grouped rows (ListRow children) under a small caps title, with an optional muted hint below. */
@@ -136,10 +111,13 @@ export function SettingsSwitchRow(props: {
     checked: boolean
     disabled?: boolean
     onCheckedChange: (checked: boolean) => void
+    /** Layout tweaks for a row outside a ListGroup (no side padding inside a card). */
+    className?: string
 }) {
     return (
         <ListRow
             wrap
+            className={props.className}
             title={<TitleWithTip title={props.title} tip={props.subtitle} />}
             subtitle={props.status}
             trailing={

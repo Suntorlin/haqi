@@ -1878,10 +1878,23 @@ const newSessionRoute = createRoute({
     component: NewSessionPage,
 })
 
+/** The settings page reads the open group from the child route and lays the page out itself. */
 const settingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings',
     component: SettingsPage,
+})
+
+const settingsIndexRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: '/',
+    component: () => null,
+})
+
+const settingsGroupRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: '$group',
+    component: () => null,
 })
 
 const memoryRoute = createRoute({
@@ -2015,7 +2028,10 @@ export const routeTree = rootRoute.addChildren([
     galleryRoute.addChildren([
         galleryDetailRoute,
     ]),
-    settingsRoute,
+    settingsRoute.addChildren([
+        settingsIndexRoute,
+        settingsGroupRoute,
+    ]),
 ])
 
 type RouterHistory = Parameters<typeof createRouter>[0]['history']

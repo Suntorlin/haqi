@@ -29,6 +29,12 @@ import { queryKeys } from '@/lib/query-keys'
 import { PROTOCOL_VERSION } from '@hapi/protocol'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
 import { TabScreen } from '@/components/mobile/TabScreen'
+import { SubPageHeader } from '@/components/mobile/SubPageHeader'
+import { DesktopSplitView } from '@/components/mobile/DesktopSplitView'
+import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
+import { ListGroup, ListRow } from '@/components/ui/ListRow'
+import { useSessionSidebarVisibility } from '@/hooks/useSessionSidebarVisibility'
+import { useNavigate, useParams } from '@tanstack/react-router'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import type { CodexCredentialProfile, CodexCredentialStateResponse } from '@/types/api'
 import { Badge } from '@/components/ui/badge'
@@ -40,7 +46,7 @@ import { DIALOG_INPUT_CLASS } from '@/components/RenameSessionDialog'
 import {
     SettingsBlock,
     SettingsCard,
-    SettingsGroup,
+    SettingsGroupBody,
     SettingsNotice,
     SettingsPanel,
     SettingsSelectRow,
@@ -64,61 +70,16 @@ const codexSendModes = ['direct', 'queue'] as const
 const sessionReopenPositionModes: SessionReopenPositionPreference[] = ['bottom', 'restore', 'bottom-if-unread']
 const imageUploadCompressionLevels: ImageUploadCompressionLevel[] = ['light', 'balanced', 'aggressive']
 const imageUploadCompressionTargetSizes: ImageUploadCompressionTargetSize[] = ['auto', '500kb', '1mb', '2mb', '5mb']
-const SETTINGS_GROUP_EXPANDED_STORAGE_KEY = 'hapi-settings-group-expanded-v1'
+/** The groups of the settings page, in list order. Each is one row of the first page and one sub-page. */
+export const SETTINGS_GROUPS = ['claudeAccounts', 'machines', 'general', 'interaction', 'dataDiagnostics', 'about'] as const
+export type SettingsGroupKey = typeof SETTINGS_GROUPS[number]
 
-type SettingsGroupExpandedState = {
-    claudeAccounts: boolean
-    machines: boolean
-    general: boolean
-    interaction: boolean
-    dataDiagnostics: boolean
-    about: boolean
+function isSettingsGroupKey(value: unknown): value is SettingsGroupKey {
+    return typeof value === 'string' && (SETTINGS_GROUPS as readonly string[]).includes(value)
 }
 
-function getDefaultSettingsGroupExpandedState(): SettingsGroupExpandedState {
-    return {
-        claudeAccounts: false,
-        machines: false,
-        general: true,
-        interaction: true,
-        dataDiagnostics: false,
-        about: false
-    }
-}
-
-function readSettingsGroupExpandedState(): SettingsGroupExpandedState {
-    if (typeof window === 'undefined') {
-        return getDefaultSettingsGroupExpandedState()
-    }
-    const defaults = getDefaultSettingsGroupExpandedState()
-    try {
-        const rawValue = window.localStorage.getItem(SETTINGS_GROUP_EXPANDED_STORAGE_KEY)
-        if (!rawValue) {
-            return defaults
-        }
-        const parsed = JSON.parse(rawValue)
-        if (!parsed || typeof parsed !== 'object') {
-            return defaults
-        }
-        return {
-            claudeAccounts: typeof parsed.claudeAccounts === 'boolean' ? parsed.claudeAccounts : defaults.claudeAccounts,
-            machines: typeof parsed.machines === 'boolean' ? parsed.machines : defaults.machines,
-            general: typeof parsed.general === 'boolean' ? parsed.general : defaults.general,
-            interaction: typeof parsed.interaction === 'boolean' ? parsed.interaction : defaults.interaction,
-            dataDiagnostics: typeof parsed.dataDiagnostics === 'boolean' ? parsed.dataDiagnostics : defaults.dataDiagnostics,
-            about: typeof parsed.about === 'boolean' ? parsed.about : defaults.about
-        }
-    } catch {
-        return defaults
-    }
-}
-
-function persistSettingsGroupExpandedState(state: SettingsGroupExpandedState) {
-    if (typeof window === 'undefined') {
-        return
-    }
-    window.localStorage.setItem(SETTINGS_GROUP_EXPANDED_STORAGE_KEY, JSON.stringify(state))
-}
+/** The desktop page shows a group at /settings too: the first one people change. */
+const DESKTOP_DEFAULT_GROUP: SettingsGroupKey = 'general'
 
 type TranslationFn = (key: string, params?: Record<string, string | number>) => string
 
@@ -170,12 +131,12 @@ export default function SettingsPage() {
     const { api } = useAppContext()
     const queryClient = useQueryClient()
     const isMobileLayout = useIsMobileLayout()
-    const [groupExpandedState, setGroupExpandedState] = useState<SettingsGroupExpandedState>(() => readSettingsGroupExpandedState())
-    const isClaudeAccountsGroupExpanded = groupExpandedState.claudeAccounts
-    const isGeneralGroupExpanded = groupExpandedState.general
-    const isInteractionGroupExpanded = groupExpandedState.interaction
-    const isDataDiagnosticsGroupExpanded = groupExpandedState.dataDiagnostics
-    const isAboutGroupExpanded = groupExpandedState.about
+    const navigate = useNavigate()
+    const { desktopSidebarHidden, toggleDesktopSidebar } = useSessionSidebarVisibility()
+    const routeParams = useParams({ strict: false }) as { group?: string }
+    const routeGroup = isSettingsGroupKey(routeParams.group) ? routeParams.group : null
+    // Phone: no group is the first page (the list). Desktop: the list stays beside the group.
+    const shownGroup: SettingsGroupKey | null = routeGroup ?? (isMobileLayout ? null : DESKTOP_DEFAULT_GROUP)
     const { fontScale, setFontScale } = useFontScale()
     const { themePreference, setThemePreference } = useThemePreference()
     const { queueInlinePanelMode, setQueueInlinePanelMode } = useQueueInlinePanel()
@@ -404,10 +365,6 @@ export default function SettingsPage() {
         }
     }, [memory, isMemoryDirty])
 
-    useEffect(() => {
-        persistSettingsGroupExpandedState(groupExpandedState)
-    }, [groupExpandedState])
-
     const saveMemoryMutation = useMutation({
         mutationFn: async (content: string) => {
             return await api.updateMemory({ content, updatedBy: 'user:web:settings' })
@@ -575,48 +532,6 @@ export default function SettingsPage() {
         } else {
             window.localStorage.setItem('hapi-voice-lang', language.code)
         }
-    }
-
-    const handleMachinesGroupToggle = () => {
-        setGroupExpandedState((previousState) => ({
-            ...previousState,
-            machines: !previousState.machines
-        }))
-    }
-
-    const handleClaudeAccountsGroupToggle = () => {
-        setGroupExpandedState((previousState) => ({
-            ...previousState,
-            claudeAccounts: !previousState.claudeAccounts
-        }))
-    }
-
-    const handleGeneralGroupToggle = () => {
-        setGroupExpandedState((previousState) => ({
-            ...previousState,
-            general: !previousState.general
-        }))
-    }
-
-    const handleInteractionGroupToggle = () => {
-        setGroupExpandedState((previousState) => ({
-            ...previousState,
-            interaction: !previousState.interaction
-        }))
-    }
-
-    const handleDataDiagnosticsGroupToggle = () => {
-        setGroupExpandedState((previousState) => ({
-            ...previousState,
-            dataDiagnostics: !previousState.dataDiagnostics
-        }))
-    }
-
-    const handleAboutGroupToggle = () => {
-        setGroupExpandedState((previousState) => ({
-            ...previousState,
-            about: !previousState.about
-        }))
     }
 
     const handleReloadMemory = async () => {
@@ -859,32 +774,22 @@ export default function SettingsPage() {
         : t('settings.voice.autoDetect')
 
     // The groups keep their old indentation so this change stays small in the history.
-    const groups = (
+    const groupContent = (
                 <div className="mx-auto w-full max-w-content">
-                    <SettingsGroup
-                        title={t('settings.group.claudeAccounts.title')}
-                        description={t('settings.group.claudeAccounts.description')}
-                        isExpanded={isClaudeAccountsGroupExpanded}
-                        onToggle={handleClaudeAccountsGroupToggle}
-                    >
+                    {shownGroup === 'claudeAccounts' ? (
+                    <SettingsGroupBody>
                         <ClaudeAccountsSettings api={api} machines={machines} />
-                    </SettingsGroup>
+                    </SettingsGroupBody>
+                    ) : null}
 
-                    <SettingsGroup
-                        title={t('settings.group.machines.title')}
-                        description={t('settings.group.machines.description')}
-                        isExpanded={groupExpandedState.machines}
-                        onToggle={handleMachinesGroupToggle}
-                    >
+                    {shownGroup === 'machines' ? (
+                    <SettingsGroupBody>
                         <MachinesSettings api={api} />
-                    </SettingsGroup>
+                    </SettingsGroupBody>
+                    ) : null}
 
-                    <SettingsGroup
-                        title={t('settings.group.general.title')}
-                        description={t('settings.group.general.description')}
-                        isExpanded={isGeneralGroupExpanded}
-                        onToggle={handleGeneralGroupToggle}
-                    >
+                    {shownGroup === 'general' ? (
+                    <SettingsGroupBody>
                         {/* One row named "Language": no group title repeating it (Spaces 12). */}
                         <SettingsBlock>
                             <SettingsSelectRow
@@ -932,14 +837,11 @@ export default function SettingsPage() {
                                 }}
                             />
                         </SettingsBlock>
-                    </SettingsGroup>
+                    </SettingsGroupBody>
+                    ) : null}
 
-                    <SettingsGroup
-                        title={t('settings.group.interaction.title')}
-                        description={t('settings.group.interaction.description')}
-                        isExpanded={isInteractionGroupExpanded}
-                        onToggle={handleInteractionGroupToggle}
-                    >
+                    {shownGroup === 'interaction' ? (
+                    <SettingsGroupBody>
                         <SettingsBlock title={t('settings.behavior.title')} hint={yoloStatusMessage}>
                             <SettingsSwitchRow
                                 title={t('settings.behavior.alwaysYolo')}
@@ -1075,14 +977,11 @@ export default function SettingsPage() {
                                 disabled={experimentalSettingsLoading || toggleExperimentalCodexReportPromptMutation.isPending}
                             />
                         </SettingsBlock>
-                    </SettingsGroup>
+                    </SettingsGroupBody>
+                    ) : null}
 
-                    <SettingsGroup
-                        title={t('settings.group.dataDiagnostics.title')}
-                        description={t('settings.group.dataDiagnostics.description')}
-                        isExpanded={isDataDiagnosticsGroupExpanded}
-                        onToggle={handleDataDiagnosticsGroupToggle}
-                    >
+                    {shownGroup === 'dataDiagnostics' ? (
+                    <SettingsGroupBody>
                         <SettingsPanel title={t('settings.usage.title')} description={t('settings.usage.description')}>
                             <div className="px-4">
                                 <Button
@@ -1436,14 +1335,11 @@ export default function SettingsPage() {
                                 </div>
                             </div>
                         </div>
-                    </SettingsGroup>
+                    </SettingsGroupBody>
+                    ) : null}
 
-                    <SettingsGroup
-                        title={t('settings.group.about.title')}
-                        description={t('settings.group.about.description')}
-                        isExpanded={isAboutGroupExpanded}
-                        onToggle={handleAboutGroupToggle}
-                    >
+                    {shownGroup === 'about' ? (
+                    <SettingsGroupBody>
                         <SettingsBlock>
                             <SettingsValueRow
                                 title={t('settings.about.website')}
@@ -1461,7 +1357,8 @@ export default function SettingsPage() {
                             <SettingsValueRow title={t('settings.about.appVersion')} value={__APP_VERSION__} />
                             <SettingsValueRow title={t('settings.about.protocolVersion')} value={PROTOCOL_VERSION} />
                         </SettingsBlock>
-                    </SettingsGroup>
+                    </SettingsGroupBody>
+                    ) : null}
                 </div>
     )
     const confirmDialog = (
@@ -1486,21 +1383,62 @@ export default function SettingsPage() {
         />
     )
 
+    const groupTitle = (key: SettingsGroupKey) => t(`settings.group.${key}.title`)
+    const openGroup = (key: SettingsGroupKey) => navigate({ to: '/settings/$group', params: { group: key } })
+    const groupList = (
+        <div className="mx-auto w-full max-w-content px-5 pb-6 pt-1">
+            <ListGroup>
+                {SETTINGS_GROUPS.map((key) => (
+                    <ListRow
+                        key={key}
+                        title={groupTitle(key)}
+                        onClick={() => openGroup(key)}
+                        current={!isMobileLayout && key === shownGroup}
+                    />
+                ))}
+            </ListGroup>
+        </div>
+    )
+
     if (isMobileLayout) {
+        if (!shownGroup) {
+            return (
+                <TabScreen tab="settings" title={t('settings.title')} contentWidth overlays={confirmDialog}>
+                    {groupList}
+                </TabScreen>
+            )
+        }
         return (
-            <TabScreen tab="settings" title={t('settings.title')} contentWidth overlays={confirmDialog}>
-                {groups}
-            </TabScreen>
+            <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
+                <SubPageHeader title={groupTitle(shownGroup)} onBack={() => navigate({ to: '/settings' })} />
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+                    {groupContent}
+                </div>
+                {confirmDialog}
+            </div>
         )
     }
 
     return (
-        <div className="flex h-full flex-col">
-            <MobilePageHeader title={t('settings.title')} contentWidth />
-            <div className="flex-1 overflow-y-auto">
-                {groups}
-            </div>
+        <>
+            <DesktopSplitView
+                listVisible={!routeGroup || !desktopSidebarHidden}
+                onToggleList={routeGroup ? toggleDesktopSidebar : undefined}
+                list={(
+                    <>
+                        <MobilePageHeader title={t('settings.title')} />
+                        <div className="min-h-0 flex-1 overflow-y-auto">{groupList}</div>
+                    </>
+                )}
+            >
+                <div className="flex h-full min-h-0 flex-col">
+                    <DesktopPaneHeader title={shownGroup ? groupTitle(shownGroup) : ''} />
+                    <div className="min-h-0 flex-1 overflow-y-auto">
+                        {groupContent}
+                    </div>
+                </div>
+            </DesktopSplitView>
             {confirmDialog}
-        </div>
+        </>
     )
 }

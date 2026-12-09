@@ -12,7 +12,6 @@ import { Chip } from '@/components/ui/Chip'
 import { FormField, SelectInput } from '@/components/ui/FormControls'
 import { IconButton } from '@/components/ui/IconButton'
 import { ListGroup } from '@/components/ui/ListRow'
-import { Switch } from '@/components/ui/Switch'
 import { TextField } from '@/components/ui/TextField'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { getMachineTitle } from '@/components/NewSession/MachineSelector'
@@ -79,7 +78,14 @@ function PoolEditor({ api, machineId }: { api: ApiClient; machineId: string }) {
         {!pool.profiles.length && <EmptyState title={t('settings.claudeAccounts.empty')} />}
         {pool.profiles.map((profile, index) => <fieldset disabled={working} key={profile.id} className="flex min-w-0 flex-col gap-3 rounded-3xl bg-[var(--social-surface)] shadow-[var(--shadow-card)] p-4">
             <TextField type="email" aria-label={t('settings.claudeAccounts.emailLabel', { index: index + 1 })} placeholder="user@example.com" value={profile.email} onChange={e => { update(index, { email: e.target.value }); setChecks(old => ({ ...old, [profile.id]: '' })) }} />
-            <div className="flex items-center justify-between gap-3">
+            <SettingsSwitchRow
+                className="min-h-11 px-0 py-0"
+                title={t('settings.claudeAccounts.enabled')}
+                label={`${t('settings.claudeAccounts.enabled')} ${index + 1}`}
+                checked={profile.enabled}
+                onCheckedChange={enabled => update(index, { enabled })}
+            />
+            <div className="flex items-center gap-2">
                 <Chip
                     role="radio"
                     aria-checked={pool.initialAccount === profile.id}
@@ -91,9 +97,9 @@ function PoolEditor({ api, machineId }: { api: ApiClient; machineId: string }) {
                 >
                     {t('settings.claudeAccounts.default')}
                 </Chip>
-                <div className="flex shrink-0 items-center gap-2 text-footnote text-[var(--social-fg-muted)]">
-                    {t('settings.claudeAccounts.enabled')}
-                    <Switch className="-my-3 py-3" checked={profile.enabled} onCheckedChange={enabled => update(index, { enabled })} ariaLabel={`${t('settings.claudeAccounts.enabled')} ${index + 1}`} />
+                <div className="ml-auto flex items-center gap-1">
+                    <IconButton variant="muted" label={`${t('settings.claudeAccounts.moveUp')} ${index + 1}`} disabled={index === 0} onClick={() => reorder(index, -1)}><ChevronDownIcon className="h-4 w-4 rotate-180" /></IconButton>
+                    <IconButton variant="muted" label={`${t('settings.claudeAccounts.moveDown')} ${index + 1}`} disabled={index === pool.profiles.length - 1} onClick={() => reorder(index, 1)}><ChevronDownIcon className="h-4 w-4" /></IconButton>
                 </div>
             </div>
             <div className="flex items-center gap-2">
@@ -102,10 +108,6 @@ function PoolEditor({ api, machineId }: { api: ApiClient; machineId: string }) {
                     const profiles = pool.profiles.filter(p => p.id !== profile.id)
                     change({ ...pool, profiles, initialAccount: pool.initialAccount === profile.id ? profiles.find(p => p.enabled)?.id ?? '' : pool.initialAccount })
                 }}>{t('settings.claudeAccounts.remove')}</Button>
-                <div className="ml-auto flex items-center gap-1">
-                    <IconButton variant="muted" label={`${t('settings.claudeAccounts.moveUp')} ${index + 1}`} disabled={index === 0} onClick={() => reorder(index, -1)}><ChevronDownIcon className="h-4 w-4 rotate-180" /></IconButton>
-                    <IconButton variant="muted" label={`${t('settings.claudeAccounts.moveDown')} ${index + 1}`} disabled={index === pool.profiles.length - 1} onClick={() => reorder(index, 1)}><ChevronDownIcon className="h-4 w-4" /></IconButton>
-                </div>
             </div>
             {checks[profile.id] && <p role="status" className="text-caption text-[var(--social-fg-muted)]">{checks[profile.id]}</p>}
             <AccountQuota snapshot={query.data?.usage?.[profile.id]} />
