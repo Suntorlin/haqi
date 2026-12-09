@@ -57,6 +57,8 @@ type ScreenProps = {
     selectedId?: string | null
     /** The "概览" chip; the desktop also closes an open thing. Defaults to switching the view. */
     onDashboard?: () => void
+    /** Right-click or long-press on a task row opens the task menu. */
+    onItemMenu?: (item: WorkItem, point: { x: number; y: number }) => void
 }
 
 function list(props: ScreenProps, isMobile: boolean, dashboardView?: ReactNode, part?: 'all' | 'chips' | 'body') {
@@ -74,6 +76,7 @@ function list(props: ScreenProps, isMobile: boolean, dashboardView?: ReactNode, 
             isMobile={isMobile}
             selectedId={props.selectedId ?? null}
             onOpen={props.onOpen}
+            onItemMenu={props.onItemMenu}
             part={part}
         />
     )
