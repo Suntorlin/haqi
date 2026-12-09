@@ -2236,7 +2236,7 @@ export default {
   'workbench.dash.clones': 'Clones: {thinking} thinking / {n}',
   'workbench.dash.added': 'Handed out',
   'workbench.dash.finished': 'Done',
-  'workbench.dash.weekTotal': '{added} handed out · {done} done',
+  'workbench.dash.weekTitle': 'Last 7 days · {added} out · {done} done',
   'workbench.dash.dayTip': '{day} · {added} handed out · {done} done',
   'workbench.dash.caption': 'Things handed out and done in the last 7 days',
   'workbench.dash.date': 'Date',

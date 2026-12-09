@@ -24,7 +24,8 @@ function Section(props: { title: string; aside?: ReactNode; children: ReactNode;
     return (
         <section className={cn('mt-6', props.className)}>
             <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
-                <h2 className="text-footnote text-[var(--social-fg-muted)]">{props.title}</h2>
+                {/* Wraps, never cut: a title can carry counts (W5). */}
+                <h2 className="min-w-0 text-footnote tabular-nums text-[var(--social-fg-muted)]">{props.title}</h2>
                 {props.aside ? <span className="text-caption text-[var(--social-fg-subtle)]">{props.aside}</span> : null}
             </div>
             {props.children}
@@ -127,9 +128,7 @@ function TodayTab(props: DashboardProps) {
                 <Section title={t('workbench.dash.load')} aside={t('workbench.dash.staff', { n: props.data.employees.length })}>
                     <Load {...props} />
                 </Section>
-                <Section title={t('workbench.dash.week')}>
-                    <Week data={props.data} />
-                </Section>
+                <Week data={props.data} />
             </div>
         </div>
     )
@@ -188,42 +187,45 @@ function Week(props: { data: WorkbenchData }) {
             <div className="w-full rounded-t-full" style={{ height: Math.max(2, (value / max) * height), background: fill }} />
         </div>
     )
+    // The totals sit in the card title (W5); the legend keeps only the two swatches and their words.
+    const title = t('workbench.dash.weekTitle', { added: week.reduce((s, d) => s + d.added, 0), done: week.reduce((s, d) => s + d.done, 0) })
     return (
-        <div className={CARD}>
-            <div className="flex items-center gap-4 text-caption text-[var(--social-fg-muted)]">
-                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"><span className="h-2.5 w-2.5 rounded-full bg-[var(--social-fg-subtle)]" />{t('workbench.dash.added')}</span>
-                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"><span className="h-2.5 w-2.5 rounded-full bg-[var(--social-fg)]" />{t('workbench.dash.finished')}</span>
-                <FitLine className="ml-auto tabular-nums" text={t('workbench.dash.weekTotal', { added: week.reduce((s, d) => s + d.added, 0), done: week.reduce((s, d) => s + d.done, 0) })} />
+        <Section title={title}>
+            <div className={CARD}>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-[var(--social-fg-muted)]">
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--social-fg-subtle)]" />{t('workbench.dash.added')}</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--social-fg)]" />{t('workbench.dash.finished')}</span>
+                </div>
+                <div className="relative mt-5 flex items-end justify-between border-b border-[var(--social-border)] px-1" aria-hidden="true">
+                    {week.map((day, index) => (
+                        <div
+                            key={day.start}
+                            className="relative flex flex-1 justify-center gap-[2px] rounded-t-chip pt-4 hover:bg-[var(--social-hover)]"
+                            onMouseEnter={() => setHover(index)}
+                            onMouseLeave={() => setHover(null)}
+                        >
+                            {bar(day.added, 'var(--social-fg-subtle)', index === today)}
+                            {bar(day.done, 'var(--social-fg)', index === today)}
+                            {hover === index ? (
+                                <div className="social-float-card absolute bottom-full z-10 mb-1 whitespace-nowrap rounded-control px-3 py-2 text-caption text-[var(--social-fg)]">
+                                    {t('workbench.dash.dayTip', { day: label(day.start, index), added: day.added, done: day.done })}
+                                </div>
+                            ) : null}
+                        </div>
+                    ))}
+                </div>
+                <div className="mt-1.5 flex justify-between px-1" aria-hidden="true">
+                    {week.map((day, index) => (
+                        <span key={day.start} className={cn('flex-1 text-center text-caption tabular-nums', index === today ? 'text-[var(--social-fg)]' : 'text-[var(--social-fg-subtle)]')}>{label(day.start, index)}</span>
+                    ))}
+                </div>
+                <table className="sr-only">
+                    <caption>{t('workbench.dash.caption')}</caption>
+                    <thead><tr><th>{t('workbench.dash.date')}</th><th>{t('workbench.dash.added')}</th><th>{t('workbench.dash.finished')}</th></tr></thead>
+                    <tbody>{week.map((day, index) => <tr key={day.start}><td>{label(day.start, index)}</td><td>{day.added}</td><td>{day.done}</td></tr>)}</tbody>
+                </table>
             </div>
-            <div className="relative mt-5 flex items-end justify-between border-b border-[var(--social-border)] px-1" aria-hidden="true">
-                {week.map((day, index) => (
-                    <div
-                        key={day.start}
-                        className="relative flex flex-1 justify-center gap-[2px] rounded-t-chip pt-4 hover:bg-[var(--social-hover)]"
-                        onMouseEnter={() => setHover(index)}
-                        onMouseLeave={() => setHover(null)}
-                    >
-                        {bar(day.added, 'var(--social-fg-subtle)', index === today)}
-                        {bar(day.done, 'var(--social-fg)', index === today)}
-                        {hover === index ? (
-                            <div className="social-float-card absolute bottom-full z-10 mb-1 whitespace-nowrap rounded-control px-3 py-2 text-caption text-[var(--social-fg)]">
-                                {t('workbench.dash.dayTip', { day: label(day.start, index), added: day.added, done: day.done })}
-                            </div>
-                        ) : null}
-                    </div>
-                ))}
-            </div>
-            <div className="mt-1.5 flex justify-between px-1" aria-hidden="true">
-                {week.map((day, index) => (
-                    <span key={day.start} className={cn('flex-1 text-center text-caption tabular-nums', index === today ? 'text-[var(--social-fg)]' : 'text-[var(--social-fg-subtle)]')}>{label(day.start, index)}</span>
-                ))}
-            </div>
-            <table className="sr-only">
-                <caption>{t('workbench.dash.caption')}</caption>
-                <thead><tr><th>{t('workbench.dash.date')}</th><th>{t('workbench.dash.added')}</th><th>{t('workbench.dash.finished')}</th></tr></thead>
-                <tbody>{week.map((day, index) => <tr key={day.start}><td>{label(day.start, index)}</td><td>{day.added}</td><td>{day.done}</td></tr>)}</tbody>
-            </table>
-        </div>
+        </Section>
     )
 }
 

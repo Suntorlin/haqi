@@ -2191,7 +2191,7 @@ export default {
   'workbench.dash.clones': '分身 {thinking} 在想 / {n}',
   'workbench.dash.added': '新派',
   'workbench.dash.finished': '完成',
-  'workbench.dash.weekTotal': '共新派 {added} · 完成 {done}',
+  'workbench.dash.weekTitle': '近 7 天 · 新派 {added} · 完成 {done}',
   'workbench.dash.dayTip': '{day} · 新派 {added} · 完成 {done}',
   'workbench.dash.caption': '近 7 天新派和完成的件数',
   'workbench.dash.date': '日期',
