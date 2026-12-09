@@ -27,7 +27,8 @@ import { useMemory } from '@/hooks/queries/useMemory'
 import { useMachines } from '@/hooks/queries/useMachines'
 import { queryKeys } from '@/lib/query-keys'
 import { PROTOCOL_VERSION } from '@hapi/protocol'
-import { MobilePageHeader, MobileTabBar } from '@/components/mobile/MobileTabBar'
+import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
+import { TabScreen } from '@/components/mobile/TabScreen'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import type { CodexCredentialProfile, CodexCredentialStateResponse } from '@/types/api'
 import { Badge } from '@/components/ui/badge'
@@ -857,11 +858,8 @@ export default function SettingsPage() {
         ? getLanguageDisplayName(currentVoiceLanguage)
         : t('settings.voice.autoDetect')
 
-    return (
-        <div className="flex h-full flex-col">
-            <MobilePageHeader title={t('settings.title')} contentWidth />
-
-            <div className="flex-1 overflow-y-auto">
+    // The groups keep their old indentation so this change stays small in the history.
+    const groups = (
                 <div className="mx-auto w-full max-w-content">
                     <SettingsGroup
                         title={t('settings.group.claudeAccounts.title')}
@@ -1465,27 +1463,44 @@ export default function SettingsPage() {
                         </SettingsBlock>
                     </SettingsGroup>
                 </div>
+    )
+    const confirmDialog = (
+        <ConfirmDialog
+            isOpen={pendingConfirm !== null}
+            onClose={() => setPendingConfirm(null)}
+            title={pendingConfirm?.title ?? ''}
+            description={pendingConfirm?.description ?? ''}
+            confirmLabel={pendingConfirm?.confirmLabel ?? ''}
+            confirmingLabel={pendingConfirm?.confirmingLabel ?? ''}
+            destructive={pendingConfirm?.destructive}
+            isPending={isConfirmPending}
+            onConfirm={async () => {
+                if (!pendingConfirm) return
+                setIsConfirmPending(true)
+                try {
+                    await pendingConfirm.run()
+                } finally {
+                    setIsConfirmPending(false)
+                }
+            }}
+        />
+    )
+
+    if (isMobileLayout) {
+        return (
+            <TabScreen tab="settings" title={t('settings.title')} contentWidth overlays={confirmDialog}>
+                {groups}
+            </TabScreen>
+        )
+    }
+
+    return (
+        <div className="flex h-full flex-col">
+            <MobilePageHeader title={t('settings.title')} contentWidth />
+            <div className="flex-1 overflow-y-auto">
+                {groups}
             </div>
-            {isMobileLayout ? <MobileTabBar active="settings" /> : null}
-            <ConfirmDialog
-                isOpen={pendingConfirm !== null}
-                onClose={() => setPendingConfirm(null)}
-                title={pendingConfirm?.title ?? ''}
-                description={pendingConfirm?.description ?? ''}
-                confirmLabel={pendingConfirm?.confirmLabel ?? ''}
-                confirmingLabel={pendingConfirm?.confirmingLabel ?? ''}
-                destructive={pendingConfirm?.destructive}
-                isPending={isConfirmPending}
-                onConfirm={async () => {
-                    if (!pendingConfirm) return
-                    setIsConfirmPending(true)
-                    try {
-                        await pendingConfirm.run()
-                    } finally {
-                        setIsConfirmPending(false)
-                    }
-                }}
-            />
+            {confirmDialog}
         </div>
     )
 }

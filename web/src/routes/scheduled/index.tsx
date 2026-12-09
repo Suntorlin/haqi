@@ -4,7 +4,8 @@ import { describeSpec } from '@hapi/protocol/schedules'
 import type { ScheduledTask, ScheduledTaskInput } from '@/types/api'
 import { LoadingState } from '@/components/LoadingState'
 import { PlusCircleIcon } from '@/components/mobile/icons'
-import { MobilePageHeader, MobileTabBar } from '@/components/mobile/MobileTabBar'
+import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
+import { TabScreen } from '@/components/mobile/TabScreen'
 import { Orb } from '@/components/mobile/SessionAvatar'
 import { PausedBadge, RunStatusBadge } from '@/components/scheduled/RunBadges'
 import { ScheduleFormDialog } from '@/components/scheduled/ScheduleFormDialog'
@@ -107,59 +108,73 @@ export default function ScheduledListPage(props: {
     const active = schedules.filter((schedule) => schedule.enabled).length
     const panel = variant === 'panel'
 
+    const header = {
+        title: t('scheduled.title'),
+        subtitle: schedules.length > 0 ? t('scheduled.list.summary', { n: schedules.length, active }) : undefined,
+        actions: (
+            <IconButton className="text-[var(--social-fg)]" label={t('scheduled.new')} onClick={() => setCreateOpen(true)}>
+                <PlusCircleIcon className="h-[24px] w-[24px]" />
+            </IconButton>
+        )
+    }
+    const content = (
+        <div className={panel ? 'pb-6 pt-1' : 'mx-auto w-full max-w-content px-5 pb-8 pt-3'}>
+            {isLoading ? (
+                <LoadingState className="flex w-full justify-center py-16" />
+            ) : error ? (
+                <EmptyState variant="page" title={t('scheduled.loadFailed')} subtitle={error} />
+            ) : schedules.length === 0 ? (
+                <EmptyState
+                    variant="page"
+                    title={t('scheduled.empty.title')}
+                    subtitle={t('scheduled.empty.subtitle')}
+                    action={{ label: t('scheduled.new'), onClick: () => setCreateOpen(true) }}
+                />
+            ) : panel ? (
+                schedules.map((schedule) => (
+                    <ScheduleFeedRow
+                        key={schedule.id}
+                        schedule={schedule}
+                        now={now}
+                        selected={props.selectedId === schedule.id}
+                        onOpen={() => open(schedule.id)}
+                    />
+                ))
+            ) : (
+                <ListGroup>
+                    {schedules.map((schedule) => (
+                        <ScheduleRow key={schedule.id} schedule={schedule} now={now} onOpen={() => open(schedule.id)} />
+                    ))}
+                </ListGroup>
+            )}
+        </div>
+    )
+    const dialog = (
+        <ScheduleFormDialog
+            open={createOpen}
+            schedule={null}
+            machines={machines}
+            isPending={create.isPending}
+            onClose={() => setCreateOpen(false)}
+            onSubmit={handleCreate}
+        />
+    )
+
+    if (!panel) {
+        return (
+            <TabScreen tab="scheduled" contentWidth {...header} overlays={dialog}>
+                {content}
+            </TabScreen>
+        )
+    }
+
     return (
         <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
-            <MobilePageHeader
-                contentWidth={!panel}
-                title={t('scheduled.title')}
-                subtitle={schedules.length > 0 ? t('scheduled.list.summary', { n: schedules.length, active }) : undefined}
-                actions={(
-                    <IconButton className="text-[var(--social-fg)]" label={t('scheduled.new')} onClick={() => setCreateOpen(true)}>
-                        <PlusCircleIcon className="h-[24px] w-[24px]" />
-                    </IconButton>
-                )}
-            />
+            <MobilePageHeader {...header} />
             <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className={panel ? 'pb-6 pt-1' : 'mx-auto w-full max-w-content px-5 pb-8 pt-3'}>
-                    {isLoading ? (
-                        <LoadingState className="flex w-full justify-center py-16" />
-                    ) : error ? (
-                        <EmptyState variant="page" title={t('scheduled.loadFailed')} subtitle={error} />
-                    ) : schedules.length === 0 ? (
-                        <EmptyState
-                            variant="page"
-                            title={t('scheduled.empty.title')}
-                            subtitle={t('scheduled.empty.subtitle')}
-                            action={{ label: t('scheduled.new'), onClick: () => setCreateOpen(true) }}
-                        />
-                    ) : panel ? (
-                        schedules.map((schedule) => (
-                            <ScheduleFeedRow
-                                key={schedule.id}
-                                schedule={schedule}
-                                now={now}
-                                selected={props.selectedId === schedule.id}
-                                onOpen={() => open(schedule.id)}
-                            />
-                        ))
-                    ) : (
-                        <ListGroup>
-                            {schedules.map((schedule) => (
-                                <ScheduleRow key={schedule.id} schedule={schedule} now={now} onOpen={() => open(schedule.id)} />
-                            ))}
-                        </ListGroup>
-                    )}
-                </div>
+                {content}
             </div>
-            {panel ? null : <MobileTabBar active="scheduled" />}
-            <ScheduleFormDialog
-                open={createOpen}
-                schedule={null}
-                machines={machines}
-                isPending={create.isPending}
-                onClose={() => setCreateOpen(false)}
-                onSubmit={handleCreate}
-            />
+            {dialog}
         </div>
     )
 }

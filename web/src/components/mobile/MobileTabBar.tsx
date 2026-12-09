@@ -179,7 +179,7 @@ export function DesktopNavRail() {
     )
 }
 
-/** Title and summary line of a top-level page. Shared with the memory page, which scrolls its title with the list. */
+/** Title and summary line of a top-level page. */
 export const PAGE_TITLE_CLASS = 'text-title font-normal tracking-[-0.015em] text-[var(--social-fg)]'
 export const PAGE_SUBTITLE_CLASS = 'mt-1 text-caption text-[var(--social-fg-muted)]'
 

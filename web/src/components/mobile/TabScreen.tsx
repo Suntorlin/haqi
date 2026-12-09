@@ -1,0 +1,51 @@
+import type { ReactNode } from 'react'
+import { MobilePageHeader, MobileTabBar, type MobileTab } from '@/components/mobile/MobileTabBar'
+import { cn } from '@/lib/utils'
+
+/**
+ * The shell of every phone top-level page (chats, tasks, staff, scheduled, memory, gallery, loops, settings):
+ * the large-title header, one body, the tab bar. Pages only give the header content and the body.
+ *
+ * - `scroll` (default): the body scrolls. Pass `scroll={false}` when the page brings its own scroller
+ *   (a virtual list, or a list body shared with the desktop column); the body is then a flex column.
+ * - Tab bar drag fixes for iOS Safari (modlist B5: overscroll containment, touch-action) belong here
+ *   and in MobileTabBar only, so every top-level page gets them at once.
+ */
+export function TabScreen(props: {
+    tab: MobileTab
+    title: ReactNode
+    subtitle?: ReactNode
+    actions?: ReactNode
+    /** Align the header with a `max-w-content` body instead of the list width. */
+    contentWidth?: boolean
+    sessionsBadge?: number
+    scroll?: boolean
+    className?: string
+    bodyClassName?: string
+    /** Lines between the header and the body that do not scroll (an error line). */
+    banner?: ReactNode
+    /** Dialogs and sheets of the page; rendered after the tab bar. */
+    overlays?: ReactNode
+    children: ReactNode
+}) {
+    const scroll = props.scroll ?? true
+    return (
+        <div data-tab-screen={props.tab} className={cn('flex h-full min-h-0 flex-col bg-[var(--social-canvas)]', props.className)}>
+            <MobilePageHeader
+                title={props.title}
+                subtitle={props.subtitle}
+                actions={props.actions}
+                contentWidth={props.contentWidth}
+            />
+            {props.banner}
+            <div
+                data-tab-screen-body=""
+                className={cn('min-h-0 flex-1', scroll ? 'overflow-y-auto' : 'flex flex-col', props.bodyClassName)}
+            >
+                {props.children}
+            </div>
+            <MobileTabBar active={props.tab} sessionsBadge={props.sessionsBadge} />
+            {props.overlays}
+        </div>
+    )
+}

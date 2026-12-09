@@ -3,8 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BottomSheet } from '@/components/mobile/BottomSheet'
 import { CheckIcon, MoreHorizontalIcon } from '@/components/mobile/icons'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
-import { MobilePageHeader, MobileTabBar, PAGE_SUBTITLE_CLASS, PAGE_TITLE_CLASS } from '@/components/mobile/MobileTabBar'
+import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
+import { TabScreen } from '@/components/mobile/TabScreen'
 import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
+import { DesktopSplitView } from '@/components/mobile/DesktopSplitView'
 import { Orb } from '@/components/mobile/SessionAvatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -17,6 +19,7 @@ import { ListGroup, ListRow } from '@/components/ui/ListRow'
 import { SettingsSwitchRow } from '@/components/settings/SettingsParts'
 import { useEmployees } from '@/hooks/queries/useEmployees'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
+import { useSessionSidebarVisibility } from '@/hooks/useSessionSidebarVisibility'
 import { useAppContext } from '@/lib/app-context'
 import { queryKeys } from '@/lib/query-keys'
 import { useTranslation } from '@/lib/use-translation'
@@ -67,6 +70,7 @@ function skippedSummary(reasons: Record<string, number>, t: Translate): string {
 /** Memories captured from sessions, judged by Jev: recent captures, the three levels, and a graph. */
 export function MemoryPage() {
     const isMobile = useIsMobileLayout()
+    const { desktopSidebarHidden, toggleDesktopSidebar } = useSessionSidebarVisibility()
     const { api } = useAppContext()
     const { t } = useTranslation()
     const queryClient = useQueryClient()
@@ -296,15 +300,6 @@ export function MemoryPage() {
             <MoreHorizontalIcon className="h-6 w-6" />
         </IconButton>
     )
-    const desktopTitle = isMobile ? null : (
-        <div className="-mr-2 flex h-[72px] items-center gap-2">
-            <div className="min-w-0 flex-1">
-                <h1 className={PAGE_TITLE_CLASS}>{t('memoryPage.title')}</h1>
-                <p className={PAGE_SUBTITLE_CLASS}>{subtitle}</p>
-            </div>
-            {settingsButton}
-        </div>
-    )
     const chips = (sticky: boolean) => (
         <>
             <ChoiceChips
@@ -419,88 +414,103 @@ export function MemoryPage() {
     ) : null
     const detailTitle = open?.status === 'pending' ? t('memoryPage.status.pending') : t('memoryPage.detail.title')
 
-    return (
-        <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
-            {isMobile ? <MobilePageHeader title={t('memoryPage.title')} subtitle={subtitle} actions={settingsButton} /> : null}
-            {tab === 'graph' ? (
-                <div className="flex min-h-0 flex-1 flex-col">
-                    <div className="mx-auto w-full max-w-content px-5">
-                        {desktopTitle}
-                        {chips(false)}
+    const listColumn = (
+        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+            <div className={paneDetail ? 'px-5 pb-8' : 'mx-auto max-w-content px-5 pb-8'}>
+                <div className="pt-1">
+                    <MobileSearchField value={search} onChange={setSearch} placeholder={t('memoryPage.search.placeholder')} />
+                </div>
+                {search.trim() ? null : chips(true)}
+                {memories.length > 0 ? (
+                    <div className="flex items-center justify-between gap-2 px-1 pt-2">
+                        <span className="text-footnote text-[var(--social-fg-muted)]">{selected ? t('memoryPage.select.hint', { count: selected.size }) : ''}</span>
+                        <Button variant="ghost" size="xs" onClick={() => setSelected(selected ? null : new Set())}>{selected ? t('memoryPage.select.done') : t('memoryPage.select.start')}</Button>
                     </div>
-                    <div className="min-h-0 flex-1 px-5 pb-4 pt-1">
-                        {memories.length === 0 ? empty : (
-                            <Suspense fallback={<div className="flex h-full items-center justify-center text-footnote text-[var(--social-fg-muted)]">{t('memoryPage.graph.loading')}</div>}>
-                                <MemoryGraph memories={memories} links={links} onOpen={setOpenId} mobile={isMobile} />
-                            </Suspense>
-                        )}
+                ) : null}
+                {notice ? (
+                    <p className="px-1 pt-2 text-footnote text-[var(--social-fg-muted)]">
+                        {notice}
+                        {undoId ? (
+                            <Button variant="ghost" size="xs" className="ml-1 text-[var(--social-fg)]" disabled={action.isPending} onClick={() => run(async () => {
+                                await api!.undoMemoryMerge(undoId)
+                                say(t('memoryPage.notice.unmerged'))
+                            })}>{t('memoryPage.notice.undo')}</Button>
+                        ) : null}
+                    </p>
+                ) : null}
+                <div className="pt-3">{body}</div>
+                {selected && selected.size > 0 ? (
+                    <div className={`sticky bottom-0 z-10 mt-4 flex gap-2 border-t border-[var(--social-border)] bg-[var(--social-canvas)] py-3 ${paneDetail ? '-mx-5 px-5' : '-mx-4 px-4'}`}>
+                        <Button variant="secondary" className="flex-1" disabled={action.isPending} onClick={() => setArchiveOpen(true)}>{t('memoryPage.select.archive', { count: selected.size })}</Button>
+                        <Button className="flex-1" disabled={action.isPending || selected.size < 2} onClick={() => {
+                            action.reset()
+                            setMergeIds([...selected])
+                        }}>{t('memoryPage.select.merge', { count: selected.size })}</Button>
+                    </div>
+                ) : null}
+            </div>
+        </div>
+    )
+    const graphView = memories.length === 0 ? empty : (
+        <Suspense fallback={<div className="flex h-full items-center justify-center text-footnote text-[var(--social-fg-muted)]">{t('memoryPage.graph.loading')}</div>}>
+            <MemoryGraph memories={memories} links={links} onOpen={setOpenId} mobile={isMobile} />
+        </Suspense>
+    )
+    const header = { title: t('memoryPage.title'), subtitle, actions: settingsButton }
+
+    const page = isMobile ? (
+        <TabScreen tab="memory" {...header} scroll={false}>
+            {tab === 'graph' ? (
+                <>
+                    <div className="mx-auto w-full max-w-content px-5">{chips(false)}</div>
+                    <div className="min-h-0 flex-1 px-5 pb-4 pt-1">{graphView}</div>
+                </>
+            ) : listColumn}
+        </TabScreen>
+    ) : (
+        <DesktopSplitView
+            listVisible={!desktopSidebarHidden}
+            list={(
+                <>
+                    <MobilePageHeader {...header} />
+                    {tab === 'graph' ? <div className="px-5">{chips(false)}</div> : listColumn}
+                </>
+            )}
+        >
+            {tab === 'graph' ? (
+                <div className="flex h-full min-h-0 flex-col">
+                    <DesktopPaneHeader
+                        title={t('memoryPage.tab.graph')}
+                        listVisible={!desktopSidebarHidden}
+                        onToggleList={toggleDesktopSidebar}
+                    />
+                    <div className="min-h-0 flex-1 p-5">{graphView}</div>
+                </div>
+            ) : open ? (
+                <div className="flex h-full min-h-0 flex-col">
+                    <DesktopPaneHeader
+                        title={detailTitle}
+                        listVisible={!desktopSidebarHidden}
+                        onToggleList={toggleDesktopSidebar}
+                    />
+                    <div className="min-h-0 flex-1 overflow-y-auto">
+                        <div className="mx-auto max-w-[640px] pt-4">{detail}</div>
                     </div>
                 </div>
             ) : (
-                <div className="flex min-h-0 flex-1">
-                    <div
-                        ref={scroller}
-                        className={paneDetail
-                            ? 'min-h-0 w-[44%] min-w-[400px] max-w-[600px] shrink-0 overflow-y-auto border-r border-[var(--social-border)]'
-                            : 'min-h-0 flex-1 overflow-y-auto'}
-                    >
-                        <div className={paneDetail ? 'px-5 pb-8' : 'mx-auto max-w-content px-5 pb-8'}>
-                            {desktopTitle}
-                            <div className="pt-1">
-                                <MobileSearchField value={search} onChange={setSearch} placeholder={t('memoryPage.search.placeholder')} />
-                            </div>
-                            {search.trim() ? null : chips(true)}
-                            {memories.length > 0 ? (
-                                <div className="flex items-center justify-between gap-2 px-1 pt-2">
-                                    <span className="text-footnote text-[var(--social-fg-muted)]">{selected ? t('memoryPage.select.hint', { count: selected.size }) : ''}</span>
-                                    <Button variant="ghost" size="xs" onClick={() => setSelected(selected ? null : new Set())}>{selected ? t('memoryPage.select.done') : t('memoryPage.select.start')}</Button>
-                                </div>
-                            ) : null}
-                            {notice ? (
-                                <p className="px-1 pt-2 text-footnote text-[var(--social-fg-muted)]">
-                                    {notice}
-                                    {undoId ? (
-                                        <Button variant="ghost" size="xs" className="ml-1 text-[var(--social-fg)]" disabled={action.isPending} onClick={() => run(async () => {
-                                            await api!.undoMemoryMerge(undoId)
-                                            say(t('memoryPage.notice.unmerged'))
-                                        })}>{t('memoryPage.notice.undo')}</Button>
-                                    ) : null}
-                                </p>
-                            ) : null}
-                            <div className="pt-3">{body}</div>
-                            {selected && selected.size > 0 ? (
-                                <div className={`sticky bottom-0 z-10 mt-4 flex gap-2 border-t border-[var(--social-border)] bg-[var(--social-canvas)] py-3 ${paneDetail ? '-mx-5 px-5' : '-mx-4 px-4'}`}>
-                                    <Button variant="secondary" className="flex-1" disabled={action.isPending} onClick={() => setArchiveOpen(true)}>{t('memoryPage.select.archive', { count: selected.size })}</Button>
-                                    <Button className="flex-1" disabled={action.isPending || selected.size < 2} onClick={() => {
-                                        action.reset()
-                                        setMergeIds([...selected])
-                                    }}>{t('memoryPage.select.merge', { count: selected.size })}</Button>
-                                </div>
-                            ) : null}
-                        </div>
-                    </div>
-                    {paneDetail ? (
-                        <div className="flex min-h-0 flex-1 flex-col">
-                            {open ? (
-                                <>
-                                    <DesktopPaneHeader title={detailTitle} />
-                                    <div className="min-h-0 flex-1 overflow-y-auto">
-                                        <div className="mx-auto max-w-[640px] pt-4">{detail}</div>
-                                    </div>
-                                </>
-                            ) : (
-                                <EmptyState
-                                    variant="page"
-                                    className="h-full py-0"
-                                    illustration={<Orb seed="haqi" size={76} />}
-                                    title={t('memoryPage.pane.emptyTitle')}
-                                />
-                            )}
-                        </div>
-                    ) : null}
-                </div>
+                <EmptyState
+                    variant="page"
+                    className="h-full py-0"
+                    illustration={<Orb seed="haqi" size={76} />}
+                    title={t('memoryPage.pane.emptyTitle')}
+                />
             )}
-            {isMobile ? <MobileTabBar active="memory" /> : null}
+        </DesktopSplitView>
+    )
+
+    return (
+        <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
+            {page}
 
             <BottomSheet open={Boolean(open) && !paneDetail} onOpenChange={(value) => { if (!value) setOpenId(null) }} title={detailTitle}>
                 {paneDetail ? null : detail}

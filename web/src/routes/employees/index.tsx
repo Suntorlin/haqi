@@ -4,7 +4,8 @@ import { SCHEDULE_AGENTS } from '@hapi/protocol/schedules'
 import type { Employee, EmployeeInput } from '@/types/api'
 import { LoadingState } from '@/components/LoadingState'
 import { PlusCircleIcon } from '@/components/mobile/icons'
-import { MobilePageHeader, MobileTabBar } from '@/components/mobile/MobileTabBar'
+import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
+import { TabScreen } from '@/components/mobile/TabScreen'
 import { Orb } from '@/components/mobile/SessionAvatar'
 import { shortenHomePath } from '@/components/NewSession/DirectorySection'
 import { getMachineTitle } from '@/components/NewSession/MachineSelector'
@@ -194,65 +195,79 @@ export default function EmployeesListPage(props: {
 
     const panel = variant === 'panel'
 
+    const header = {
+        title: t('employees.title'),
+        subtitle: employees.length > 0 ? t('employees.list.summary', { n: employees.length }) : undefined,
+        actions: (
+            <IconButton className="text-[var(--social-fg)]" label={t('employees.new')} onClick={() => setCreateOpen(true)}>
+                <PlusCircleIcon className="h-[24px] w-[24px]" />
+            </IconButton>
+        )
+    }
+    const content = (
+        <div className={panel ? 'pb-6 pt-1' : 'mx-auto w-full max-w-content px-5 pb-8 pt-3'}>
+            {isLoading ? (
+                <LoadingState className="flex w-full justify-center py-16" />
+            ) : error ? (
+                <EmptyState variant="page" title={t('employees.loadFailed')} subtitle={error} />
+            ) : employees.length === 0 ? (
+                <EmptyState
+                    variant="page"
+                    title={t('employees.empty.title')}
+                    subtitle={t('employees.empty.subtitle')}
+                    action={{ label: t('employees.new'), onClick: () => setCreateOpen(true) }}
+                />
+            ) : panel ? (
+                employees.map((employee) => (
+                    <FeedRow
+                        key={employee.id}
+                        onClick={() => open(employee.id)}
+                        aria-current={props.selectedId === employee.id ? 'page' : undefined}
+                        avatar={<Orb seed={employee.id} size={44} muted={employee.status !== 'active'} />}
+                        title={title(employee)}
+                        aside={<StatusBadge status={employee.status} />}
+                        subtitle={employee.directory}
+                    />
+                ))
+            ) : (
+                <ListGroup>
+                    {employees.map((employee) => (
+                        <ListRow
+                            key={employee.id}
+                            title={title(employee)}
+                            subtitle={employee.directory}
+                            trailing={<StatusBadge status={employee.status} />}
+                            onClick={() => open(employee.id)}
+                        />
+                    ))}
+                </ListGroup>
+            )}
+        </div>
+    )
+    const dialog = (
+        <CreateEmployeeDialog
+            open={createOpen}
+            isPending={create.isPending}
+            onClose={() => setCreateOpen(false)}
+            onSubmit={handleCreate}
+        />
+    )
+
+    if (!panel) {
+        return (
+            <TabScreen tab="employees" contentWidth {...header} overlays={dialog}>
+                {content}
+            </TabScreen>
+        )
+    }
+
     return (
         <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
-            <MobilePageHeader
-                contentWidth={!panel}
-                title={t('employees.title')}
-                subtitle={employees.length > 0 ? t('employees.list.summary', { n: employees.length }) : undefined}
-                actions={(
-                    <IconButton className="text-[var(--social-fg)]" label={t('employees.new')} onClick={() => setCreateOpen(true)}>
-                        <PlusCircleIcon className="h-[24px] w-[24px]" />
-                    </IconButton>
-                )}
-            />
+            <MobilePageHeader {...header} />
             <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className={panel ? 'pb-6 pt-1' : 'mx-auto w-full max-w-content px-5 pb-8 pt-3'}>
-                    {isLoading ? (
-                        <LoadingState className="flex w-full justify-center py-16" />
-                    ) : error ? (
-                        <EmptyState variant="page" title={t('employees.loadFailed')} subtitle={error} />
-                    ) : employees.length === 0 ? (
-                        <EmptyState
-                            variant="page"
-                            title={t('employees.empty.title')}
-                            subtitle={t('employees.empty.subtitle')}
-                            action={{ label: t('employees.new'), onClick: () => setCreateOpen(true) }}
-                        />
-                    ) : panel ? (
-                        employees.map((employee) => (
-                            <FeedRow
-                                key={employee.id}
-                                onClick={() => open(employee.id)}
-                                aria-current={props.selectedId === employee.id ? 'page' : undefined}
-                                avatar={<Orb seed={employee.id} size={44} muted={employee.status !== 'active'} />}
-                                title={title(employee)}
-                                aside={<StatusBadge status={employee.status} />}
-                                subtitle={employee.directory}
-                            />
-                        ))
-                    ) : (
-                        <ListGroup>
-                            {employees.map((employee) => (
-                                <ListRow
-                                    key={employee.id}
-                                    title={title(employee)}
-                                    subtitle={employee.directory}
-                                    trailing={<StatusBadge status={employee.status} />}
-                                    onClick={() => open(employee.id)}
-                                />
-                            ))}
-                        </ListGroup>
-                    )}
-                </div>
+                {content}
             </div>
-            {panel ? null : <MobileTabBar active="employees" />}
-            <CreateEmployeeDialog
-                open={createOpen}
-                isPending={create.isPending}
-                onClose={() => setCreateOpen(false)}
-                onSubmit={handleCreate}
-            />
+            {dialog}
         </div>
     )
 }
