@@ -188,11 +188,12 @@ export function DesktopNavRail() {
                 variant="filled"
                 label="HAQI"
                 onClick={() => navigate({ to: '/sessions' })}
-                className="mb-6 rounded-xl text-body font-semibold tracking-[-0.04em]"
+                className="mb-5 rounded-xl text-body font-semibold tracking-[-0.04em]"
             >
                 H
             </IconButton>
-            <div className="flex flex-col items-center gap-2">
+            {/* The tabs scroll when the window is too short (or the text too large); H stays put. */}
+            <div className="rail-scroll flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto overscroll-contain py-1">
                 {tabs.map((tab) => (
                     tab.key === 'me' && active === 'me' ? (
                         <div key={tab.key} className="flex flex-col items-center gap-1">
