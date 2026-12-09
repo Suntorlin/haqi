@@ -874,7 +874,7 @@ function FamilySectionRow(props: { section: FoldSection; open: boolean; feed: bo
                 type="button"
                 onClick={props.onToggle}
                 aria-expanded={props.open}
-                className="flex w-full items-center gap-2 border-l-2 border-[var(--social-border)] py-2 pl-3 text-left text-caption text-[var(--social-fg-muted)] transition-colors hover:text-[var(--social-fg)]"
+                className="flex min-h-11 w-full items-center gap-2 border-l-2 border-[var(--social-border)] py-2 pl-3 text-left text-caption text-[var(--social-fg-muted)] transition-colors hover:text-[var(--social-fg)]"
             >
                 <DisclosureIcon className="h-3 w-3 shrink-0" open={props.open} />
                 <FitText
@@ -915,7 +915,8 @@ function FamilyChildRow(props: {
     const face = (
         <span
             className={cn(
-                'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--social-muted)] text-micro font-semibold text-[var(--social-fg-muted)]',
+                // Primary ink: secondary text on the fill was 4.28:1 (design change C4).
+                'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--social-muted)] text-micro font-semibold text-[var(--social-fg)]',
                 child.state === 'waiting' && 'ring-2 ring-[var(--social-warning)] ring-offset-1 ring-offset-[var(--social-canvas)]'
             )}
             aria-hidden="true"
@@ -937,7 +938,7 @@ function FamilyChildRow(props: {
                 <button
                     type="button"
                     onClick={() => props.onSelect(child.session.id)}
-                    className="flex w-full items-center gap-2 rounded-xl border border-[var(--app-badge-warning-border)] bg-[var(--app-badge-warning-bg)] px-3 py-2 text-left text-footnote text-[var(--social-fg)]"
+                    className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-[var(--app-badge-warning-border)] bg-[var(--app-badge-warning-bg)] px-3 py-2 text-left text-footnote text-[var(--social-fg)]"
                 >
                     {mini}
                     <FitText kind="preview" text={title} className="min-w-0 flex-1" />
@@ -953,7 +954,7 @@ function FamilyChildRow(props: {
                 onClick={() => props.onSelect(child.session.id)}
                 aria-current={props.selected ? 'page' : undefined}
                 className={cn(
-                    'flex w-full items-center gap-2 border-l-2 border-[var(--social-border)] py-2 pl-3 pr-2 text-left text-footnote transition-colors hover:bg-[var(--social-hover)]',
+                    'flex min-h-11 w-full items-center gap-2 border-l-2 border-[var(--social-border)] py-2 pl-3 pr-2 text-left text-footnote transition-colors hover:bg-[var(--social-hover)]',
                     props.selected && 'bg-[var(--social-selected)]',
                     (child.state === 'done' || child.state === 'idle' || child.state === 'stopped') && !props.selected && 'text-[var(--social-fg-muted)]'
                 )}
@@ -1030,7 +1031,7 @@ function FamilyHistoryRow(props: { family: EmployeeFamily; count: number; feed: 
             <button
                 type="button"
                 onClick={() => void navigate({ to: '/employees/$employeeId', params: { employeeId: employee.id } })}
-                className="flex w-full items-center gap-2 border-l-2 border-[var(--social-border)] py-2 pl-3 text-left text-caption text-[var(--social-fg-muted)] transition-colors hover:text-[var(--social-fg)]"
+                className="flex min-h-11 w-full items-center gap-2 border-l-2 border-[var(--social-border)] py-2 pl-3 text-left text-caption text-[var(--social-fg-muted)] transition-colors hover:text-[var(--social-fg)]"
             >
                 <span className="min-w-0 flex-1">{t('employeeFold.history', { n: props.count })}</span>
                 <span className="shrink-0" aria-hidden="true">›</span>
