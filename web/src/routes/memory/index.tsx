@@ -563,7 +563,7 @@ export function MemoryPage() {
                 }}
             />
 
-            <BottomSheet open={settingsOpen} onOpenChange={setSettingsOpen} title={t('memoryPage.settings.title')}>
+            <BottomSheet open={settingsOpen} onOpenChange={setSettingsOpen} title={t('memoryPage.settings.title')} desktop="dialog">
                 <div className="space-y-5 px-4 pb-6">
                     <div className="space-y-2">
                         <SegmentedControl
