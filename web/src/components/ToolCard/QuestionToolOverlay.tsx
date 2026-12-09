@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/IconButton'
 import { FitText } from '@/components/ui/FitText'
 import { TextField } from '@/components/ui/TextField'
-import { ChevronDownIcon, CloseIcon } from '@/components/mobile/icons'
+import { ChevronDownIcon } from '@/components/mobile/icons'
 import { Spinner } from '@/components/Spinner'
 import { usePlatform } from '@/hooks/usePlatform'
 import { useTranslation } from '@/lib/use-translation'
@@ -254,9 +254,10 @@ export function QuestionToolOverlay(props: {
             const editingText = target instanceof HTMLTextAreaElement
                 || (target instanceof HTMLInputElement && target.type !== 'checkbox' && target.type !== 'radio')
 
+            // Esc folds the card away; only "skip this question" tells the agent there is no answer.
             if (event.key === 'Escape') {
                 event.preventDefault()
-                void cancel()
+                setIsMinimized(true)
                 return
             }
 
@@ -304,27 +305,20 @@ export function QuestionToolOverlay(props: {
     ), 0)
 
     if (isMinimized) {
+        // Folded: a small pill above the composer; the question stays pending and the session stays "needs you".
         return (
-            <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[70] flex justify-end p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4">
-                <div className="pointer-events-auto flex w-full max-w-sm flex-col gap-2 rounded-2xl border border-[var(--social-border)] bg-[var(--social-surface)] p-3 shadow-[var(--shadow-float)]">
-                    <div className="flex items-center gap-2">
-                        <div className="min-w-0 flex-1">
-                            <FitText kind="title" text={currentQuestion.header || t('tool.questionOverlay.title')} className="text-body font-semibold text-[var(--social-fg)]" />
-                            <div className="text-footnote text-[var(--social-fg-muted)]">
-                                {t('tool.questionOverlay.minimizedDescription', { answeredCount, total })}
-                            </div>
-                        </div>
-                        <Button type="button" disabled={loading} onClick={() => setIsMinimized(false)}>
-                            {t('tool.questionOverlay.resume')}
-                        </Button>
-                        <IconButton label={t('tool.questionOverlay.close')} disabled={props.disabled || loading} onClick={() => void cancel()}>
-                            <CloseIcon className="h-4 w-4" />
-                        </IconButton>
-                    </div>
-                    {error ? (
-                        <div className="rounded-xl bg-[var(--app-badge-error-bg)] px-3 py-2 text-footnote text-[var(--social-danger)]">{error}</div>
-                    ) : null}
-                </div>
+            <div
+                className="pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4"
+                style={{ bottom: 'calc(var(--composer-h, calc(4.5rem + var(--safe-bottom, 0px))) + 0.75rem)' }}
+            >
+                <button
+                    type="button"
+                    onClick={() => setIsMinimized(false)}
+                    className="animate-fade-in pointer-events-auto relative inline-flex min-h-9 items-center gap-2 rounded-full bg-[var(--social-surface)] px-4 text-footnote font-medium text-[var(--social-fg)] shadow-[var(--shadow-float)] after:absolute after:-inset-1 after:content-['']"
+                >
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--social-warning)]" aria-hidden="true" />
+                    {t('tool.questionOverlay.pendingPill', { n: total })}
+                </button>
             </div>
         )
     }
@@ -345,9 +339,6 @@ export function QuestionToolOverlay(props: {
                         <div className="flex shrink-0 items-center">
                             <IconButton label={t('tool.questionOverlay.minimize')} disabled={loading} onClick={() => setIsMinimized(true)}>
                                 <ChevronDownIcon className="h-4 w-4" />
-                            </IconButton>
-                            <IconButton label={t('tool.questionOverlay.close')} disabled={props.disabled || loading} onClick={() => void cancel()}>
-                                <CloseIcon className="h-4 w-4" />
                             </IconButton>
                         </div>
                     </div>
@@ -420,6 +411,14 @@ export function QuestionToolOverlay(props: {
 
                     <div className="shrink-0 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:pb-3">
                         <div className="flex items-center justify-between gap-2">
+                            <button
+                                type="button"
+                                disabled={props.disabled || loading}
+                                onClick={() => void cancel()}
+                                className="relative min-h-9 shrink-0 px-1 text-footnote text-[var(--social-fg-muted)] hover:text-[var(--social-fg)] disabled:opacity-50 after:absolute after:-inset-1 after:content-['']"
+                            >
+                                {t('tool.questionOverlay.skip')}
+                            </button>
                             <div className="flex items-center gap-2">
                                 {total > 1 ? (
                                     <Button

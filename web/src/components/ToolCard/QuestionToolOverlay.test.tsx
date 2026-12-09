@@ -130,7 +130,7 @@ describe('QuestionToolOverlay', () => {
         expect(onDone).toHaveBeenCalled()
     })
 
-    it('aborts the request when the close button is pressed', async () => {
+    it('aborts the request only when "skip this question" is pressed', async () => {
         const denyPermission = vi.fn(async () => undefined)
         const api = {
             approvePermission: vi.fn(),
@@ -147,7 +147,7 @@ describe('QuestionToolOverlay', () => {
             />
         )
 
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Skip this question' }))
 
         await waitFor(() => {
             expect(denyPermission).toHaveBeenCalledWith('session-1', 'perm-1', {
@@ -172,14 +172,38 @@ describe('QuestionToolOverlay', () => {
             />
         )
 
-        fireEvent.click(screen.getByRole('button', { name: 'Minimize' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Fold away' }))
 
         expect(screen.queryByText('How should we proceed?')).not.toBeInTheDocument()
-        expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '1 question waiting' })).toBeInTheDocument()
 
-        fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+        fireEvent.click(screen.getByRole('button', { name: '1 question waiting' }))
 
         expect(screen.getByText('How should we proceed?')).toBeInTheDocument()
+    })
+
+    it('folds the card on Escape without aborting the request', () => {
+        const denyPermission = vi.fn(async () => undefined)
+        const api = {
+            approvePermission: vi.fn(),
+            denyPermission
+        } as unknown as ApiClient
+
+        renderWithProviders(
+            <QuestionToolOverlay
+                api={api}
+                sessionId="session-1"
+                tool={makeTool()}
+                disabled={false}
+                onDone={vi.fn()}
+            />
+        )
+
+        fireEvent.keyDown(window, { key: 'Escape' })
+
+        expect(screen.queryByText('How should we proceed?')).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '1 question waiting' })).toBeInTheDocument()
+        expect(denyPermission).not.toHaveBeenCalled()
     })
 
     it('uses viewport-fixed layout so the dialog stays inside the screen', () => {
@@ -224,7 +248,7 @@ describe('QuestionToolOverlay', () => {
         )
 
         fireEvent.click(screen.getByRole('button', { name: /Hold/ }))
-        fireEvent.click(screen.getByRole('button', { name: 'Minimize' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Fold away' }))
         firstRender.unmount()
 
         renderWithProviders(
@@ -237,9 +261,9 @@ describe('QuestionToolOverlay', () => {
             />
         )
 
-        expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '1 question waiting' })).toBeInTheDocument()
 
-        fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+        fireEvent.click(screen.getByRole('button', { name: '1 question waiting' }))
         fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
 
         await waitFor(() => {
