@@ -2084,7 +2084,7 @@ export default {
   'employeeFold.go': 'Open',
   'employeeFold.stub': 'No main session · open the employee page',
   'mobile.tab.gallery': 'Gallery',
-  'gallery.title': 'Report gallery',
+  'gallery.title': 'Gallery',
   'gallery.filter.onShow': 'On show',
   'gallery.filter.starred': 'Starred',
   'gallery.filter.ending': 'Ending',

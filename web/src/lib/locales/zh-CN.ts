@@ -2049,7 +2049,7 @@ export default {
   'employeeFold.go': '去处理',
   'employeeFold.stub': '没有主会话 · 打开员工页',
   'mobile.tab.gallery': '展厅',
-  'gallery.title': '报告展厅',
+  'gallery.title': '展厅',
   'gallery.filter.onShow': '在展',
   'gallery.filter.starred': '收藏',
   'gallery.filter.ending': '将到期',
