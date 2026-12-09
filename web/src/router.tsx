@@ -1335,7 +1335,7 @@ function GroupsLayout() {
         } else if (item.taskId) {
             navigate({ to: '/groups/$groupId', params: { groupId: item.taskId } })
         } else if (item.sessionId) {
-            navigate({ to: '/sessions/$sessionId', params: { sessionId: item.sessionId } })
+            navigate({ to: '/sessions/$sessionId', params: { sessionId: item.sessionId }, state: { backTo: '/groups' } as never })
         }
     }
     const workbenchSelectedId = selectedGroupId ? `task:${selectedGroupId}` : null
@@ -1411,7 +1411,7 @@ function GroupsLayout() {
 
     if (isMobileLayout) {
         if (isGroupsIndex && !groupList) {
-            return <WorkbenchMobile data={workbench} state={workbenchState} onOpen={openWork} actions={workbenchActions} overlays={groupModals} />
+            return <WorkbenchMobile data={workbench} state={workbenchState} onOpen={openWork} onOpenTask={(groupId) => navigate({ to: '/groups/$groupId', params: { groupId } })} actions={workbenchActions} overlays={groupModals} />
         }
         if (isGroupsIndex) {
             return (

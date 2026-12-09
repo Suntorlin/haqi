@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from '@/lib/use-translation'
 import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
@@ -9,12 +9,35 @@ import type { WorkItem, WorkState } from './model'
 import type { Owner } from './parts'
 import { DecisionSheet, WorkbenchList, WorkbenchSubtitle, type Filter, type WorkbenchData } from './Workbench'
 
-/** What the workbench shows: the chip, the owner, phone list or overview, and the decision sheet. */
+const STORAGE_KEY = 'hapi.workbench.view'
+type Saved = { filter: Filter; owner: Owner; view: 'list' | 'dash' }
+
+function readSaved(): Saved {
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<Saved> | null
+        return { filter: saved?.filter ?? 'need', owner: saved?.owner ?? null, view: saved?.view === 'dash' ? 'dash' : 'list' }
+    } catch {
+        return { filter: 'need', owner: null, view: 'list' }
+    }
+}
+
+/**
+ * What the workbench shows: the chip, the owner, phone list or overview, and the decision sheet. Chip, owner and
+ * view live in sessionStorage, so coming back from a chat finds the list as it was.
+ */
 export function useWorkbenchState() {
-    const [filter, setFilter] = useState<Filter>('need')
-    const [owner, setOwnerState] = useState<Owner>(null)
-    const [view, setView] = useState<'list' | 'dash'>('list')
+    const [saved] = useState(readSaved)
+    const [filter, setFilter] = useState<Filter>(saved.filter)
+    const [owner, setOwnerState] = useState<Owner>(saved.owner)
+    const [view, setView] = useState<'list' | 'dash'>(saved.view)
     const [sheet, setSheet] = useState<WorkItem | null>(null)
+    useEffect(() => {
+        try {
+            sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ filter, owner, view }))
+        } catch {
+            // Private mode: the view resets, nothing else breaks.
+        }
+    }, [filter, owner, view])
     const setOwner = (next: Owner) => {
         setOwnerState(next)
         if (next) setFilter('all')
@@ -62,7 +85,7 @@ function dashboard(props: ScreenProps, compact: boolean) {
 }
 
 /** Phone: the tab screen with a "事情 / 概览" switch under the header; decisions open as a sheet. */
-export function WorkbenchMobile(props: ScreenProps & { overlays?: ReactNode }) {
+export function WorkbenchMobile(props: ScreenProps & { overlays?: ReactNode; onOpenTask: (taskId: string) => void }) {
     const { state } = props
     const { t } = useTranslation()
     return (
@@ -74,7 +97,7 @@ export function WorkbenchMobile(props: ScreenProps & { overlays?: ReactNode }) {
             overlays={(
                 <>
                     {props.overlays}
-                    <DecisionSheet data={props.data} item={state.sheet} onClose={() => state.setSheet(null)} />
+                    <DecisionSheet data={props.data} item={state.sheet} onClose={() => state.setSheet(null)} onOpenTask={props.onOpenTask} />
                 </>
             )}
         >

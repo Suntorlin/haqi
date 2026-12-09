@@ -33,6 +33,13 @@ export function useAppGoBack(): () => void {
             return
         }
 
+        // A chat opened from another tab (the workbench) goes back there.
+        const backTo = (router.state.location.state as { backTo?: unknown } | undefined)?.backTo
+        if (typeof backTo === 'string' && /^\/sessions\/[^/]+$/.test(pathname)) {
+            navigate({ to: backTo })
+            return
+        }
+
         // For session routes, navigate to parent path
         if (pathname.startsWith('/sessions/')) {
             const parentPath = pathname.replace(/\/[^/]+$/, '') || '/sessions'

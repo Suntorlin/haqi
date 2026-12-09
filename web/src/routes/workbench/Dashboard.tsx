@@ -191,9 +191,9 @@ function Week(props: { data: WorkbenchData }) {
     return (
         <div className={CARD}>
             <div className="flex items-center gap-4 text-caption text-[var(--social-fg-muted)]">
-                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[var(--social-fg-subtle)]" />{t('workbench.dash.added')}</span>
-                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[var(--social-fg)]" />{t('workbench.dash.finished')}</span>
-                <span className="ml-auto tabular-nums">{t('workbench.dash.weekTotal', { added: week.reduce((s, d) => s + d.added, 0), done: week.reduce((s, d) => s + d.done, 0) })}</span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"><span className="h-2.5 w-2.5 rounded-full bg-[var(--social-fg-subtle)]" />{t('workbench.dash.added')}</span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"><span className="h-2.5 w-2.5 rounded-full bg-[var(--social-fg)]" />{t('workbench.dash.finished')}</span>
+                <span className="ml-auto min-w-0 truncate tabular-nums">{t('workbench.dash.weekTotal', { added: week.reduce((s, d) => s + d.added, 0), done: week.reduce((s, d) => s + d.done, 0) })}</span>
             </div>
             <div className="relative mt-5 flex items-end justify-between border-b border-[var(--social-border)] px-1" aria-hidden="true">
                 {week.map((day, index) => (

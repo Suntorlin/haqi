@@ -2172,6 +2172,7 @@ export default {
   'workbench.more': '更多',
   'workbench.groupList': '群聊列表',
   'workbench.back': '回到工作台',
+  'workbench.openTask': '打开任务',
   'workbench.new': '派新任务',
   'workbench.overview.subtitle': '{date} · {n} 位员工',
   'workbench.dash.today': '今天',
