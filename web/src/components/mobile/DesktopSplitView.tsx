@@ -27,7 +27,7 @@ export function DesktopSplitView(props: {
     children: ReactNode
 }) {
     const { t } = useTranslation()
-    const { sidebarWidth, isResizing, startSidebarResize } = useSessionSidebarWidth()
+    const { sidebarWidth, isResizing, startSidebarResize, resetSidebarWidth } = useSessionSidebarWidth()
     const split = useMemo(() => ({ listVisible: props.listVisible, onToggleList: props.onToggleList }), [props.listVisible, props.onToggleList])
 
     return (
@@ -45,6 +45,7 @@ export function DesktopSplitView(props: {
                         aria-label={t('sessions.sidebar.resize')}
                         title={t('sessions.sidebar.resize')}
                         onPointerDown={startSidebarResize}
+                        onDoubleClick={resetSidebarWidth}
                     >
                         <div
                             className={`absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 transition-colors ${isResizing ? 'bg-[var(--social-fg-subtle)]' : 'bg-transparent group-hover:bg-[var(--social-border)]'}`}

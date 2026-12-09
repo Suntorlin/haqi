@@ -1439,7 +1439,9 @@ function GroupsLayout() {
                     </div>
                 ) : (
                     <div className="flex h-full min-h-0 flex-col">
+                        {/* The group / task body is the reading canvas, so its header is too (W6). */}
                         <DesktopPaneHeader
+                            reading
                             avatar={selectedGroup ? (
                                 <GroupAvatar seed={selectedGroup.group.id} members={membersOf(selectedGroup)} size={36} />
                             ) : null}
