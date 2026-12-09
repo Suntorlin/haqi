@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Employee, SessionSummary, TaskView } from '@/types/api'
-import { buildWorkbench, sortItems, taskTitle, weekCounts } from './model'
+import { buildWorkbench, isOld, sortItems, taskTitle, weekCounts } from './model'
 
 const NOW = new Date(2026, 11, 9, 15, 0).getTime()
 const H = 3_600_000
@@ -60,6 +60,7 @@ describe('buildWorkbench', () => {
     it('shows live clones as running, waiting sessions as need, and today-stopped clones as done', () => {
         const sessions = [
             session('c1', { thinking: true }, ['employee-clone']),
+            session('idle', { thinking: false }, ['employee-clone']),
             session('c2', { pendingRequestsCount: 1, pendingQuestionsCount: 1 }, ['employee-clone']),
             session('c3', { active: false, updatedAt: NOW - H }, ['employee-clone']),
             session('c4', { active: false, updatedAt: NOW - 30 * H }, ['employee-clone'])
@@ -67,16 +68,24 @@ describe('buildWorkbench', () => {
         const model = buildWorkbench({ sessions, employees: [employee], tasks: [], now: NOW })
         const byId = Object.fromEntries(model.items.map((item) => [item.id, item]))
         expect(byId['clone:c1'].state).toBe('running')
+        expect(byId['clone:idle']?.state).toBe('idle')
         expect(byId['clone:c1'].title).toBe('c1')
         expect(byId['request:c2'].titleKey).toBe('workbench.item.question')
         expect(byId['clone:c2']).toBeUndefined()
         expect(byId['clone:c3'].state).toBe('done')
         expect(byId['clone:c4']).toBeUndefined()
-        expect(model.liveClones.get('e1')?.length).toBe(2)
+        expect(model.liveClones.get('e1')?.length).toBe(3)
     })
 })
 
 describe('helpers', () => {
+    it('marks questions older than 7 days as old', () => {
+        const item = { state: 'need', at: NOW - 8 * 24 * H } as never
+        expect(isOld(item, NOW)).toBe(true)
+        expect(isOld({ state: 'need', at: NOW - 6 * 24 * H } as never, NOW)).toBe(false)
+        expect(isOld({ state: 'running', at: NOW - 30 * 24 * H } as never, NOW)).toBe(false)
+    })
+
     it('sorts need oldest first and others newest first', () => {
         const items = [{ at: 2 }, { at: 1 }, { at: 3 }] as never[]
         expect(sortItems(items, 'need').map((item: { at: number }) => item.at)).toEqual([1, 2, 3])

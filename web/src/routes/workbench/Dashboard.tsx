@@ -6,7 +6,7 @@ import { StatusText } from '@/components/ui/StatusText'
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { cn } from '@/lib/utils'
 import { DAY, doneMedianMinutes, phaseKey, employeeStats, startOfDay, weekCounts, type WorkItem, type WorkState } from './model'
-import { EmployeeFace, ownerName, type Translate } from './parts'
+import { EmployeeFace, NeedText, ownerName, type Translate } from './parts'
 import { itemTitle, itemWork, type WorkbenchData } from './Workbench'
 
 const CARD = 'rounded-tile bg-[var(--social-surface)] p-4'
@@ -83,8 +83,7 @@ function TodayTab(props: DashboardProps) {
     const count = (state: WorkState) => model.items.filter((item) => item.state === state).length
     const need = count('need')
     const tiles: Array<{ state: WorkState; label: ReactNode; value: number }> = [
-        { state: 'need', label: need > 0 ? <StatusText tone="caution">{t('workbench.filter.need')}</StatusText> : t('workbench.filter.need'), value: need },
-        { state: 'queued', label: t('workbench.filter.queued'), value: count('queued') },
+        { state: 'need', label: need > 0 ? <NeedText>{t('workbench.filter.need')}</NeedText> : t('workbench.filter.need'), value: need },
         { state: 'running', label: t('workbench.filter.running'), value: count('running') },
         { state: 'done', label: t('workbench.filter.done'), value: count('done') }
     ]
@@ -95,7 +94,7 @@ function TodayTab(props: DashboardProps) {
 
     return (
         <div>
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <div className="grid grid-cols-3 gap-2">
                 {tiles.map((tile) => <Tile key={tile.state} label={tile.label} value={tile.value} onClick={() => props.onFilter(tile.state)} />)}
             </div>
 
@@ -236,13 +235,12 @@ function TimeTab(props: DashboardProps) {
     const fm = (minutes: number) => formatMinutes(minutes, t)
     const elapsed = (item: WorkItem) => (now - item.at) / 60_000
     const running = model.items.filter((item) => item.state === 'running').sort((a, b) => a.at - b.at)
-    const queued = model.items.filter((item) => item.state === 'queued').sort((a, b) => a.at - b.at)
     const avg = running.length ? running.reduce((sum, item) => sum + elapsed(item), 0) / running.length : 0
     const stuck = running.filter((item) => item.stuckAt !== null).length
     const today = startOfDay(now)
     const medianToday = doneMedianMinutes(tasks, today, today + DAY)
     const medianWeek = doneMedianMinutes(tasks, today - 7 * DAY, today)
-    const max = Math.max(1, ...[...running, ...queued].map(elapsed))
+    const max = Math.max(1, ...running.map(elapsed))
     const list = (group: WorkItem[]) => (
         <div className={cn(CARD, 'py-1')}>
             {group.length === 0 ? <div className="py-3 text-footnote text-[var(--social-fg-muted)]">{t('workbench.dash.none')}</div> : null}
@@ -272,7 +270,6 @@ function TimeTab(props: DashboardProps) {
                 <Tile label={t('workbench.dash.medianWeek')} value={medianWeek === null ? '—' : fm(medianWeek)} note={t('workbench.dash.medianWeekNote')} />
             </div>
             <Section title={t('workbench.dash.runningList')}>{list(running)}</Section>
-            <Section title={t('workbench.dash.queuedList')}>{list(queued)}</Section>
         </div>
     )
 }

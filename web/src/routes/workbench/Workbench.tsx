@@ -1,10 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useQueries } from '@tanstack/react-query'
-import { queryKeys } from '@/lib/query-keys'
-import { isTaskOpen } from '@/lib/tasks'
 import type { ApiClient } from '@/api/client'
 import { BottomSheet } from '@/components/mobile/BottomSheet'
-import { CautionIcon, CheckCircleIcon, CloseIcon, DisclosureIcon } from '@/components/mobile/icons'
+import { CheckCircleIcon, CloseIcon, DisclosureIcon } from '@/components/mobile/icons'
 import { formatRelativeTime } from '@/components/SessionList'
 import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/Chip'
@@ -20,12 +17,12 @@ import { useTaskActions, useTasks } from '@/hooks/queries/useTasks'
 import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import type { Employee } from '@/types/api'
-import { buildWorkbench, employeeStats, sortItems, type WorkItem, type WorkState, type WorkbenchModel } from './model'
-import { EmployeeFace, ownerName, type Owner, type Translate } from './parts'
+import { buildWorkbench, employeeStats, isOld, sortItems, type WorkItem, type WorkState, type WorkbenchModel } from './model'
+import { CautionDot, EmployeeFace, NeedText, ownerName, type Owner, type Translate } from './parts'
 
 export type Filter = WorkState | 'all'
 
-const FILTERS: Filter[] = ['need', 'queued', 'running', 'done', 'all']
+const FILTERS: Filter[] = ['need', 'running', 'done', 'all']
 
 /** The title to show: generated titles are locale keys; a task without a name says "untitled". */
 export function itemTitle(item: WorkItem, t: Translate): string {
@@ -41,33 +38,8 @@ export function useWorkbenchData(api: ApiClient | null) {
     const { t } = useTranslation()
     const { sessions, isLoading: sessionsLoading } = useSessions(api)
     const { employees, isLoading: employeesLoading } = useEmployees(api)
-    const { tasks: summaries, isLoading: tasksLoading } = useTasks(api)
-    // The task list is a summary: decisions lose their question and options, and signals are empty. Open tasks with
-    // an open decision load in full (the same cache as the task page, kept fresh by task-updated).
-    const detailIds = useMemo(
-        () => summaries.filter((task) => isTaskOpen(task) && task.run?.decisions.some((decision) => !decision.answer)).map((task) => task.id),
-        [summaries]
-    )
-    const details = useQueries({
-        queries: detailIds.map((id) => ({
-            queryKey: queryKeys.task(id),
-            queryFn: async () => {
-                if (!api) throw new Error('No API client')
-                return await api.getTask(id)
-            },
-            enabled: Boolean(api)
-        }))
-    })
-    // useQueries returns a new array each render; the update times say when a detail changed.
-    const detailKey = details.map((query) => query.dataUpdatedAt).join(',')
-    const tasks = useMemo(() => {
-        const full = new Map(details.map((query) => query.data).filter((task): task is NonNullable<typeof task> => Boolean(task)).map((task) => [task.id, task]))
-        // A decision without its question stays out until its task has loaded.
-        return summaries.map((task) => full.get(task.id) ?? (detailIds.includes(task.id) && task.run
-            ? { ...task, run: { ...task.run, decisions: task.run.decisions.filter((decision) => decision.answer) } }
-            : task))
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [summaries, detailIds, detailKey])
+    // The summary keeps the question and options of open decisions (hub summaryView), so it is enough here.
+    const { tasks, isLoading: tasksLoading } = useTasks(api)
     const [now, setNow] = useState(() => Date.now())
     useEffect(() => {
         const timer = window.setInterval(() => setNow(Date.now()), 60_000)
@@ -91,14 +63,20 @@ export function WorkbenchSubtitle(props: { model: WorkbenchModel }) {
     const need = count('need')
     return (
         <span className="inline-flex min-w-0 items-center gap-1">
-            {need > 0 ? <StatusText tone="caution">{t('workbench.summary.need', { n: need })}</StatusText> : <span>{t('workbench.summary.none')}</span>}
+            {need > 0 ? <NeedText>{t('workbench.summary.need', { n: need })}</NeedText> : <span>{t('workbench.summary.none')}</span>}
             <span className="truncate">{t('workbench.summary.rest', { running: count('running'), done: count('done') })}</span>
         </span>
     )
 }
 
 function rowStatus(item: WorkItem, t: Translate): ReactNode {
-    if (item.state === 'need') return <StatusText tone="caution">{t('workbench.status.need')}</StatusText>
+    // The triangle is for permission requests; every other "needs you" is the caution dot.
+    if (item.state === 'need') {
+        return item.titleKey === 'workbench.item.approval'
+            ? <StatusText tone="caution">{t('workbench.status.need')}</StatusText>
+            : <NeedText className="shrink-0">{t('workbench.status.need')}</NeedText>
+    }
+    if (item.state === 'idle') return <span className="shrink-0">{t('workbench.status.idle')}</span>
     if (item.state === 'done') return <StatusText tone="positive">{t('workbench.status.done')}</StatusText>
     if (item.state === 'running') {
         return item.thinking ? (
@@ -108,7 +86,7 @@ function rowStatus(item: WorkItem, t: Translate): ReactNode {
             </span>
         ) : <span className="shrink-0">{t('workbench.status.running')}</span>
     }
-    return <span className="shrink-0">{t('workbench.status.queued')}</span>
+    return null
 }
 
 type ListContext = {
@@ -128,15 +106,10 @@ function subtitleOf(item: WorkItem, employees: Map<string, Employee>, t: Transla
 }
 
 function DecisionButtons(props: { item: WorkItem; block?: boolean; ctx: Pick<ListContext, 'onAnswer' | 'onOpen' | 'answering'> }) {
-    const { t } = useTranslation()
     const options = props.item.decision?.options ?? []
     if (options.length === 0) return null
     const busy = props.ctx.answering === props.item.id
     const size = props.block ? 'default' : 'sm'
-    // More than two options, or labels too long for a row button, are picked in the detail.
-    if (!props.block && (options.length > 2 || options.some((label) => label.length > 12))) {
-        return <Button size={size} onClick={() => props.ctx.onOpen(props.item)}>{t('workbench.pick', { n: options.length })}</Button>
-    }
     // In the sheet, more than two or long options stack, one full-width button each.
     const stack = props.block && (options.length > 2 || options.some((label) => label.length > 12))
     return (
@@ -159,7 +132,6 @@ function DecisionButtons(props: { item: WorkItem; block?: boolean; ctx: Pick<Lis
 
 function ItemRow(props: { item: WorkItem; avatar: boolean; ctx: ListContext }) {
     const { item, ctx } = props
-    const inlineButtons = !ctx.isMobile && item.kind === 'decision'
     const employee = item.ownerId ? ctx.data.employeesById.get(item.ownerId) ?? null : null
     return (
         <div>
@@ -169,15 +141,14 @@ function ItemRow(props: { item: WorkItem; avatar: boolean; ctx: ListContext }) {
                 aside={formatRelativeTime(item.at, ctx.data.t) ?? undefined}
                 status={ctx.filter === 'all' ? rowStatus(item, ctx.data.t) : undefined}
                 subtitle={subtitleOf(item, ctx.data.employeesById, ctx.data.t)}
+                // "3 个选项待选" at the end of the second line, so a long subtitle cannot cut it off.
+                end={item.decision && item.decision.options.length > 0 ? (
+                    <span className="shrink-0 whitespace-nowrap text-caption text-[var(--social-fg-subtle)]">{ctx.data.t('workbench.optionsPending', { n: item.decision.options.length })}</span>
+                ) : undefined}
                 onClick={() => ctx.onOpen(item)}
                 aria-current={ctx.selectedId === item.id ? 'page' : undefined}
                 className={cn(ctx.selectedId === item.id && 'bg-[var(--social-selected)]', !props.avatar && 'pl-[60px] lg:pl-[52px]')}
             />
-            {inlineButtons ? (
-                <div className={cn('-mt-1 pb-2 pr-4', props.avatar ? 'pl-[76px]' : 'pl-[60px]')}>
-                    <DecisionButtons item={item} ctx={ctx} />
-                </div>
-            ) : null}
         </div>
     )
 }
@@ -200,11 +171,32 @@ function ListEmpty(props: { filter: Filter; owner: Owner; employees: Map<string,
     return <EmptyState title={t('workbench.empty.list')} />
 }
 
-/** "需要你" and a picked owner: one flat list. */
+/**
+ * "需要你" and a picked owner: one flat list. Questions older than 7 days fold into one row at the end
+ * ("超过 7 天 · N 件", 44 high); the rest keep the longest wait first.
+ */
 function FlatList(props: { items: WorkItem[]; ctx: ListContext }) {
+    const { t, now } = props.ctx.data
+    const [oldOpen, setOldOpen] = useState(false)
+    const recent = props.items.filter((item) => !isOld(item, now))
+    const old = props.items.filter((item) => isOld(item, now))
     return (
         <div className="pb-6">
-            {props.items.map((item) => <ItemRow key={item.id} item={item} avatar ctx={props.ctx} />)}
+            {recent.map((item) => <ItemRow key={item.id} item={item} avatar ctx={props.ctx} />)}
+            {old.length > 0 ? (
+                <>
+                    <button
+                        type="button"
+                        aria-expanded={oldOpen}
+                        onClick={() => setOldOpen((value) => !value)}
+                        className="flex min-h-11 w-full items-center gap-2 px-5 py-2 text-left text-footnote text-[var(--social-fg-muted)] hover:text-[var(--social-fg)]"
+                    >
+                        <DisclosureIcon className="h-3 w-3 shrink-0" open={oldOpen} />
+                        <span>{t('workbench.oldFold', { n: old.length })}</span>
+                    </button>
+                    {oldOpen ? old.map((item) => <ItemRow key={item.id} item={item} avatar ctx={props.ctx} />) : null}
+                </>
+            ) : null}
         </div>
     )
 }
@@ -314,7 +306,7 @@ export function WorkbenchList(props: {
     const scoped = useMemo(() => data.model.items.filter((item) => !owner || item.ownerId === owner.ownerId), [data.model.items, owner])
     const counts = useMemo(() => {
         const count = (state: WorkState) => scoped.filter((item) => item.state === state).length
-        return { need: count('need'), queued: count('queued'), running: count('running'), done: count('done'), all: scoped.length }
+        return { need: count('need'), running: count('running'), idle: count('idle'), done: count('done'), all: scoped.length }
     }, [scoped])
     const visible = useMemo(() => sortItems(scoped.filter((item) => filter === 'all' || item.state === filter), filter), [scoped, filter])
 
@@ -339,7 +331,7 @@ export function WorkbenchList(props: {
                 {FILTERS.map((key) => (
                     <Chip key={key} data-chip={key} selected={filter === key} onClick={() => props.onFilter(key)}>
                         <span className="inline-flex items-center gap-1.5">
-                            {key === 'need' && counts.need > 0 ? <CautionIcon className="h-3.5 w-3.5" /> : null}
+                            {key === 'need' && counts.need > 0 ? <CautionDot /> : null}
                             {data.t(`workbench.filter.${key}`)}
                             {key === 'need' ? (
                                 <CountBadge count={counts.need} className="ring-0" />

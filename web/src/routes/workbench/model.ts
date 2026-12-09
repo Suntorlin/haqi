@@ -7,14 +7,15 @@ import { isTaskOpen } from '@/lib/tasks'
  *
  * need     the user must act: an open task decision, a report that waits for the verdict, a draft that waits for
  *          confirmation, or a live session that waits on an approval or a question.
- * queued   handed out, not started: an active task with no run yet.
- * running  a task in a run phase (or a guide that drafts), or a live clone.
+ * running  a task in a run phase (or a guide that drafts, or an active task with no run yet), or a live clone that
+ *          thinks.
+ * idle     a live clone that does not think: online, waiting for the next message. Not done.
  * done     a task finished in the last 7 days, or a clone that stopped today.
  *
  * Open tasks that have not changed for STALE_DAYS are left out; `stale` counts them.
  */
 
-export type WorkState = 'need' | 'queued' | 'running' | 'done'
+export type WorkState = 'need' | 'running' | 'idle' | 'done'
 export type WorkKind = 'decision' | 'verdict' | 'draft' | 'request' | 'task' | 'clone'
 
 export type WorkItem = {
@@ -30,7 +31,7 @@ export type WorkItem = {
     work: string
     workKey: string | null
     state: WorkState
-    /** The time to show and sort by: asked at (need), started (running / queued), finished (done). */
+    /** The time to show and sort by: asked at (need), started (running), last active (idle), finished (done). */
     at: number
     /** A clone or a task session does the work and thinks now. */
     thinking: boolean
@@ -151,7 +152,7 @@ export function buildWorkbench(input: {
             const started = Math.min(task.createdAt, ...(task.run?.subtasks.map((subtask) => subtask.startedAt ?? Infinity) ?? []))
             items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: phaseKey(phase), state: 'running', at: started, phase, stuckAt: stuck?.at ?? null })
         } else if (task.status === 'active' && !task.run) {
-            items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: 'workbench.work.notStarted', state: 'queued', at: task.updatedAt, phase: 'queued' })
+            items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: 'workbench.work.notStarted', state: 'running', at: task.updatedAt, phase: null })
         } else if (task.status === 'done' && task.completedAt && now - task.completedAt < DONE_DAYS * DAY) {
             items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: 'workbench.work.task', state: 'done', at: task.completedAt, thinking: false, phase })
         }
@@ -187,7 +188,7 @@ export function buildWorkbench(input: {
         if (session.active) {
             liveClones.set(ownerId, [...(liveClones.get(ownerId) ?? []), session])
             if (!waiting) {
-                items.push({ ...base, id: `clone:${session.id}`, kind: 'clone', ownerId, title: name, titleKey: nameKey, work: '', workKey: 'workbench.clone', state: 'running', at: session.createdAt, thinking: session.thinking, sessionId: session.id, clone: true, phase: 'clone' })
+                items.push({ ...base, id: `clone:${session.id}`, kind: 'clone', ownerId, title: name, titleKey: nameKey, work: '', workKey: 'workbench.clone', state: session.thinking ? 'running' : 'idle', at: session.thinking ? session.createdAt : session.updatedAt, thinking: session.thinking, sessionId: session.id, clone: true, phase: 'clone' })
             }
         } else if (session.updatedAt >= today) {
             items.push({ ...base, id: `clone:${session.id}`, kind: 'clone', ownerId, title: name, titleKey: nameKey, work: '', workKey: 'workbench.clone', state: 'done', at: session.updatedAt, sessionId: session.id, clone: true, phase: 'clone' })
@@ -195,6 +196,13 @@ export function buildWorkbench(input: {
     }
 
     return { items, stale, liveClones }
+}
+
+export const OLD_DAYS = 7
+
+/** A question that has waited more than OLD_DAYS: it folds to the end of "需要你". */
+export function isOld(item: WorkItem, now: number): boolean {
+    return item.state === 'need' && now - item.at > OLD_DAYS * DAY
 }
 
 /** "需要你" is a queue to clear: the longest wait first. Other lists: the newest first. */
