@@ -1423,17 +1423,19 @@ function GroupsLayout() {
         )
     }
 
+    // "概览" on the desktop takes the whole width: no list column, no list toggle (W8).
+    const workbenchFullOverview = isGroupsIndex && !groupList && workbenchState.view === 'dash'
     return (
         <>
             <DesktopSplitView
-                listVisible={showDesktopSidebar}
-                onToggleList={toggleDesktopSidebar}
+                listVisible={showDesktopSidebar && !workbenchFullOverview}
+                onToggleList={workbenchFullOverview ? undefined : toggleDesktopSidebar}
                 list={<WorkbenchDesktopList data={workbench} state={workbenchState} onOpen={openWork} onDashboard={openWorkbenchDashboard} actions={workbenchActions} selectedId={workbenchSelectedId} />}
             >
                 {isGroupsIndex && !groupList && workbenchState.view === 'list' ? (
                     <DesktopPickHint title={t('workbench.pane.pick')} />
                 ) : isGroupsIndex && !groupList ? (
-                    <WorkbenchOverviewPane data={workbench} state={workbenchState} onOpen={openWorkFromOverview} />
+                    <WorkbenchOverviewPane data={workbench} state={workbenchState} onOpen={openWorkFromOverview} onDashboard={openWorkbenchDashboard} actions={workbenchActions} />
                 ) : isGroupsIndex ? (
                     // The chats open in the right pane next to the workbench list.
                     <div className="flex h-full min-h-0 flex-col">

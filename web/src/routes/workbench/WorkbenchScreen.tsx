@@ -128,15 +128,16 @@ export function WorkbenchDesktopList(props: ScreenProps) {
     )
 }
 
-/** Desktop right pane when nothing is open: the overview. */
-export function WorkbenchOverviewPane(props: Omit<ScreenProps, 'actions'>) {
+/**
+ * Desktop "概览" (W8): the list column hides and the overview takes its width and the detail pane's. The page header
+ * and the chip row sit on top, so the other chips stay one click away.
+ */
+export function WorkbenchOverviewPane(props: ScreenProps) {
     const { t } = props.data
-    const lang = typeof document !== 'undefined' ? document.documentElement.lang || undefined : undefined
-    const date = new Date(props.data.now).toLocaleDateString(lang, { month: 'long', day: 'numeric' })
     return (
         <div className="flex h-full min-h-0 flex-col">
-            <DesktopPaneHeader title={t('workbench.view.overview')} subtitle={t('workbench.overview.subtitle', { date, n: props.data.employees.length })} />
-            <div className="min-h-0 flex-1 overflow-y-auto">{dashboard({ ...props, actions: null }, false)}</div>
+            <DesktopPaneHeader title={t('workbench.title')} subtitle={<WorkbenchSubtitle model={props.data.model} />} actions={props.actions} />
+            <div className="min-h-0 flex-1 overflow-y-auto pt-3">{list(props, false, dashboard(props, false))}</div>
         </div>
     )
 }
