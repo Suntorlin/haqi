@@ -61,7 +61,7 @@ describe('questionTools', () => {
         expect(model?.questions[0]?.options.map((option) => option.kind)).toEqual(['choice', 'choice', 'other'])
     })
 
-    it('defaults single-select questions to the first real option', () => {
+    it('starts single-select questions with nothing picked', () => {
         const tool = makeToolCall({
             id: 'tool-1',
             name: 'request_user_input',
@@ -83,7 +83,7 @@ describe('questionTools', () => {
         expect(model).not.toBeNull()
         const state = buildInitialQuestionOverlayState(model!.questions[0]!)
 
-        expect(state.selectedOptionIds).toEqual(['option:0:Ship it'])
+        expect(state.selectedOptionIds).toEqual([])
     })
 
     it('submits skipped for unanswered request_user_input questions', () => {

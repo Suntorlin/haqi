@@ -1,4 +1,4 @@
-import { QUESTION_EXPAND_EVENT } from '@/components/ToolCard/QuestionToolOverlay'
+import { QUESTION_EXPAND_EVENT, useQuestionCardOpen } from '@/components/ToolCard/QuestionToolOverlay'
 import type { ToolCallBlock } from '@/chat/types'
 import { TOOL_PROGRESS_STALE_AFTER_MS, type ToolProgressSignal } from '@/chat/toolProgress'
 import type { ApiClient } from '@/api/client'
@@ -454,6 +454,7 @@ function ToolCardInner(props: ToolCardProps) {
     const isAskUserQuestion = isAskUserQuestionToolName(toolName)
     const isRequestUserInput = isRequestUserInputToolName(toolName)
     const isQuestionTool = isAskUserQuestion || isRequestUserInput
+    const questionCardOpen = useQuestionCardOpen()
     const showsPermissionFooter = Boolean(permission && (
         permission.status === 'pending'
         || ((permission.status === 'denied' || permission.status === 'canceled') && Boolean(permission.reason))
@@ -1094,7 +1095,7 @@ function ToolCardInner(props: ToolCardProps) {
                         )
                     ) : null}
 
-                    {isQuestionTool && permission?.status === 'pending' ? (
+                    {isQuestionTool && permission?.status === 'pending' ? (questionCardOpen ? null : (
                         // Tapping the row unfolds the question card (QuestionToolOverlay listens for this event).
                         <button
                             type="button"
@@ -1104,7 +1105,7 @@ function ToolCardInner(props: ToolCardProps) {
                             <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--social-warning)]" aria-hidden="true" />
                             <span className="flex-1">{t('tool.questionOverlay.inlinePending', { n: 1 })}</span>
                             <ChevronRightIcon className="h-4 w-4 text-[var(--social-fg-muted)]" />
-                        </button>
+                        </button>)
                     ) : (
                         <PermissionFooter
                             api={props.api}

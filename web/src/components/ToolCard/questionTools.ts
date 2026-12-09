@@ -198,10 +198,10 @@ export function buildQuestionToolModel(tool: ChatToolCall): QuestionToolModel | 
     }
 }
 
-export function buildInitialQuestionOverlayState(question: QuestionToolQuestion): QuestionOverlayState {
-    const firstChoice = question.options.find((option) => option.kind === 'choice')
+/** Nothing is picked at first: a pre-picked option gets sent as an answer the user never gave. */
+export function buildInitialQuestionOverlayState(_question: QuestionToolQuestion): QuestionOverlayState {
     return {
-        selectedOptionIds: firstChoice ? [firstChoice.id] : [],
+        selectedOptionIds: [],
         note: ''
     }
 }

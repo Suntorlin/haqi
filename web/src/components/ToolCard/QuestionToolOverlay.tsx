@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ApiClient } from '@/api/client'
 import type { ChatToolCall } from '@/chat/types'
 import { Button } from '@/components/ui/button'
@@ -74,6 +74,22 @@ function supportsMultilineInput(question: QuestionToolQuestion): boolean {
     return !question.isSecret
 }
 
+/** Whether a question card is open (not folded). The inline "1 question waiting" row hides while it is. */
+let questionCardOpen = false
+const questionCardListeners = new Set<() => void>()
+function setQuestionCardOpen(open: boolean) {
+    if (questionCardOpen === open) return
+    questionCardOpen = open
+    questionCardListeners.forEach((listener) => listener())
+}
+export function useQuestionCardOpen(): boolean {
+    return useSyncExternalStore(
+        (listener) => { questionCardListeners.add(listener); return () => { questionCardListeners.delete(listener) } },
+        () => questionCardOpen,
+        () => false
+    )
+}
+
 /** Fired by the inline "1 question waiting" row to unfold the card. */
 export const QUESTION_EXPAND_EVENT = 'haqi:question-expand'
 
@@ -114,6 +130,11 @@ export function QuestionToolOverlay(props: {
         host.style.setProperty('--question-pill-h', PILL_SPACE)
         return () => { host.style.removeProperty('--question-pill-h') }
     }, [folded])
+    const cardOpen = !isMinimized && permission?.status === 'pending' && Boolean(model)
+    useEffect(() => {
+        setQuestionCardOpen(cardOpen)
+        return () => setQuestionCardOpen(false)
+    }, [cardOpen])
     useEffect(() => {
         const expand = () => setIsMinimized(false)
         window.addEventListener(QUESTION_EXPAND_EVENT, expand)
@@ -254,6 +275,7 @@ export function QuestionToolOverlay(props: {
 
     const submit = async () => {
         if (!model || !permission || loading) return
+        if (!model.questions.every((question) => isQuestionAnswered(question, stateByQuestion[question.id]))) return
         setLoading(true)
         const payload = buildQuestionToolAnswerPayload(model, stateByQuestion)
         await run(() => props.api.approvePermission(props.sessionId, permission.id, payload), 'success')
@@ -458,7 +480,7 @@ export function QuestionToolOverlay(props: {
                                     <Button
                                         type="button"
                                         variant="default"
-                                        disabled={props.disabled || loading}
+                                        disabled={props.disabled || loading || !questionAnswered}
                                         onClick={next}
                                     >
                                         {t('tool.next')}
@@ -467,7 +489,7 @@ export function QuestionToolOverlay(props: {
                                     <Button
                                         type="button"
                                         variant="default"
-                                        disabled={props.disabled || loading}
+                                        disabled={props.disabled || loading || answeredCount < total}
                                         onClick={() => void submit()}
                                         aria-busy={loading}
                                         className="gap-2"
