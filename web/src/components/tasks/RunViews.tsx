@@ -275,7 +275,7 @@ function SubtaskDetail(props: { task: TaskView; run: TaskRun; subtask: TaskSubta
                     {progress.done}<span className="text-[var(--social-fg-subtle)]"> / {progress.total}</span>
                 </p>
                 <p className="mt-3 flex items-center gap-2 text-body text-[var(--social-fg-muted)]">
-                    {status.tone === 'live' ? <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--social-badge)]" aria-hidden="true" /> : null}
+                    {status.tone === 'live' ? <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--social-fg)]" aria-hidden="true" /> : null}
                     <span className={status.tone === 'wait' || status.tone === 'stuck' ? 'text-[var(--app-badge-warning-text)]' : undefined}>{status.text}</span>
                 </p>
             </div>

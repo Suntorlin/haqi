@@ -52,15 +52,24 @@ export function Badge({ className, variant, dot, live, children, ...props }: Bad
 }
 
 /**
- * Unread counter (critical fill, white 11px text, 5.6:1). Sits on the corner of an avatar or icon: wrap that in `relative`
+ * Count badge (caution fill, --social-on-warning 11px text: 5.71:1 light, 9.0:1 dark; no triangle). Red is only for errors. Sits on the corner of an avatar or icon: wrap that in `relative`
  * and pass className="absolute -right-1 -top-1". The ring cuts it out of what is behind it.
  */
-export function CountBadge({ count, max = 99, className }: { count: number; max?: number; className?: string }) {
+export function CountBadge({ count, max = 99, tone = 'caution', className }: {
+    count: number
+    max?: number
+    /** caution: things that wait on the user. neutral: plain counts such as the queue (fg-muted fill, 4.95:1 light, 8.08:1 dark). */
+    tone?: 'caution' | 'neutral'
+    className?: string
+}) {
     if (count <= 0) return null
     return (
         <span
             className={cn(
-                'inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--social-badge)] px-1 text-micro font-semibold tabular-nums text-[var(--social-on-accent)] ring-2 ring-[var(--social-canvas)]',
+                'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-micro font-semibold tabular-nums ring-2 ring-[var(--social-canvas)]',
+                tone === 'neutral'
+                    ? 'bg-[var(--social-fg-muted)] text-[var(--social-canvas)]'
+                    : 'bg-[var(--social-warning)] text-[var(--social-on-warning)]',
                 className
             )}
         >
@@ -69,7 +78,7 @@ export function CountBadge({ count, max = 99, className }: { count: number; max?
     )
 }
 
-/** Unread / live marker without a number. */
+/** Unread marker without a number: an info-blue dot. Running uses the thinking ring, not this dot. */
 export function DotBadge({ className }: { className?: string }) {
-    return <span aria-hidden="true" className={cn('inline-block h-2.5 w-2.5 rounded-full bg-[var(--social-badge)] ring-2 ring-[var(--social-canvas)]', className)} />
+    return <span aria-hidden="true" className={cn('inline-block h-2.5 w-2.5 rounded-full bg-[var(--social-info)] ring-2 ring-[var(--social-canvas)]', className)} />
 }

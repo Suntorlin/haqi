@@ -58,7 +58,7 @@ function Span(props: { span: TimelineSpan; window: number; thin?: boolean; onDec
     const className = cn('absolute top-1/2 flex h-7 -translate-y-1/2 items-center gap-2 overflow-hidden rounded-full px-3 text-left text-footnote font-semibold', SPAN_TONE[span.state])
     const body = (
         <>
-            {span.state === 'live' ? <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--social-badge)]" /> : null}
+            {span.state === 'live' ? <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--social-fg)]" /> : null}
             <SpanLabel text={span.label} />
         </>
     )

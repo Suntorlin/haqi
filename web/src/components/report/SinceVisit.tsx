@@ -18,7 +18,7 @@ export function SinceVisit(props: { minutes: number; changed: string[]; decision
             <div className="flex flex-col gap-3">
                 {props.changed.length > 0 ? (
                     <div className="flex items-center gap-3 rounded-2xl bg-[var(--social-muted)] py-2 pl-4 pr-2">
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--social-badge)]" aria-hidden="true" />
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--social-info)]" aria-hidden="true" />
                         <span className="min-w-0 flex-1 text-footnote text-[var(--social-fg)]">
                             {t('report.since.summary', { minutes: props.minutes, n: props.changed.length })}
                             {props.decisions ? t('report.since.decisions', { n: props.decisions }) : null}

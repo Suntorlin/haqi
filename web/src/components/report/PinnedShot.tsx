@@ -37,7 +37,7 @@ export function PinnedShot(props: { pins: ShotPin[]; caption?: string; src?: str
                                 onClick={() => setActive(open ? null : i)}
                                 className={cn(
                                     "relative flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-caption font-semibold tabular-nums shadow-[0_0_0_2px_var(--social-surface)] transition-transform duration-150 after:absolute after:-inset-2.5 after:content-[''] active:scale-95",
-                                    open ? 'bg-[var(--social-badge)] text-[var(--social-on-accent)]' : 'bg-[var(--social-primary)] text-[var(--social-primary-fg)]'
+                                    open ? 'bg-[var(--social-surface)] text-[var(--social-fg)] shadow-[0_0_0_2px_var(--social-fg)]' : 'bg-[var(--social-primary)] text-[var(--social-primary-fg)]'
                                 )}
                             >
                                 {i + 1}

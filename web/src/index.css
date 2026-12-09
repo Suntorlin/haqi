@@ -130,9 +130,9 @@
     --social-primary-fg: #ffffff;
     --social-success: #127a47;         /* --status-positive */
     --social-warning: #b4400f;         /* --status-caution */
+    --social-on-warning: #ffffff;      /* = Spaces --fg-on-caution: text on a caution fill (count badges, banners), 5.71:1 */
     --social-critical: #c42b3f;        /* --status-critical (text and icons) */
     --social-info: #1565c0;            /* --status-info */
-    --social-badge: #c42b3f;           /* count / live fill under white text (5.6:1), both themes */
     --social-danger: #c42b3f;          /* --action-destructive-fg */
     --social-bar-bg: rgba(242, 242, 244, 0.9);  /* --glass-bar-bg: canvas 90% */
     --shadow-card: 0 1px 3px rgba(20, 20, 40, 0.04), 0 10px 30px rgba(20, 20, 40, 0.06);  /* --shadow-2 */
@@ -202,9 +202,9 @@
     --social-primary-fg: #111114;
     --social-success: #3ecf86;
     --social-warning: #ff9a5c;
+    --social-on-warning: #111114;      /* = Spaces --fg-on-caution (dark), 9.0:1 */
     --social-critical: #ff6b7d;
     --social-info: #6aa8ff;
-    --social-badge: #c42b3f;
     --social-danger: #ff6b7d;
     --social-bar-bg: rgba(12, 12, 14, 0.9);
     --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 10px 30px rgba(0, 0, 0, 0.35);
