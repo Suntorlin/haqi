@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Employee, EmployeeOverviewRow } from '@/types/api'
-import { loadRows } from './Dashboard'
+import { render } from '@testing-library/react'
+import { Count, countText, loadRows } from './Dashboard'
 import type { WorkItem, WorkbenchModel } from './model'
 
 const emp = (id: string, status: Employee['status'] = 'active') => ({ id, name: id, status }) as Employee
@@ -33,5 +34,25 @@ describe('loadRows', () => {
         const model: WorkbenchModel = { items: [], stale: 0, liveClones: new Map() }
         const rows = loadRows({ model, employees: [emp('a'), emp('r', 'retired'), emp('p', 'paused')], overviewById: new Map() })
         expect(rows.map((row) => [row.ownerId, row.paused, row.overview])).toEqual([['a', false, null], ['p', true, null]])
+    })
+})
+
+describe('countText', () => {
+    it('writes "—" for 0 and for no value, never a bare 0', () => {
+        expect(countText(0)).toBe('—')
+        expect(countText(null)).toBe('—')
+        expect(countText(undefined)).toBe('—')
+        expect(countText(7)).toBe('7')
+    })
+})
+
+describe('Count', () => {
+    it('renders 0 as "—" in the tertiary ink and other numbers in the primary ink', () => {
+        const zero = render(<Count n={0} />).container.firstElementChild!
+        expect(zero.textContent).toBe('—')
+        expect(zero.className).toContain('text-[var(--social-fg-subtle)]')
+        const three = render(<Count n={3} />).container.firstElementChild!
+        expect(three.textContent).toBe('3')
+        expect(three.className).toContain('text-[var(--social-fg)]')
     })
 })

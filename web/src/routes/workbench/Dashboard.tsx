@@ -109,8 +109,9 @@ function TodayTab(props: DashboardProps) {
         </div>
     )
     // Average wait above the longest wait: the card is one column on the phone and one of three on the desktop.
-    const waitingCards = (
-        <div className="grid gap-2">
+    const waitingCards = (fill?: boolean) => (
+        // Desktop: the longest-wait card fills what is left, so the column ends level with the week.
+        <div className={cn('grid gap-2', fill && 'flex-1 grid-rows-[auto_1fr]')}>
             <div className={CARD}>
                 <div className="text-footnote text-[var(--social-fg-muted)]">{t('workbench.dash.avgWait')}</div>
                 <div className="mt-1 text-title font-semibold tabular-nums text-[var(--social-fg)]">{waits.length ? fm(average) : '—'}</div>
@@ -137,7 +138,7 @@ function TodayTab(props: DashboardProps) {
         return (
             <div>
                 {counts}
-                <Section title={t('workbench.dash.waiting')}>{waitingCards}</Section>
+                <Section title={t('workbench.dash.waiting')}>{waitingCards()}</Section>
                 <Section title={t('workbench.dash.load')} aside={t('workbench.dash.staff', { n: staffShown })}>
                     <Load {...props} />
                 </Section>
@@ -147,14 +148,16 @@ function TodayTab(props: DashboardProps) {
         )
     }
 
-    // Desktop, full width (W8): counts, "需要你" and the week side by side (2 columns at 1280, 3 from 1728), then
-    // the staff load as one wide table.
+    // Desktop, full width (W8): two equal-height columns on top, then the staff load as one wide table.
     return (
         <div>
-            <div className="grid grid-cols-2 items-start gap-x-4 min-[1728px]:grid-cols-3">
-                <Section title={t('workbench.dash.now')} className="col-span-2 mt-0 min-[1728px]:col-span-1">{counts}</Section>
-                <Section title={t('workbench.dash.waiting')} className="mt-6 min-[1728px]:mt-0">{waitingCards}</Section>
-                <Week data={props.data} className="mt-6 min-[1728px]:mt-0" />
+            {/* Left: the three counts over 平均等了 / 最久没回; right: the week. Both columns stretch to one height. */}
+            <div className="grid grid-cols-2 items-stretch gap-x-4">
+                <div className="flex flex-col">
+                    <Section title={t('workbench.dash.now')} className="mt-0">{counts}</Section>
+                    <Section title={t('workbench.dash.waiting')} className="mt-4 flex flex-1 flex-col">{waitingCards(true)}</Section>
+                </div>
+                <Week data={props.data} className="mt-0 flex flex-col" stretch />
             </div>
             <Section title={t('workbench.dash.load')} aside={t('workbench.dash.staff', { n: staffShown })}>
                 <LoadTable {...props} />
@@ -202,12 +205,19 @@ export function loadRows(data: Pick<WorkbenchData, 'model' | 'employees' | 'over
     return [...shown.filter((r) => !r.paused).sort(order), ...unassigned, ...shown.filter((r) => r.paused).sort(order)]
 }
 
-/** A count cell: "—" in the tertiary ink for 0, never a bare 0 (overview spec). */
-function Count(props: { n: number | null | undefined; className?: string }) {
-    const n = props.n ?? 0
-    return n > 0
-        ? <span className={cn('tabular-nums text-[var(--social-fg)]', props.className)}>{n}</span>
-        : <span className={cn('text-[var(--social-fg-subtle)]', props.className)}>—</span>
+/** What a count cell says: the number, or "—" for 0 and for no value (overview spec: never a bare 0). */
+export function countText(n: number | null | undefined): string {
+    return n && n > 0 ? String(n) : '—'
+}
+
+/** A count cell: the number in the primary ink, or "—" in the tertiary ink (--social-fg-subtle). */
+export function Count(props: { n: number | null | undefined; className?: string }) {
+    const text = countText(props.n)
+    return (
+        <span className={cn(text === '—' ? 'text-[var(--social-fg-subtle)]' : 'tabular-nums text-[var(--social-fg)]', props.className)}>
+            {text}
+        </span>
+    )
 }
 
 /** "Needs you": the caution dot and the number, no filled cell; "—" for 0. */
@@ -273,8 +283,9 @@ function Load(props: DashboardProps) {
 
 // Main columns always; the three overview columns (inbox, issues, memories) get their own columns from 1440 wide and
 // fold into the name's second line below that. The last column is the ListRow chevron.
-const COLS_NARROW = 'grid-cols-[44px_minmax(160px,1.6fr)_repeat(3,minmax(72px,0.6fr))_minmax(96px,0.8fr)_minmax(120px,1.2fr)_16px]'
-const COLS_WIDE = 'min-[1440px]:grid-cols-[44px_minmax(160px,1.4fr)_repeat(6,minmax(64px,0.5fr))_minmax(96px,0.8fr)_minmax(120px,1.2fr)_16px]'
+// Number columns are 96 wide and right-aligned, last activity 112, the load bar 200; the name takes the rest.
+const COLS_NARROW = 'grid-cols-[44px_minmax(160px,1fr)_repeat(3,96px)_112px_200px_16px]'
+const COLS_WIDE = 'min-[1440px]:grid-cols-[44px_minmax(160px,1fr)_repeat(6,96px)_112px_200px_16px]'
 const WIDE_ONLY = 'hidden min-[1440px]:block'
 
 /**
@@ -290,7 +301,7 @@ function LoadTable(props: DashboardProps) {
     const head = 'text-caption text-[var(--social-fg-muted)]'
     const secondLine = (row: LoadRow) => {
         if (!row.overview) return null
-        const part = (key: string, n: number) => `${t(key)} ${n > 0 ? n : '—'}`
+        const part = (key: string, n: number) => `${t(key)} ${countText(n)}`
         return [part('workbench.table.inbox', row.overview.inboxCount), part('workbench.table.issues', row.overview.openIssueCount), part('workbench.table.memories', row.overview.memoryCount)].join(' · ')
     }
     return (
@@ -427,7 +438,7 @@ function MemorySection(props: { data: WorkbenchData }) {
  * Last 7 days, handed out vs finished: paired bars on one axis. Two neutral inks (counts, not states), a legend,
  * labels on today only, a tooltip on hover, and a table for screen readers.
  */
-function Week(props: { data: WorkbenchData; className?: string }) {
+function Week(props: { data: WorkbenchData; className?: string; stretch?: boolean }) {
     const { sessions, tasks, now, t } = props.data
     const [hover, setHover] = useState<number | null>(null)
     const week = useMemo(() => weekCounts({ sessions, tasks, now }), [sessions, tasks, now])
@@ -445,12 +456,12 @@ function Week(props: { data: WorkbenchData; className?: string }) {
     const title = t('workbench.dash.weekTitle', { added: week.reduce((s, d) => s + d.added, 0), done: week.reduce((s, d) => s + d.done, 0) })
     return (
         <Section title={title} className={props.className}>
-            <div className={CARD}>
+            <div className={cn(CARD, props.stretch && 'flex flex-1 flex-col')}>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-[var(--social-fg-muted)]">
                     <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--social-fg-subtle)]" />{t('workbench.dash.added')}</span>
                     <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--social-fg)]" />{t('workbench.dash.finished')}</span>
                 </div>
-                <div className="relative mt-5 flex items-end justify-between border-b border-[var(--social-border)] px-1" aria-hidden="true">
+                <div className={cn('relative mt-5 flex items-end justify-between border-b border-[var(--social-border)] px-1', props.stretch && 'mt-auto pt-5')} aria-hidden="true">
                     {week.map((day, index) => (
                         <div
                             key={day.start}
