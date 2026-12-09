@@ -1826,7 +1826,7 @@ export default {
   'employees.search.noMatch': 'No matching employees',
   'employees.new': 'New employee',
   'employees.loadFailed': 'Failed to load employees',
-  'employees.empty.title': 'No digital employees yet',
+  'employees.empty.title': 'No employees yet',
   'employees.empty.subtitle': 'An employee is a lasting identity: its own persona, memory and main session, ready to wake any time.',
   'employees.list.summary': '{n} employees',
   'employees.list.summary.one': '1 employee',
