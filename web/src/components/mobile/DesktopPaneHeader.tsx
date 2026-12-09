@@ -3,11 +3,16 @@ import { IconButton } from '@/components/ui/IconButton'
 import { PaneTitle } from './PaneTitle'
 import { SidebarIcon } from '@/components/mobile/icons'
 import { useTranslation } from '@/lib/use-translation'
+import { useDesktopSplit } from './DesktopSplitView'
 
 /**
  * One-line header of a desktop content pane (chat, group, loop): list toggle, avatar,
  * title with a status line, then icon actions on the right. 72px, the height of the list
  * column's `MobilePageHeader`, so the two headers form one band.
+ *
+ * Rules shared by every detail pane (modlist A4): the list toggle on the left (taken from the
+ * surrounding `DesktopSplitView` when not passed), the object's avatar, and all actions on the object in a
+ * "more" menu at the right end (`HeaderMoreMenu`).
  */
 export function DesktopPaneHeader(props: {
     avatar?: ReactNode
@@ -24,14 +29,17 @@ export function DesktopPaneHeader(props: {
     reading?: boolean
 }) {
     const { t } = useTranslation()
-    const toggleLabel = props.listVisible ? t('sessions.sidebar.hideDesktop') : t('sessions.sidebar.showDesktop')
+    const split = useDesktopSplit()
+    const listVisible = props.onToggleList ? props.listVisible : split?.listVisible
+    const onToggleList = props.onToggleList ?? split?.onToggleList
+    const toggleLabel = listVisible ? t('sessions.sidebar.hideDesktop') : t('sessions.sidebar.showDesktop')
     const identity = (
         <PaneTitle avatar={props.avatar} title={props.title} titleCandidates={props.titleCandidates} subtitle={props.subtitle} />
     )
     return (
         <header className={`relative z-20 flex h-[72px] shrink-0 items-center gap-2 border-b border-[var(--social-border)] ${props.reading ? 'bg-[var(--social-reading)]' : 'bg-[var(--social-canvas)]'} pl-3 pr-4`}>
-            {props.onToggleList ? (
-                <IconButton size="sm" label={toggleLabel} onClick={props.onToggleList}>
+            {onToggleList ? (
+                <IconButton size="sm" label={toggleLabel} onClick={onToggleList}>
                     <SidebarIcon className="h-[19px] w-[19px]" />
                 </IconButton>
             ) : null}

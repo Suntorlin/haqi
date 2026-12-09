@@ -4,9 +4,10 @@ import { describeSpec } from '@hapi/protocol/schedules'
 import type { ScheduledRun, ScheduledTask, ScheduledTaskInput } from '@/types/api'
 import { LoadingState } from '@/components/LoadingState'
 import { getMachineTitle } from '@/components/NewSession/MachineSelector'
-import { ChevronRightIcon, ExternalLinkIcon } from '@/components/mobile/icons'
+import { ChevronRightIcon, ExternalLinkIcon, PencilIcon, RocketIcon, TrashIcon } from '@/components/mobile/icons'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
+import { HeaderMoreMenu } from '@/components/mobile/HeaderMoreMenu'
 import { Orb } from '@/components/mobile/SessionAvatar'
 import { SubPageHeader } from '@/components/mobile/SubPageHeader'
 import { RunStatusBadge, RunTriggerBadge } from '@/components/scheduled/RunBadges'
@@ -180,13 +181,34 @@ export default function ScheduledDetailPage() {
         await update.mutateAsync({ id: schedule.id, patch: input })
         setEditOpen(false)
     }
+    const moreMenu = (
+        <HeaderMoreMenu
+            label={t('session.more')}
+            items={[
+                { key: 'run', label: t('scheduled.detail.runNow'), icon: <RocketIcon />, disabled: runNow.isPending, onSelect: handleRun },
+                { key: 'edit', label: t('scheduled.detail.edit'), icon: <PencilIcon />, onSelect: () => setEditOpen(true) },
+                { key: 'delete', label: t('scheduled.detail.delete'), icon: <TrashIcon />, destructive: true, onSelect: () => setDeleteOpen(true) }
+            ]}
+        />
+    )
 
     return (
         <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
             {isMobile ? (
-                <SubPageHeader title={schedule.name} subtitle={label} onBack={goBack} />
+                <SubPageHeader
+                    avatar={<Orb seed={schedule.id} size={38} muted={!schedule.enabled} />}
+                    title={schedule.name}
+                    subtitle={label}
+                    onBack={goBack}
+                    actions={moreMenu}
+                />
             ) : (
-                <DesktopPaneHeader avatar={<Orb seed={schedule.id} size={36} muted={!schedule.enabled} />} title={schedule.name} subtitle={label} />
+                <DesktopPaneHeader
+                    avatar={<Orb seed={schedule.id} size={36} muted={!schedule.enabled} />}
+                    title={schedule.name}
+                    subtitle={label}
+                    actions={moreMenu}
+                />
             )}
             <div className="min-h-0 flex-1 overflow-y-auto">
                 {/* Wide desktop panes put the run history beside the settings, so it shows without scrolling. */}

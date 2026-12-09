@@ -692,6 +692,7 @@ function SessionsPage() {
         <SessionsLayoutContext.Provider value={layoutContext}>
             <DesktopSplitView
                 listVisible={showDesktopSidebar}
+                onToggleList={toggleDesktopSidebar}
                 list={(
                     <>
                         <MobilePageHeader
@@ -1432,6 +1433,7 @@ function GroupsLayout() {
         <>
             <DesktopSplitView
                 listVisible={showDesktopSidebar}
+                onToggleList={toggleDesktopSidebar}
                 list={(
                     <>
                         {listHeader}
@@ -1511,6 +1513,7 @@ function ScheduledLayout() {
     const [createOpen, setCreateOpen] = useState(false)
     const detailMatch = matchRoute({ to: '/scheduled/$scheduleId', fuzzy: true })
     const selectedId = detailMatch ? detailMatch.scheduleId : null
+    const { desktopSidebarHidden, toggleDesktopSidebar } = useSessionSidebarVisibility()
 
     const { api } = useAppContext()
     const { schedules, isLoading } = useSchedules(api)
@@ -1521,7 +1524,8 @@ function ScheduledLayout() {
 
     return (
         <DesktopSplitView
-            listVisible
+            listVisible={!selectedId || !desktopSidebarHidden}
+            onToggleList={selectedId ? toggleDesktopSidebar : undefined}
             list={<ScheduledListPage variant="panel" selectedId={selectedId} createOpen={createOpen} onCreateOpenChange={setCreateOpen} />}
         >
             {/* An empty list already shows the one empty state (with "New"); the pane stays blank (A6). */}
@@ -1545,6 +1549,7 @@ function EmployeesLayout() {
     const selectedId = detailMatch ? detailMatch.employeeId : null
     const { api } = useAppContext()
     const { employees, isLoading } = useEmployees(api)
+    const { desktopSidebarHidden, toggleDesktopSidebar } = useSessionSidebarVisibility()
 
     if (isMobileLayout) {
         return selectedId ? <Outlet /> : <EmployeesListPage />
@@ -1552,7 +1557,8 @@ function EmployeesLayout() {
 
     return (
         <DesktopSplitView
-            listVisible
+            listVisible={!selectedId || !desktopSidebarHidden}
+            onToggleList={selectedId ? toggleDesktopSidebar : undefined}
             list={<EmployeesListPage variant="panel" selectedId={selectedId} createOpen={createOpen} onCreateOpenChange={setCreateOpen} />}
         >
             {/* An empty list already shows the one empty state (with "New"); the pane stays blank (A6). */}
@@ -1716,6 +1722,7 @@ function ReviewLoopsLayout() {
         <>
             <DesktopSplitView
                 listVisible={showDesktopSidebar}
+                onToggleList={toggleDesktopSidebar}
                 list={(
                     <>
                         {listHeader}

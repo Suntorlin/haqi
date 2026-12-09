@@ -5,6 +5,8 @@ import { formatRelativeTime } from '@/components/SessionList'
 import { getMachineTitle } from '@/components/NewSession/MachineSelector'
 import { SessionParams } from '@/components/NewSession/SessionParams'
 import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
+import { HeaderMoreMenu } from '@/components/mobile/HeaderMoreMenu'
+import { ChatBubbleIcon, TrashIcon } from '@/components/mobile/icons'
 import { Orb } from '@/components/mobile/SessionAvatar'
 import { SubPageHeader } from '@/components/mobile/SubPageHeader'
 import { Badge } from '@/components/ui/badge'
@@ -474,13 +476,39 @@ export default function EmployeeDetailPage() {
     }
 
     const memoryBusy = generateMemory.isPending || syncMemory.isPending || maintain.isPending
+    const mainSessionId = employee.mainSessionId
+    const moreMenu = (
+        <HeaderMoreMenu
+            label={t('session.more')}
+            items={[
+                ...(mainSessionId ? [{
+                    key: 'main',
+                    label: t('employees.detail.openMainSession'),
+                    icon: <ChatBubbleIcon />,
+                    onSelect: () => navigate({ to: '/sessions/$sessionId', params: { sessionId: mainSessionId } })
+                }] : []),
+                { key: 'delete', label: t('employees.detail.delete'), icon: <TrashIcon />, destructive: true, onSelect: () => setDeleteOpen(true) }
+            ]}
+        />
+    )
 
     return (
         <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
             {isMobile ? (
-                <SubPageHeader title={name} subtitle={employee.directory} onBack={goBack} />
+                <SubPageHeader
+                    avatar={<Orb seed={employee.id} size={38} muted={employee.status !== 'active'} />}
+                    title={name}
+                    subtitle={employee.directory}
+                    onBack={goBack}
+                    actions={moreMenu}
+                />
             ) : (
-                <DesktopPaneHeader avatar={<Orb seed={employee.id} size={36} muted={employee.status !== 'active'} />} title={name} subtitle={employee.directory} />
+                <DesktopPaneHeader
+                    avatar={<Orb seed={employee.id} size={36} muted={employee.status !== 'active'} />}
+                    title={name}
+                    subtitle={employee.directory}
+                    actions={moreMenu}
+                />
             )}
             <div className="min-h-0 flex-1 overflow-y-auto">
                 <div className="mx-auto w-full max-w-content px-5 pb-10 pt-4">
