@@ -137,7 +137,7 @@ export function SessionAvatar(props: {
         <span className={cn('relative inline-block shrink-0', props.className)} style={{ width: size, height: size }}>
             {ring ? (
                 <>
-                    <span className="absolute inset-0 rounded-full" style={{ background: RING_BACKGROUNDS[ring] }} aria-hidden="true" />
+                    <span className={cn('absolute inset-0 rounded-full', ring === 'live' && 'social-ring-live')} style={{ background: RING_BACKGROUNDS[ring] }} aria-hidden="true" />
                     <span className="absolute rounded-full bg-[var(--social-canvas)]" style={{ inset: ringWidth }} aria-hidden="true" />
                 </>
             ) : null}

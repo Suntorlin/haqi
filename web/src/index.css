@@ -47,7 +47,9 @@
     --orb-shade: rgba(15, 23, 42, 0.16);
     --orb-edge: rgba(15, 23, 42, 0.08);
     --orb-sheen: rgba(255, 255, 255, 0.18);
-    --ring-live: linear-gradient(45deg, #feda75 0%, #fa7e1e 25%, #d62976 50%, #962fbf 75%, #4f5bd5 100%);
+    /* Running = the thinking ring: neutral ink, no hue (design change C1). `.social-ring-live` turns it, so the
+       bright arc moves round the avatar; reduced motion keeps it still. */
+    --ring-live: conic-gradient(from 0deg, var(--social-fg) 0deg, var(--social-fg-subtle) 140deg, var(--social-border) 220deg, var(--social-fg) 360deg);
     --ring-pending: linear-gradient(45deg, #fcd34d 0%, #fb923c 50%, #f43f5e 100%);
 
     /* File-type accent colours (file icons). */
@@ -1108,3 +1110,14 @@ html .diff-tailwindcss-wrapper[data-theme="light"] .diff-line-syntax-raw .hljs-q
 html .diff-tailwindcss-wrapper[data-theme="light"] .diff-line-syntax-raw .hljs-selector-tag,
 html .diff-tailwindcss-wrapper[data-theme="light"] .diff-line-syntax-raw .hljs-addition { color: #106d3f; }
 html .diff-tailwindcss-wrapper[data-theme="light"] .diff-line-syntax-raw .hljs-deletion { color: #b42639; }
+
+/* The thinking ring turns (design change C1): the ring element spins, the orb on top of it stays still. */
+@keyframes ring-spin {
+    to { transform: rotate(360deg); }
+}
+.social-ring-live {
+    animation: ring-spin 2.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    .social-ring-live { animation: none; }
+}
