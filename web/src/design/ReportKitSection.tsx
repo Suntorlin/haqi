@@ -138,7 +138,7 @@ function LessTextDemo() {
 function StoryDemo() {
     const [open, setOpen] = useState(true)
     return (
-        <div className="mx-auto h-[620px] w-full max-w-[380px] overflow-hidden rounded-[28px] border border-[var(--social-border)]">
+        <div className="mx-auto h-[620px] w-full max-w-[380px] overflow-hidden rounded-container border border-[var(--social-border)]">
             {open ? (
                 <StoryCards
                     title="发布新定价页"

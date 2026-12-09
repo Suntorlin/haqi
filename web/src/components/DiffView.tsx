@@ -69,7 +69,7 @@ export function DiffView(props: {
                     onKeyDown={onTriggerKeyDown}
                     onBlur={onTriggerBlur}
                 >
-                    <div className="overflow-hidden rounded-md border border-[var(--social-border)] bg-[var(--social-hover)] transition-colors hover:bg-[var(--social-muted)]">
+                    <div className="overflow-hidden rounded-chip border border-[var(--social-border)] bg-[var(--social-hover)] transition-colors hover:bg-[var(--social-muted)]">
                         {props.filePath ? (
                             <div className="border-b border-[var(--social-border)] bg-[var(--social-hover)] px-2 py-1 text-xs text-[var(--social-fg-muted)]">
                                 <FitText kind="id" text={props.filePath} />
@@ -104,7 +104,7 @@ export function DiffView(props: {
 function DiffFallback() {
     const { t } = useTranslation()
     return (
-        <div className="rounded-md border border-[var(--social-border)] bg-[var(--social-hover)] px-3 py-4 text-xs text-[var(--social-fg-muted)]">
+        <div className="rounded-chip border border-[var(--social-border)] bg-[var(--social-hover)] px-3 py-4 text-xs text-[var(--social-fg-muted)]">
             {t('diff.loading')}
         </div>
     )

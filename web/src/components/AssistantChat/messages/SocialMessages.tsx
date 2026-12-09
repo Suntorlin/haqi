@@ -273,7 +273,7 @@ function LiveStatusCard(props: {
     ].filter(Boolean).join(' · ')
 
     return (
-        <div {...props.pressProps} className={cn('social-bubble-other w-full min-w-0 rounded-2xl rounded-tl-md px-4 py-3', props.pressClass)}>
+        <div {...props.pressProps} className={cn('social-bubble-other w-full min-w-0 rounded-2xl rounded-tl-chip px-4 py-3', props.pressClass)}>
             <div className="flex min-w-0 items-center gap-2">
                 <Spinner size="sm" label={null} className="shrink-0 text-[var(--social-fg)]" />
                 <FitText kind="title" lines={1} text={title} className="flex-1 text-body font-semibold text-[var(--social-fg)]" />
@@ -541,7 +541,7 @@ export function SocialAssistantMessage() {
                         {layout.answerIndices.length > 0 ? (
                             <div
                                 className={cn(
-                                    'social-bubble-other min-w-0 max-w-full rounded-2xl rounded-tl-md px-4 py-3 [&>*+*]:mt-3',
+                                    'social-bubble-other min-w-0 max-w-full rounded-2xl rounded-tl-chip px-4 py-3 [&>*+*]:mt-3',
                                     // Words keep the width they were measured at while they move: a brief-width card would
                                     // squeeze the longer text into a column. Only long replies morph, so the full row fits them.
                                     showZoomMorph ? 'w-full' : 'w-fit'
@@ -554,7 +554,7 @@ export function SocialAssistantMessage() {
                                 ))}
                             </div>
                         ) : (
-                            <div className="social-bubble-other w-fit rounded-2xl rounded-tl-md px-4 py-3 text-body text-[var(--social-fg-muted)]">
+                            <div className="social-bubble-other w-fit rounded-2xl rounded-tl-chip px-4 py-3 text-body text-[var(--social-fg-muted)]">
                                 {layout.steps > 0 ? t('mobile.turn.done', { n: layout.steps }) : t('mobile.turn.noReply')}
                             </div>
                         )}
@@ -668,7 +668,7 @@ export function SocialUserMessage() {
                         </div>
                     ) : null}
                     <div className={cn(
-                        'social-bubble-self min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-3 text-body leading-6 break-words [overflow-wrap:anywhere]',
+                        'social-bubble-self min-w-0 max-w-full rounded-2xl rounded-br-chip px-4 py-3 text-body leading-6 break-words [overflow-wrap:anywhere]',
                         // Same reason as the reply card: moving words keep their measured width.
                         showZoomMorph ? 'w-full' : ''
                     )}>

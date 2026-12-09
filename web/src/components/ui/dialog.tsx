@@ -14,7 +14,7 @@ function isInMenu(target: EventTarget | null): boolean {
 export const DialogTrigger = DialogPrimitive.Trigger
 
 /** Look of every centred dialog on desktop (A1): container radius, solid surface, float shadow. Phones restyle it as a bottom sheet. */
-export const DIALOG_SURFACE_CLASS = 'rounded-[var(--radius-container)] bg-[var(--social-surface)] shadow-[var(--shadow-float)]'
+export const DIALOG_SURFACE_CLASS = 'rounded-container bg-[var(--social-surface)] shadow-[var(--shadow-float)]'
 
 export const DialogContent = React.forwardRef<
     HTMLDivElement,

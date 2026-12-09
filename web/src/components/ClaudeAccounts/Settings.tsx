@@ -126,7 +126,7 @@ function PoolEditor({ api, machineId }: { api: ApiClient; machineId: string }) {
                 <ChevronDownIcon className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
             </summary>
             <p className="mt-1">{t('settings.claudeAccounts.help.login')}</p>
-            {pool.profiles.map(p => <code key={p.id} className="mt-1 block break-all rounded-md bg-[var(--social-muted)] p-2">{loginCommand(p.id)}</code>)}
+            {pool.profiles.map(p => <code key={p.id} className="mt-1 block break-all rounded-chip bg-[var(--social-muted)] p-2">{loginCommand(p.id)}</code>)}
             <p className="mt-2">{t('settings.claudeAccounts.help.notes')}</p>
         </details>
     </div>

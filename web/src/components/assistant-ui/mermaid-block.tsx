@@ -107,10 +107,10 @@ export function MermaidBlock(props: {
 
     if (state.error) {
         return (
-            <div className={cn('aui-md-mermaid-error rounded-b-md border border-[var(--social-border)] bg-[var(--app-code-bg)] p-3 text-footnote', props.className)}>
+            <div className={cn('aui-md-mermaid-error rounded-b-chip border border-[var(--social-border)] bg-[var(--app-code-bg)] p-3 text-footnote', props.className)}>
                 <div className="font-semibold text-[var(--social-danger)]">{t('code.mermaidFailed')}</div>
                 <div className="mt-1 whitespace-pre-wrap break-words text-[var(--social-fg-muted)]">{state.error}</div>
-                <pre className="mt-3 overflow-x-auto rounded-md bg-[var(--social-hover)] p-2 text-xs font-mono text-[var(--social-fg)]">
+                <pre className="mt-3 overflow-x-auto rounded-chip bg-[var(--social-hover)] p-2 text-xs font-mono text-[var(--social-fg)]">
                     <code>{props.code}</code>
                 </pre>
             </div>
@@ -118,7 +118,7 @@ export function MermaidBlock(props: {
     }
 
     return (
-        <div className={cn('aui-md-mermaid min-w-0 w-full max-w-full overflow-x-auto rounded-b-md bg-[var(--app-code-bg)] p-3', props.className)}>
+        <div className={cn('aui-md-mermaid min-w-0 w-full max-w-full overflow-x-auto rounded-b-chip bg-[var(--app-code-bg)] p-3', props.className)}>
             {state.svg
                 ? <div ref={containerRef} className="aui-md-mermaid-svg min-w-max" dangerouslySetInnerHTML={{ __html: state.svg }} />
                 : <div className="text-footnote text-[var(--social-fg-muted)]">{t('code.mermaidRendering')}</div>}

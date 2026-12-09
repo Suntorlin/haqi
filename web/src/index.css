@@ -1,17 +1,23 @@
 @import "tailwindcss";
 @config "../tailwind.config.ts";
 
+/* A7: no md radius tier; Spaces has no 6px tier (use rounded-chip). */
+@theme {
+    --radius-md: initial;
+}
+
 :root {
     /*
      * Design tokens. --social-* is the single source of truth (zinc monochrome, Instagram-style).
      * --app-badge-*, --app-code-*, --app-diff-*, --app-git-* are domain tokens.
-     * Radius scale (use only these): full = pills / avatars / bars, 2xl = cards / panels / sheets,
-     * xl = inputs / rows, md = small tags. Type scale: 12 / 13 / 15 / 16 px, weights 400 + 600.
+     * Radius scale (Spaces tiers, tailwind.config.ts): chip 8, control 12 (= xl), tile 16 (= 2xl),
+     * card 24 (= 3xl), container 28, full; phone bottom sheets use sheet (--radius-sheet). Type scale: 12 / 13 / 15 / 16 px, weights 400 + 600.
      * Touch targets >= 44px (use --touch-min), text inputs >= 16px on phones.
      */
     --touch-min: 44px;
-    /* Matches Spaces --radius-container (centred dialogs, A1); A7 moves it into the tailwind radius scale. */
-    --radius-container: 28px;
+    /* Phone bottom sheets (Spaces): max(33.6px, screen corner radius - 8px). The web cannot read the screen
+       corner radius, so --device-corner-radius is unset and this is 33.6px; a native shell can set it. */
+    --radius-sheet: max(33.6px, calc(var(--device-corner-radius, 0px) - 8px));
     --motion-fast: 150ms;
     --motion-base: 200ms;
     --motion-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -895,7 +901,7 @@ html.social-app {
         max-height: 88dvh;
         overflow-y: auto;
         overscroll-behavior: contain;
-        border-radius: 1rem 1rem 0 0;
+        border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
         border-top: 1px solid var(--social-border);
         background: var(--social-surface);
         padding: 24px 20px calc(20px + env(safe-area-inset-bottom));

@@ -49,7 +49,7 @@ function CliCodeBlock(props: ComponentPropsWithoutRef<'code'>) {
         <code
             {...rest}
             className={cn(
-                'break-words rounded-md bg-[var(--app-inline-code-bg)] px-[0.3em] py-[0.1em] text-[0.9em]',
+                'break-words rounded-chip bg-[var(--app-inline-code-bg)] px-[0.3em] py-[0.1em] text-[0.9em]',
                 className
             )}
         >

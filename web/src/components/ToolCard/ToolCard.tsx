@@ -768,7 +768,7 @@ function ToolCardInner(props: ToolCardProps) {
                                 onBlur={onTriggerBlur}
                             >
                                 <div className="flex items-center gap-2">
-                                    <div className="shrink-0 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--social-hover)] text-[var(--social-fg-muted)] leading-none">
+                                    <div className="shrink-0 flex h-5 w-5 items-center justify-center rounded-chip bg-[var(--social-hover)] text-[var(--social-fg-muted)] leading-none">
                                         {presentation.icon}
                                     </div>
                                     <div className="min-w-0 flex-1">
@@ -814,7 +814,7 @@ function ToolCardInner(props: ToolCardProps) {
                                         onBlur={onTriggerBlur}
                                     >
                                         <div className="flex items-center gap-2">
-                                            <div className="shrink-0 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--social-hover)] text-[var(--social-fg-muted)] leading-none">
+                                            <div className="shrink-0 flex h-5 w-5 items-center justify-center rounded-chip bg-[var(--social-hover)] text-[var(--social-fg-muted)] leading-none">
                                                 {presentation.icon}
                                             </div>
                                             <div className="min-w-0 flex-1">
@@ -864,7 +864,7 @@ function ToolCardInner(props: ToolCardProps) {
                                     onBlur={onTriggerBlur}
                                 >
                                     <div className="flex items-center gap-2">
-                                        <div className="shrink-0 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--social-hover)] text-[var(--social-fg-muted)] leading-none">
+                                        <div className="shrink-0 flex h-5 w-5 items-center justify-center rounded-chip bg-[var(--social-hover)] text-[var(--social-fg-muted)] leading-none">
                                             {presentation.icon}
                                         </div>
                                         <div className="min-w-0 flex-1">

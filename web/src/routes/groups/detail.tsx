@@ -1290,7 +1290,7 @@ function TimelineBubble(props: {
                         style={isMobileLayout ? { WebkitTouchCallout: 'none' } : undefined}
                         className={cn(
                             'min-w-0 max-w-full rounded-2xl px-4 py-3 text-body leading-6 break-words [overflow-wrap:anywhere]',
-                            isUser ? 'social-bubble-self rounded-br-md' : 'social-bubble-other rounded-tl-md',
+                            isUser ? 'social-bubble-self rounded-br-chip' : 'social-bubble-other rounded-tl-chip',
                             isMobileLayout ? 'select-none' : '',
                             isCommand ? 'whitespace-pre-wrap font-mono text-footnote' : ''
                         )}
@@ -1429,7 +1429,7 @@ function ComposerAttachmentList(props: {
                             <img
                                 src={attachment.previewUrl}
                                 alt={attachment.filename}
-                                className="h-8 w-8 shrink-0 rounded-md object-cover"
+                                className="h-8 w-8 shrink-0 rounded-chip object-cover"
                             />
                         ) : (
                             <span className="shrink-0">
@@ -1996,7 +1996,7 @@ function GroupBriefTurnList(props: {
                                             <div
                                                 className={cn(
                                                     'max-w-[88%] rounded-2xl px-4 py-3 text-body lg:max-w-[75%]',
-                                                    initiatorIsUser ? 'social-bubble-self rounded-br-md' : 'social-bubble-other rounded-tl-md'
+                                                    initiatorIsUser ? 'social-bubble-self rounded-br-chip' : 'social-bubble-other rounded-tl-chip'
                                                 )}
                                             >
                                                 <BriefCardMarkdownPreview content={initiatorPreview} />
@@ -2007,14 +2007,14 @@ function GroupBriefTurnList(props: {
                                             {isOpen ? (
                                                 <button
                                                     type="button"
-                                                    className="social-bubble-other w-full max-w-[88%] rounded-2xl rounded-tl-md px-4 py-3 text-left lg:max-w-[75%]"
+                                                    className="social-bubble-other w-full max-w-[88%] rounded-2xl rounded-tl-chip px-4 py-3 text-left lg:max-w-[75%]"
                                                     onClick={() => openTurnDetails(turn.id)}
                                                     aria-label={t('groups.detail.openTurn')}
                                                 >
                                                     <BriefCardMarkdownPreview content={responderPreview} className="text-[var(--social-fg)]" />
                                                 </button>
                                             ) : (
-                                                <div className="social-bubble-other w-full max-w-[88%] rounded-2xl rounded-tl-md px-4 py-3 lg:max-w-[75%]">
+                                                <div className="social-bubble-other w-full max-w-[88%] rounded-2xl rounded-tl-chip px-4 py-3 lg:max-w-[75%]">
                                                     <BriefFullMarkdownContent content={responderPreview} />
                                                 </div>
                                             )}
@@ -3155,7 +3155,7 @@ export default function GroupDetailPage() {
                                     setToolPanelOpen((open) => !open)
                                 }}
                             />
-                            <div className="flex min-h-11 min-w-0 flex-1 items-center social-composer-capsule rounded-[22px] bg-[var(--social-surface)] px-4 py-3">
+                            <div className="flex min-h-11 min-w-0 flex-1 items-center social-composer-capsule rounded-card bg-[var(--social-surface)] px-4 py-3">
                                 {composerTextarea('-my-2.5 max-h-[152px] min-h-[44px] py-2.5', options?.placeholder)}
                             </div>
                             {action}
