@@ -32,7 +32,7 @@ export function ReconnectingBanner({
     }
 
     return (
-        <div className="fixed top-0 left-0 right-0 bg-[var(--social-warning)] text-[var(--social-on-accent)] text-center py-2 text-footnote font-semibold z-50 flex items-center justify-center gap-2">
+        <div className="fixed top-0 left-0 right-0 bg-[var(--social-warning)] text-[var(--social-on-warning)] text-center py-2 text-footnote font-semibold z-50 flex items-center justify-center gap-2">
             <Spinner size="md" label={null} className="text-current" />
             {t('reconnecting.message')}
             {reasonLabel ? <span className="opacity-90">({reasonLabel})</span> : null}
