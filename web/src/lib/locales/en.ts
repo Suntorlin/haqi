@@ -2213,6 +2213,7 @@ export default {
   'workbench.more': 'More',
   'workbench.groupList': 'Group chats',
   'workbench.back': 'Back to workbench',
+  'workbench.openTask': 'Open the task',
   'workbench.new': 'New task',
   'workbench.overview.subtitle': '{date} · {n} staff',
   'workbench.overview.subtitle.one': '{date} · 1 staff member',

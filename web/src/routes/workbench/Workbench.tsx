@@ -137,18 +137,20 @@ function DecisionButtons(props: { item: WorkItem; block?: boolean; ctx: Pick<Lis
     if (!props.block && (options.length > 2 || options.some((label) => label.length > 12))) {
         return <Button size={size} onClick={() => props.ctx.onOpen(props.item)}>{t('workbench.pick', { n: options.length })}</Button>
     }
+    // In the sheet, more than two or long options stack, one full-width button each.
+    const stack = props.block && (options.length > 2 || options.some((label) => label.length > 12))
     return (
-        <div className={cn('flex flex-wrap gap-2', props.block && 'w-full')}>
+        <div className={cn('flex gap-2', stack ? 'flex-col' : 'flex-wrap', props.block && 'w-full')}>
             {options.map((label, index) => (
                 <Button
                     key={label}
                     size={size}
                     variant={index === 0 ? 'default' : 'secondary'}
                     disabled={busy}
-                    className={cn(props.block && 'flex-1')}
+                    className={cn(props.block && 'flex-1', stack && 'h-auto min-h-11 whitespace-normal py-2')}
                     onClick={() => props.ctx.onAnswer(props.item, label)}
                 >
-                    <FitText kind="label" lines={1} text={label} />
+                    {stack ? label : <FitText kind="label" lines={1} text={label} />}
                 </Button>
             ))}
         </div>
@@ -362,7 +364,7 @@ export function WorkbenchList(props: {
 }
 
 /** Phone: a decision opens as a sheet with its context and the answer buttons. */
-export function DecisionSheet(props: { data: WorkbenchData; item: WorkItem | null; onClose: () => void }) {
+export function DecisionSheet(props: { data: WorkbenchData; item: WorkItem | null; onClose: () => void; onOpenTask: (taskId: string) => void }) {
     const { item, data } = props
     const { answerDecision } = useTaskActions(data.api)
     const [answering, setAnswering] = useState<string | null>(null)
@@ -398,6 +400,11 @@ export function DecisionSheet(props: { data: WorkbenchData; item: WorkItem | nul
                     </div>
                     <div className="mt-4 text-headline text-[var(--social-fg)]">{itemTitle(item, data.t)}</div>
                     {item.decision?.context ? <p className="mt-2 whitespace-pre-wrap text-body text-[var(--social-fg-muted)]">{item.decision.context}</p> : null}
+                    {item.taskId ? (
+                        <Button variant="secondary" size="sm" className="mt-4" onClick={() => { const taskId = item.taskId!; props.onClose(); props.onOpenTask(taskId) }}>
+                            {data.t('workbench.openTask')}
+                        </Button>
+                    ) : null}
                 </div>
             ) : null}
         </BottomSheet>
