@@ -489,7 +489,7 @@ export function NewSession(props: {
     return (
         <form
             id={props.formId}
-            className="mx-auto flex min-h-full w-full max-w-[560px] flex-col gap-6 px-4 pt-3"
+            className="mx-auto flex min-h-full w-full max-w-[560px] flex-col gap-6 px-5 pt-3"
             onKeyDown={handleFormKeyDown}
             onSubmit={handleSubmit}
         >

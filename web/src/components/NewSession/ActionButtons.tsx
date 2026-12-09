@@ -12,7 +12,7 @@ export function ActionButtons(props: {
     const { t } = useTranslation()
 
     return (
-        <div className="social-bar sticky bottom-0 z-10 mt-auto -mx-4 border-t border-[var(--social-border)] px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <div className="social-bar sticky bottom-0 z-10 mt-auto -mx-5 border-t border-[var(--social-border)] px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             <Button
                 type="submit"
                 size="lg"
