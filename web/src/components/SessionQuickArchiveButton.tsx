@@ -34,7 +34,7 @@ export function SessionQuickArchiveButton(props: {
             }}
             disabled={isPending}
             className={cn(
-                'absolute z-10 border border-[var(--social-divider)] bg-[var(--social-surface)] text-[var(--social-danger)] hover:bg-[var(--social-muted)] hover:text-[var(--social-danger)]',
+                'absolute z-10 border border-[var(--social-divider)] bg-[var(--social-surface)] text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)]',
                 compact ? 'right-2.5 top-1 h-7 w-7' : 'right-3 top-2 h-8 w-8'
             )}
             label={t('session.action.archive')}

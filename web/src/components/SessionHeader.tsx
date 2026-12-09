@@ -514,7 +514,7 @@ export function SessionHeader(props: {
                 <SheetRow icon={<NewSessionIcon />} label={t('session.action.newSameConfig')} chevron onClick={closeInfoThen(handleSpawnSameConfig)} />
                 <SheetRow icon={<DuplicateIcon />} label={t('session.action.duplicate')} chevron onClick={closeInfoThen(handleDuplicate)} />
                 {session.active ? (
-                    <SheetRow icon={<ArchiveBoxIcon />} label={t('session.action.archive')} destructive onClick={closeInfoThen(handleArchive)} />
+                    <SheetRow icon={<ArchiveBoxIcon />} label={t('session.action.archive')} onClick={closeInfoThen(handleArchive)} />
                 ) : (
                     <SheetRow icon={<TrashIcon />} label={t('session.action.delete')} destructive onClick={closeInfoThen(() => setDeleteOpen(true))} />
                 )}

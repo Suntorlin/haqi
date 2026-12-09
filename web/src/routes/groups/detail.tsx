@@ -120,7 +120,7 @@ function useDebounce<T>(value: T, delay: number): T {
 
 function taskStatusDotClass(status: GroupTaskStatus): string {
     if (status === 'completed' || status === 'manual_done') return 'bg-[var(--social-success)]'
-    if (status === 'failed' || status === 'canceled' || status === 'expired') return 'bg-[var(--social-danger)]'
+    if (status === 'failed') return 'bg-[var(--social-danger)]'
     if (status === 'running' || status === 'enqueued') return 'bg-[var(--social-warning)] animate-pulse'
     return 'bg-[var(--social-fg-subtle)]'
 }
@@ -890,7 +890,6 @@ function GroupInfoSheet(props: {
                 <SheetRow
                     icon={<ArchiveBoxIcon />}
                     label={props.archived ? t('groups.action.unarchive') : t('session.action.archive')}
-                    destructive={!props.archived}
                     disabled={props.isPending}
                     onClick={closeThen(() => props.onArchive(!props.archived))}
                 />
