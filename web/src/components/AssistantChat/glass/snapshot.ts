@@ -8,9 +8,11 @@
  * 2. Painter: walks the DOM and draws backgrounds, borders, images and text lines with canvas 2D. Coarser
  *    (no shadows, gradients or transforms), but never taints the canvas.
  *
- * Iframes: a same-origin frame (readable contentDocument) is painted with path 2. A cross-origin or sandboxed
- * frame (the reply frame has no allow-same-origin) gets a blurred placeholder: soft bars on the page colour,
- * never white and never a hole.
+ * Iframes: a same-origin frame (readable contentDocument) is painted with path 2. A sandboxed frame whose page
+ * is in its srcdoc (the reply frame has no allow-same-origin) is drawn from that HTML as an SVG image when path 1
+ * works: an SVG image runs no script and loads nothing, so the page stays sandboxed. Any other frame (cross-origin,
+ * or srcdoc on a browser without path 1) gets a blurred placeholder: soft bars on the page colour, never white and
+ * never a hole.
  *
  * Any failure gives null; the caller then uses the plain sliding pager.
  */
@@ -505,6 +507,53 @@ function cloneForSvg(el: HTMLElement, origin: DOMRect, holes: FrameHole[]): HTML
     return clone
 }
 
+// ---------------------------------------------------------------------------------------------
+// srcdoc frames (path 1 only)
+// ---------------------------------------------------------------------------------------------
+
+const srcdocCache = new WeakMap<HTMLIFrameElement, { srcdoc: string; markup: string }>()
+
+/**
+ * The frame's srcdoc page as XHTML for an SVG foreignObject: no scripts, no frames, no outside links. `:root`
+ * rules are rewritten to `html` (inside an SVG image, :root is the <svg>). Null when the frame has no srcdoc.
+ */
+export function srcdocMarkup(frame: HTMLIFrameElement): string | null {
+    const srcdoc = frame.getAttribute('srcdoc')
+    if (!srcdoc || typeof DOMParser === 'undefined' || typeof XMLSerializer === 'undefined') return null
+    const cached = srcdocCache.get(frame)
+    if (cached && cached.srcdoc === srcdoc) return cached.markup
+    const doc = new DOMParser().parseFromString(srcdoc, 'text/html')
+    for (const el of Array.from(doc.querySelectorAll('script, noscript, iframe, frame, object, embed, link, meta, base'))) el.remove()
+    for (const style of Array.from(doc.querySelectorAll('style'))) {
+        style.textContent = (style.textContent ?? '').replace(/:root\b/g, 'html')
+    }
+    // Pictures from outside never load in an SVG image; leave the box, drop the request.
+    for (const img of Array.from(doc.querySelectorAll('img'))) {
+        const src = img.getAttribute('src') ?? ''
+        if (!src.startsWith('data:')) img.removeAttribute('src')
+        img.removeAttribute('srcset')
+    }
+    const markup = new XMLSerializer().serializeToString(doc.documentElement)
+    srcdocCache.set(frame, { srcdoc, markup })
+    return markup
+}
+
+/**
+ * Draws the visible part of a srcdoc frame at (x, y) of the picture (size w x h). Only the rows on screen are
+ * rasterised. Throws when the image does not load.
+ */
+async function drawSrcdocFrame(ctx: CanvasRenderingContext2D, markup: string, x: number, y: number, w: number, h: number, pictureH: number): Promise<boolean> {
+    const top = Math.max(0, -y)
+    const bottom = Math.min(h, pictureH - y)
+    if (bottom <= top || w <= 0) return true
+    const sliceH = Math.ceil(bottom - top)
+    const fw = Math.round(w)
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${fw}" height="${sliceH}" viewBox="0 ${Math.floor(top)} ${fw} ${sliceH}"><foreignObject x="0" y="0" width="${fw}" height="${Math.ceil(h)}">${markup}</foreignObject></svg>`
+    const img = await loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg))
+    ctx.drawImage(img, x, y + Math.floor(top), fw, sliceH)
+    return true
+}
+
 async function foreignObjectSnapshot(el: HTMLElement, w: number, h: number, ratio: number, background: string, waitIdle?: () => Promise<void>): Promise<SnapshotResult> {
     const doc = el.ownerDocument
     if (waitIdle) await waitIdle()
@@ -531,6 +580,13 @@ async function foreignObjectSnapshot(el: HTMLElement, w: number, h: number, rati
     if (waitIdle && holes.length) await waitIdle()
     for (const hole of holes) {
         if (hole.x + hole.w < 0 || hole.y + hole.h < 0 || hole.x > w || hole.y > h) continue
+        // A sandboxed frame we cannot read, with its page in srcdoc (the reply frame): draw that page.
+        const markup = readableFrameDocument(hole.frame) ? null : srcdocMarkup(hole.frame)
+        if (markup) {
+            try {
+                if (await drawSrcdocFrame(ctx, markup, hole.x, hole.y, hole.w, hole.h, h)) continue
+            } catch { /* fall back to the placeholder */ }
+        }
         const pc: PaintContext = { ctx, originX: origin.left, originY: origin.top, width: w, height: h, background, blurred: 0, nodes: 0, depth: 0 }
         paintFrame(pc, hole.frame, hole.frame.getBoundingClientRect())
         blurred += pc.blurred

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { drawBlurredPlaceholder, readableFrameDocument, resetSnapshotProbe, snapshotSection } from './snapshot'
+import { drawBlurredPlaceholder, readableFrameDocument, resetSnapshotProbe, snapshotSection, srcdocMarkup } from './snapshot'
 
 /** Canvas 2D stand-in that records fill calls. */
 function fake2d(opts: { taint?: boolean } = {}) {
@@ -108,5 +108,29 @@ describe('frames', () => {
         drawBlurredPlaceholder(ctx as unknown as CanvasRenderingContext2D, 0, 0, 300, 200, 'transparent')
         expect(fills[0]).toBe('#ffffff')
         expect(fills.length).toBeGreaterThan(3)
+    })
+})
+
+describe('srcdocMarkup', () => {
+    it('turns a sandboxed srcdoc page into inert XHTML: no scripts, no outside loads, :root styles on html', () => {
+        const frame = document.createElement('iframe')
+        frame.setAttribute('sandbox', 'allow-scripts')
+        frame.setAttribute('srcdoc', '<!doctype html><html data-theme="dark"><head><style>:root{--fg:#123} body{color:var(--fg)}</style><link rel="stylesheet" href="https://x.test/a.css"><script>parent.alert(1)</script></head><body><p>南极菜园&nbsp;故事</p><img src="https://x.test/p.png"><img src="data:image/png;base64,AA=="><iframe src="https://x.test"></iframe></body></html>')
+        document.body.appendChild(frame)
+        const markup = srcdocMarkup(frame)!
+        expect(markup).toContain('xmlns="http://www.w3.org/1999/xhtml"')
+        expect(markup).toContain('data-theme="dark"')
+        expect(markup).toContain('html{--fg:#123}')
+        expect(markup).toContain('南极菜园')
+        expect(markup).not.toMatch(/<script|<link|<iframe|x\.test/)
+        expect(markup).toContain('data:image/png')
+        // Same srcdoc: the parsed markup is reused.
+        expect(srcdocMarkup(frame)).toBe(markup)
+    })
+
+    it('is null for a frame without srcdoc', () => {
+        const frame = document.createElement('iframe')
+        frame.src = 'https://x.test/'
+        expect(srcdocMarkup(frame)).toBeNull()
     })
 })

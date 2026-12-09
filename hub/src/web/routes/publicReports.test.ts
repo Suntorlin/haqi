@@ -286,6 +286,8 @@ describe('public report page', () => {
         // sideways wheel / touch moves so the browser does not turn them into Back.
         expect(inApp).toContain('haqi-report-touch')
         expect(inApp).toContain('e.preventDefault();toApp({type:\'haqi-report-wheel\'')
+        // A vertical scroll the frame keeps is reported too, so the app judges the whole stream (no flip from its sideways tail).
+        expect(inApp).toContain('haqi-report-scroll')
         expect(inApp.indexOf('haqi-report-height')).toBeLessThan(inApp.indexOf('</body>'))
 
         const alone = await (await app.request(`/share/r/${share.token}`)).text()
