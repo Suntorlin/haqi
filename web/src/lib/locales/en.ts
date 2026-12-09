@@ -2154,10 +2154,10 @@ export default {
 
   // Workbench (the task tab)
   'workbench.title': 'Workbench',
-  'workbench.view.label': 'Workbench view',
-  'workbench.view.list': 'Things',
   'workbench.view.overview': 'Overview',
   'workbench.filter.label': 'Filter by state',
+  'workbench.filter.dash': 'Dashboard',
+  'workbench.pane.pick': 'Pick a thing',
   'workbench.filter.need': 'Needs you',
   'workbench.filter.running': 'In progress',
   'workbench.filter.done': 'Done',

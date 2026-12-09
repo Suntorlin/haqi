@@ -2117,10 +2117,10 @@ export default {
 
   // Workbench (the task tab)
   'workbench.title': '工作台',
-  'workbench.view.label': '工作台视图',
-  'workbench.view.list': '事情',
   'workbench.view.overview': '概览',
   'workbench.filter.label': '按状态筛选',
+  'workbench.filter.dash': '概览',
+  'workbench.pane.pick': '选一件事',
   'workbench.filter.need': '需要你',
   'workbench.filter.running': '进行中',
   'workbench.filter.done': '已完成',

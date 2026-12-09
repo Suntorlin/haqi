@@ -1306,6 +1306,18 @@ function GroupsLayout() {
         }
     }
     const workbenchSelectedId = selectedGroupId ? `task:${selectedGroupId}` : null
+    // Desktop "概览" chip (W7): back to the workbench index with the overview.
+    const openWorkbenchDashboard = () => {
+        workbenchState.setView('dash')
+        setGroupList(false)
+        if (!isGroupsIndex) navigate({ to: '/groups' })
+    }
+    // Opening a thing from the desktop overview shows the list beside it, on the chip it was under.
+    const openWorkFromOverview = (item: WorkItem) => {
+        workbenchState.setFilter(item.state === 'idle' ? 'all' : item.state)
+        workbenchState.setView('list')
+        openWork(item)
+    }
     const listBody = (
         <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="px-5 pb-3 pt-1">
@@ -1416,10 +1428,12 @@ function GroupsLayout() {
             <DesktopSplitView
                 listVisible={showDesktopSidebar}
                 onToggleList={toggleDesktopSidebar}
-                list={<WorkbenchDesktopList data={workbench} state={workbenchState} onOpen={openWork} actions={workbenchActions} selectedId={workbenchSelectedId} />}
+                list={<WorkbenchDesktopList data={workbench} state={workbenchState} onOpen={openWork} onDashboard={openWorkbenchDashboard} actions={workbenchActions} selectedId={workbenchSelectedId} />}
             >
-                {isGroupsIndex && !groupList ? (
-                    <WorkbenchOverviewPane data={workbench} state={workbenchState} onOpen={openWork} />
+                {isGroupsIndex && !groupList && workbenchState.view === 'list' ? (
+                    <DesktopPickHint title={t('workbench.pane.pick')} />
+                ) : isGroupsIndex && !groupList ? (
+                    <WorkbenchOverviewPane data={workbench} state={workbenchState} onOpen={openWorkFromOverview} />
                 ) : isGroupsIndex ? (
                     // The chats open in the right pane next to the workbench list.
                     <div className="flex h-full min-h-0 flex-col">

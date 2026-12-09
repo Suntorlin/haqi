@@ -283,11 +283,17 @@ export function WorkbenchList(props: {
     onFilter: (filter: Filter) => void
     owner: Owner
     onOwner: (owner: Owner) => void
+    /** "概览" is the first chip (W7): picked, the overview stands where the list was. */
+    view: 'list' | 'dash'
+    onDashboard: () => void
+    /** What "概览" shows under the chips; left out, the list stays (the desktop shows the overview elsewhere). */
+    dashboard?: ReactNode
     isMobile: boolean
     selectedId: string | null
     onOpen: (item: WorkItem) => void
 }) {
-    const { data, filter, owner } = props
+    const { data, filter, owner, view } = props
+    const picked = view === 'dash' ? 'dash' : filter
     const { api } = data
     const { answerDecision } = useTaskActions(api)
     const [answering, setAnswering] = useState<string | null>(null)
@@ -297,12 +303,12 @@ export function WorkbenchList(props: {
     // Keep the picked chip in view: centre it in the row (instant on first paint, smooth after).
     useLayoutEffect(() => {
         const row = chipRowRef.current
-        const chip = row?.querySelector<HTMLElement>(`[data-chip="${filter}"]`)
+        const chip = row?.querySelector<HTMLElement>(`[data-chip="${picked}"]`)
         if (!row || !chip) return
         const left = chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2
         row.scrollTo({ left: Math.max(0, left), behavior: chipScrolled.current ? 'smooth' : 'auto' })
         chipScrolled.current = true
-    }, [filter, owner, props.isMobile])
+    }, [picked, owner, props.isMobile])
 
     const scoped = useMemo(() => data.model.items.filter((item) => !owner || item.ownerId === owner.ownerId), [data.model.items, owner])
     const counts = useMemo(() => {
@@ -321,7 +327,10 @@ export function WorkbenchList(props: {
     return (
         <>
             <ScrollRow ref={chipRowRef} role="toolbar" aria-label={data.t('workbench.filter.label')} className="gap-2 overscroll-x-none px-5 pb-3 pt-1">
-                {owner ? (
+                <Chip data-chip="dash" selected={view === 'dash'} onClick={props.onDashboard}>
+                    {data.t('workbench.filter.dash')}
+                </Chip>
+                {owner && view === 'list' ? (
                     <Chip selected onClick={() => props.onOwner(null)} aria-label={data.t('workbench.owner.clear', { name: ownerName(owner.ownerId, data.employeesById, data.t) })}>
                         <span className="inline-flex max-w-[200px] items-center gap-1">
                             <FitText kind="label" lines={1} text={ownerName(owner.ownerId, data.employeesById, data.t)} />
@@ -330,20 +339,22 @@ export function WorkbenchList(props: {
                     </Chip>
                 ) : null}
                 {FILTERS.map((key) => (
-                    <Chip key={key} data-chip={key} selected={filter === key} onClick={() => props.onFilter(key)}>
+                    <Chip key={key} data-chip={key} selected={view === 'list' && filter === key} onClick={() => props.onFilter(key)}>
                         <span className="inline-flex items-center gap-1.5">
                             {key === 'need' && counts.need > 0 ? <CautionDot /> : null}
                             {data.t(`workbench.filter.${key}`)}
                             {key === 'need' ? (
                                 <CountBadge count={counts.need} className="ring-0" />
                             ) : (
-                                <span className={filter === key ? '' : 'text-[var(--social-fg-muted)]'}>{counts[key]}</span>
+                                <span className={view === 'list' && filter === key ? '' : 'text-[var(--social-fg-muted)]'}>{counts[key]}</span>
                             )}
                         </span>
                     </Chip>
                 ))}
             </ScrollRow>
-            {data.isLoading && data.model.items.length === 0 ? (
+            {view === 'dash' && props.dashboard !== undefined ? (
+                props.dashboard
+            ) : data.isLoading && data.model.items.length === 0 ? (
                 <div className="px-6 py-16 text-center text-footnote text-[var(--social-fg-muted)]">{data.t('mobile.feed.loading')}</div>
             ) : visible.length === 0 ? (
                 <ListEmpty filter={filter} owner={owner} employees={data.employeesById} />
