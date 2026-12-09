@@ -1,5 +1,6 @@
 import type { AgentEvent } from '@/chat/types'
 import { en } from '@/lib/locales'
+import { translateFrom } from '@/lib/locales/translate'
 
 export function formatUnixTimestamp(value: number): string {
     const ms = value < 1_000_000_000_000 ? value * 1000 : value
@@ -23,13 +24,8 @@ export type EventPresentation = {
 
 type Translate = (key: string, params?: Record<string, string | number>) => string
 
-function interpolate(text: string, params?: Record<string, string | number>): string {
-    if (!params) return text
-    return text.replace(/\{(\w+)\}/g, (match, name: string) => (params[name] !== undefined ? String(params[name]) : match))
-}
-
 const englishStrings: Record<string, string> = en
-const translateEnglish: Translate = (key, params) => interpolate(englishStrings[key] ?? key, params)
+const translateEnglish: Translate = (key, params) => translateFrom([englishStrings], key, params)
 
 /** Known plain-text messages the CLI sends as session events. */
 const KNOWN_EVENT_MESSAGES: Record<string, string> = {

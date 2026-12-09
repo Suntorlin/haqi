@@ -7,16 +7,12 @@ import { extractTodoChecklist, extractUpdatePlanChecklist } from '@/components/T
 import { basename, resolveDisplayPath } from '@/utils/path'
 import { getInputStringAny } from '@/lib/toolInputUtils'
 import { en, zhCN } from '@/lib/locales'
+import { translateFrom } from '@/lib/locales/translate'
 
 const DEFAULT_ICON_CLASS = 'h-3.5 w-3.5'
 // Tool presentation registry for `hapi/web` (aligned with `hapi-app`).
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string
-
-function interpolate(text: string, params?: Record<string, string | number>): string {
-    if (!params) return text
-    return text.replace(/\{(\w+)\}/g, (match, name: string) => (params[name] !== undefined ? String(params[name]) : match))
-}
 
 /**
  * Fallback when the caller passes no `t`: follow the app language.
@@ -27,7 +23,7 @@ const translateCurrentLocale: Translate = (key, params) => {
     const chinese: Record<string, string> = zhCN
     const lang = typeof document === 'undefined' ? 'en' : document.documentElement.lang
     const dict = lang === 'zh-CN' ? chinese : english
-    return interpolate(dict[key] ?? english[key] ?? key, params)
+    return translateFrom([dict, english], key, params)
 }
 
 export type ToolPresentation = {
