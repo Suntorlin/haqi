@@ -1188,7 +1188,7 @@ export default {
   'mobile.loops.summary': '{n} loops · {active} active',
   'mobile.loops.summary.one': '1 loop · {active} active',
   'mobile.loops.new': 'New loop',
-  'mobile.loops.empty': 'No review loops yet',
+  'mobile.loops.empty': 'No loops yet',
   'mobile.loops.search': 'Search loops…',
   'mobile.loops.round': 'Round {n}/{max}',
   'mobile.turn.steps': '{n} steps',
