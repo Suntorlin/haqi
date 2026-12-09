@@ -143,7 +143,7 @@ export function SegmentedControl<T extends string>(props: {
                         disabled={props.disabled}
                         onClick={() => props.onChange(option.value)}
                         className={cn(
-                            "relative h-8 min-w-max flex-1 rounded-[10px] px-4 text-footnote transition-colors after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] disabled:cursor-not-allowed disabled:opacity-50",
+                            "relative h-8 min-w-max flex-1 rounded-control px-4 text-footnote transition-colors after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] disabled:cursor-not-allowed disabled:opacity-50",
                             selected
                                 ? 'social-segment-on font-semibold text-[var(--social-fg)]'
                                 : 'text-[var(--social-fg-on-fill)] hover:text-[var(--social-fg)]'

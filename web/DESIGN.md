@@ -67,10 +67,14 @@ Illustration palettes are tokens too: `--orb-<family>-<slot>` (avatar orbs), `--
 | Class | px | Spaces role | Use |
 |---|---|---|---|
 | `rounded-full` | pill | `--radius-full` | Buttons, chips, badges, search bars, avatars, switches |
-| `rounded-3xl` | 24 | `--radius-card` | Cards, list groups (`Card`, `ListGroup`) |
-| `rounded-2xl` | 16 | `--radius-tile` | Tiles, alerts, dialogs, menus, composer |
-| `rounded-xl` | 12 | `--radius-control` | Text fields, rows inside a card, segments |
-| `rounded-md` | 8 | `--radius-chip` | Tiny tags, inline code |
+| `rounded-container` | 28 | `--radius-container` | Centred dialogs (`DIALOG_SURFACE_CLASS`) |
+| `rounded-card` / `rounded-3xl` | 24 | `--radius-card` | Cards, list groups (`Card`, `ListGroup`), composer capsule |
+| `rounded-tile` / `rounded-2xl` | 16 | `--radius-tile` | Tiles, alerts, menus |
+| `rounded-control` / `rounded-xl` | 12 | `--radius-control` | Text fields, rows inside a card, segments |
+| `rounded-chip` | 8 | `--radius-chip` | Tiny tags, inline code, chat bubble tails |
+| `rounded-t-sheet` | max(33.6, screen corner − 8) | `--radius-sheet` | Phone bottom sheets (the web cannot read the screen corner, so 33.6) |
+
+The tiers live in `tailwind.config.ts`. `xl` / `2xl` / `3xl` are kept as the same values as control / tile / card. `rounded-md` does not exist; arbitrary `rounded-[Npx]` is not allowed.
 
 Exceptions: the single-line mobile composer input (`rounded-[22px]`), chat-bubble tail corners. A press / hover highlight sits inside a rounded shape (`mx-2 w-[calc(100%-1rem)] rounded-2xl` for a standalone row).
 
@@ -126,7 +130,7 @@ All in `web/src/components/ui/` unless noted. Business pages compose these; do n
 | `IconButton` | `IconButton.tsx` | Icon-only, `label` **required** (aria + tooltip); `variant` ghost / muted / filled; `size` default 44 / sm 36 / xs 28 (code blocks, attachments, card headers; keeps a 44px hit area). Never shrink it with `h-6`/`h-7`. |
 | `TextField` | `TextField.tsx` | 44px, 16px. `variant` field (bordered, 12px) / pill (borderless address / search bar); `leading`, `trailing`, `invalid`. Textareas: use `DIALOG_INPUT_CLASS` (`RenameSessionDialog.tsx`). |
 | `AutoTextarea` | `AutoTextarea.tsx` | Multi-line field that grows with its text (`minRows`, `maxRows`), dialog-field look. Enter is a new line; submit with a button or `onSubmitKey` (Cmd/Ctrl+Enter). New-task text and edits on a task card. |
-| `FormField`, `FieldHint`, `SelectInput`, `ChoiceChips`, `SegmentedControl` | `FormControls.tsx` | Caption + control + hint; native select skin; single-choice pills (a `flex-nowrap overflow-x-auto` row fades at its cut end); segmented control: fill track radius 12, 2px inset, picked segment radius 10, 32px, no shadow, never framed as a card (`scrollable` for many options, e.g. agents). |
+| `FormField`, `FieldHint`, `SelectInput`, `ChoiceChips`, `SegmentedControl` | `FormControls.tsx` | Caption + control + hint; native select skin; single-choice pills (a `flex-nowrap overflow-x-auto` row fades at its cut end); segmented control: fill track radius 12, 2px inset, picked segment radius 12 (control), 32px, no shadow, never framed as a card (`scrollable` for many options, e.g. agents). |
 | `ViewTabs` | `ViewTabs.tsx` | Switch between views of the same level (Spaces `.s-tabs`): white 32px pills with shadow-1 and a dot that fills when picked; one row that scrolls sideways. Employee detail sections. |
 | `ScrollRow`, `useScrollEdge` | `ScrollRow.tsx` | A row that scrolls sideways: the end with more content fades over 32px (`.social-scroll-x[data-edge]`). Tags, filters, composer setting chips. |
 | `Chip` | `Chip.tsx` | 32px pill sized by its label (never squeezed), 44px hit area, `selected` = filled. Filters, choices, shortcuts. `size="sm"` (24px, `text-caption`, 44px hit area) for a chip inside a line of text. `tagChipClass()` (`tagChip.ts`) = same look for session tags. |

@@ -957,11 +957,11 @@ const ImageViewResultView: ToolViewComponent = (props: ToolViewProps) => {
             ) : null}
 
             {previewUrl ? (
-                <div className="overflow-hidden rounded-md border border-[var(--social-border)] bg-[var(--social-hover)] p-1">
+                <div className="overflow-hidden rounded-chip border border-[var(--social-border)] bg-[var(--social-hover)] p-1">
                     <img
                         src={previewUrl}
                         alt={altText}
-                        className="mx-auto max-h-[420px] max-w-full rounded-md object-contain"
+                        className="mx-auto max-h-[420px] max-w-full rounded-chip object-contain"
                     />
                 </div>
             ) : loading ? (

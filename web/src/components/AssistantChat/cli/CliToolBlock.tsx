@@ -139,7 +139,7 @@ export const CliToolBlock = memo(function CliToolBlock(props: { block: ToolCallB
             <button
                 type="button"
                 onClick={() => setExpanded(!expanded)}
-                className={cn('flex w-full items-center gap-2 rounded-md px-1 -mx-1 text-left text-xs transition-colors', TEXT_HIT_AREA_CLASS, hasResult ? 'cursor-pointer hover:bg-[var(--social-hover)]' : 'cursor-default')}
+                className={cn('flex w-full items-center gap-2 rounded-chip px-1 -mx-1 text-left text-xs transition-colors', TEXT_HIT_AREA_CLASS, hasResult ? 'cursor-pointer hover:bg-[var(--social-hover)]' : 'cursor-default')}
             >
                 {/* Status indicator */}
                 <span className={`shrink-0 w-3.5 text-center ${stateColor}`}>

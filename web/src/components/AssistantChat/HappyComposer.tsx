@@ -1295,7 +1295,7 @@ export function HappyComposer(props: {
 
                             <MobileComposerToggle open={showToolPanel} onClick={toggleToolPanel} />
 
-                            <div className="flex min-h-11 min-w-0 flex-1 items-center social-composer-capsule rounded-[22px] bg-[var(--social-surface)] px-4 py-3">
+                            <div className="flex min-h-11 min-w-0 flex-1 items-center social-composer-capsule rounded-card bg-[var(--social-surface)] px-4 py-3">
                                 {cliMode ? (
                                     <span className="mr-1 shrink-0 select-none text-body font-semibold text-[var(--cli-prompt-color,var(--app-badge-info-text))]">{'❯'}</span>
                                 ) : null}

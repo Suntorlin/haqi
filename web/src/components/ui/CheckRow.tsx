@@ -34,7 +34,7 @@ export function CheckRow(props: {
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-50 [-webkit-tap-highlight-color:transparent]"
             >
                 <span className={cn(
-                    'flex h-5 w-5 items-center justify-center rounded-md border transition-colors duration-150',
+                    'flex h-5 w-5 items-center justify-center rounded-chip border transition-colors duration-150',
                     props.checked
                         ? 'border-[var(--social-primary)] bg-[var(--social-primary)] text-[var(--social-primary-fg)]'
                         : 'border-[var(--social-fg-subtle)] hover:border-[var(--social-fg)]'

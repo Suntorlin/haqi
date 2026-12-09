@@ -76,9 +76,12 @@ const SWATCHES: Array<[string, string, string]> = [
 
 const RADII: Array<[string, string, string, string]> = [
     ['full', '9999', '胶囊 · 按钮 · 地址栏 · 头像 · 标签', 'rounded-full'],
-    ['2xl', '16', '卡片 · 面板 · 弹层 · 分组列表', 'rounded-2xl'],
-    ['xl', '12', '表单输入框 · 列表行', 'rounded-xl'],
-    ['md', '8', '小标签 · 代码块', 'rounded-md']
+    ['container', '28', '居中弹窗', 'rounded-container'],
+    ['card (3xl)', '24', '分组列表 · 卡片', 'rounded-card'],
+    ['tile (2xl)', '16', '方块 · 面板', 'rounded-tile'],
+    ['control (xl)', '12', '表单输入框 · 列表行 · 分段控件', 'rounded-control'],
+    ['chip', '8', '小标签 · 代码块 · 气泡尖角', 'rounded-chip'],
+    ['sheet', 'max(33.6, 屏幕圆角 − 8)', '手机底部弹层顶角', 'rounded-t-sheet']
 ]
 
 const TYPE: Array<[string, string, string]> = [
@@ -107,7 +110,7 @@ export function DesignShowcase() {
                 <h1 className="mt-1 text-display font-normal tracking-[-0.02em]">按 Spaces 设计系统</h1>
                 <p className="mt-2 max-w-2xl text-body text-[var(--social-fg-muted)]">
                     画布灰 + 白卡片 + 阴影；字重 ≤ 500；行高和间距取 4 的倍数；状态色带形状图标；44px 触控目标、16px 输入字号。
-                    所有业务页面只允许用下面这些基础件，不再手写 <code className="rounded-md bg-[var(--social-muted)] px-2 py-1 text-footnote">rounded-xl border px-3</code>。
+                    所有业务页面只允许用下面这些基础件，不再手写 <code className="rounded-chip bg-[var(--social-muted)] px-2 py-1 text-footnote">rounded-xl border px-3</code>。
                 </p>
             </header>
 

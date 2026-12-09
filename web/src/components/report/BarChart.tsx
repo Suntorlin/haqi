@@ -20,7 +20,7 @@ export function BarChart(props: { title: string; lede?: string; data: BarDatum[]
                     <div key={d.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
                         <span className={cn('text-caption tabular-nums', d.highlight ? 'font-semibold text-[var(--social-fg)]' : 'text-[var(--social-fg-subtle)]')}>{format(d.value)}</span>
                         <span
-                            className={cn('w-full max-w-11 rounded-t-md transition-[height] duration-200', d.highlight ? 'bg-[var(--social-primary)]' : 'bg-[var(--social-border)]')}
+                            className={cn('w-full max-w-11 rounded-t-chip transition-[height] duration-200', d.highlight ? 'bg-[var(--social-primary)]' : 'bg-[var(--social-border)]')}
                             style={{ height: `${(d.value / max) * 100}%` }}
                             aria-label={`${d.label} ${format(d.value)}`}
                             role="img"

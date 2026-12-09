@@ -67,7 +67,7 @@ export function TaskFileList(props: { api: ApiClient | null; task: TaskView }) {
                             className="flex min-w-0 max-w-full items-center gap-2 rounded-xl border border-[var(--social-border)] bg-[var(--social-surface)] px-3 py-2 text-left"
                         >
                             {image ? (
-                                <img src={`data:${image.mimeType};base64,${image.content}`} alt={file.name} className="h-10 w-10 shrink-0 rounded-md object-cover" />
+                                <img src={`data:${image.mimeType};base64,${image.content}`} alt={file.name} className="h-10 w-10 shrink-0 rounded-chip object-cover" />
                             ) : (
                                 <span className="shrink-0"><FileIcon fileName={file.name} size={24} /></span>
                             )}

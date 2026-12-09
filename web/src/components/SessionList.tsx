@@ -1220,7 +1220,7 @@ function SessionGroupRow(props: {
                             : `font-semibold ${density === 'compact' ? 'text-body' : 'text-base'}`}
                     />
                     {isProjectOffline ? (
-                        <span className="shrink-0 rounded-md bg-[var(--social-hover)] px-2 py-1 text-caption text-[var(--social-fg-muted)]">
+                        <span className="shrink-0 rounded-chip bg-[var(--social-hover)] px-2 py-1 text-caption text-[var(--social-fg-muted)]">
                             {t('misc.offline')}
                         </span>
                     ) : null}

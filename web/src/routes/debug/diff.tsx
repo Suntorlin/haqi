@@ -67,7 +67,7 @@ export default function DebugDiffPage() {
                     <p className="mt-1 text-footnote text-[var(--social-fg-muted)]">{subtitle}</p>
                 </div>
 
-                <Suspense fallback={<div className="rounded-md border border-[var(--social-border)] p-4 text-footnote text-[var(--social-fg-muted)]">Loading diff viewer…</div>}>
+                <Suspense fallback={<div className="rounded-chip border border-[var(--social-border)] p-4 text-footnote text-[var(--social-fg-muted)]">Loading diff viewer…</div>}>
                     <GitDiffViewer
                         filePath="src/debug-demo.ts"
                         language="typescript"

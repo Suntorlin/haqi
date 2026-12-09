@@ -301,7 +301,7 @@ export function PathActionLink(props: {
         return (
             <span className={cn('inline-flex max-w-full items-center gap-1', props.className)}>
                 {renderPlainPath(path)}
-                <span className="rounded-md bg-[var(--app-badge-warning-bg)] px-1 text-caption text-[var(--app-badge-warning-text)]" title={probeErrorMessage ?? t('pathLink.needsYolo')}>
+                <span className="rounded-chip bg-[var(--app-badge-warning-bg)] px-1 text-caption text-[var(--app-badge-warning-text)]" title={probeErrorMessage ?? t('pathLink.needsYolo')}>
                     YOLO
                 </span>
             </span>
@@ -325,7 +325,7 @@ export function PathActionLink(props: {
                     type="button"
                     onClick={handlePreview}
                     disabled={busyAction !== null}
-                    className={cn('shrink-0 rounded-md px-1 text-caption text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)] disabled:opacity-50', TEXT_HIT_AREA_CLASS)}
+                    className={cn('shrink-0 rounded-chip px-1 text-caption text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)] disabled:opacity-50', TEXT_HIT_AREA_CLASS)}
                     title={canPreviewImage ? t('pathLink.previewImage') : t('pathLink.openFile')}
                 >
                     {busyAction === 'preview' ? '…' : t('pathLink.preview')}
@@ -334,13 +334,13 @@ export function PathActionLink(props: {
                     type="button"
                     onClick={handleDownload}
                     disabled={busyAction !== null}
-                    className={cn('shrink-0 rounded-md px-1 text-caption text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)] disabled:opacity-50', TEXT_HIT_AREA_CLASS)}
+                    className={cn('shrink-0 rounded-chip px-1 text-caption text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)] disabled:opacity-50', TEXT_HIT_AREA_CLASS)}
                     title={t('pathLink.downloadFile')}
                 >
                     {busyAction === 'download' ? '…' : t('pathLink.download')}
                 </button>
                 {blockedOutsidePath ? (
-                    <span className="rounded-md bg-[var(--app-badge-warning-bg)] px-1 text-caption text-[var(--app-badge-warning-text)]" title={t('pathLink.needsYolo')}>
+                    <span className="rounded-chip bg-[var(--app-badge-warning-bg)] px-1 text-caption text-[var(--app-badge-warning-text)]" title={t('pathLink.needsYolo')}>
                         YOLO
                     </span>
                 ) : null}
