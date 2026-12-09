@@ -623,7 +623,8 @@ function SessionsPage() {
             {/* W21: 24px like the other secondary header buttons; muted while not grouped, body ink while grouped by project. */}
             <IconButton
                 className={mobileListMode === 'recent' ? 'text-[var(--social-fg-muted)]' : 'text-[var(--social-fg)]'}
-                label={mobileListMode === 'recent' ? t('mobile.list.switchToProjects') : t('mobile.list.switchToRecent')}
+                label={t('mobile.list.switchToProjects')}
+                aria-pressed={mobileListMode !== 'recent'}
                 onClick={toggleListMode}
             >
                 {mobileListMode === 'recent'
