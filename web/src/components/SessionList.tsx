@@ -33,7 +33,7 @@ import { SessionTagsDialog } from '@/components/SessionTagsDialog'
 import { SessionTaskSheet } from '@/components/SessionTaskSheet'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { IconButton } from '@/components/ui/IconButton'
-import { BulbIcon, DisclosureIcon, GripIcon, PlusIcon, ShieldAlertIcon } from '@/components/mobile/icons'
+import { BulbIcon, CheckCircleIcon, DisclosureIcon, GripIcon, PlusIcon, ShieldAlertIcon } from '@/components/mobile/icons'
 import { useProjectOfflineDirectories } from '@/hooks/useProjectOfflineDirectories'
 import { useProjectQuickCreate } from '@/hooks/useProjectQuickCreate'
 import { useSessionQuickArchive } from '@/hooks/useSessionQuickArchive'
@@ -890,7 +890,8 @@ function FamilySectionRow(props: { section: FoldSection; open: boolean; feed: bo
 
 const CHILD_STATE_CLASS: Record<FoldChild['state'], string> = {
     waiting: 'font-semibold text-[var(--app-badge-warning-text)]',
-    running: 'text-[var(--social-success)]',
+    // Running is neutral (the thinking ring says it); green is only for done (design change C3).
+    running: 'text-[var(--social-fg)]',
     queued: 'text-[var(--social-fg-muted)]',
     done: 'text-[var(--social-success)]',
     stopped: 'text-[var(--social-fg-muted)]',
@@ -911,11 +912,10 @@ function FamilyChildRow(props: {
     // A clone waiting on a question says "待回答"; "等你" stays for permission requests.
     const questionsOnly = child.state === 'waiting' && (child.session.pendingQuestionsCount ?? 0) > 0 && child.session.pendingQuestionsCount === child.session.pendingRequestsCount
     const stateLabel = child.state === 'idle' ? '' : questionsOnly ? t('employeeFold.state.questionWaiting') : t(`employeeFold.state.${child.state}`)
-    const mini = (
+    const face = (
         <span
             className={cn(
                 'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--social-muted)] text-micro font-semibold text-[var(--social-fg-muted)]',
-                child.state === 'running' && 'ring-2 ring-[var(--social-success)] ring-offset-1 ring-offset-[var(--social-canvas)]',
                 child.state === 'waiting' && 'ring-2 ring-[var(--social-warning)] ring-offset-1 ring-offset-[var(--social-canvas)]'
             )}
             aria-hidden="true"
@@ -923,6 +923,14 @@ function FamilyChildRow(props: {
             {child.role}
         </span>
     )
+    // Running: the same turning thinking ring as the avatars (2px ring, 1px gap), not a green outline.
+    const mini = child.state === 'running' ? (
+        <span className="relative flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden="true">
+            <span className="social-ring-live absolute -inset-[3px] rounded-full" style={{ background: 'var(--ring-live)' }} />
+            <span className="absolute -inset-px rounded-full bg-[var(--social-canvas)]" />
+            <span className="relative">{face}</span>
+        </span>
+    ) : face
     if (props.bubble) {
         return (
             <div className={props.feed ? 'pb-2 pl-[78px] pr-5 lg:pl-[86px] lg:pr-4' : 'pb-2 pl-9 pr-3'}>
@@ -952,7 +960,13 @@ function FamilyChildRow(props: {
             >
                 {mini}
                 <FitText kind="preview" text={title} className="min-w-0 flex-1" />
-                {stateLabel ? <span className={cn('shrink-0 text-caption', CHILD_STATE_CLASS[child.state])}>{stateLabel}</span> : null}
+                {child.state === 'done' ? (
+                    // Done is a green check icon, not a "✓" glyph (design change C3); the word stays for screen readers.
+                    <span className={cn('flex shrink-0 items-center', CHILD_STATE_CLASS.done)}>
+                        <CheckCircleIcon className="h-4 w-4" />
+                        <span className="sr-only">{stateLabel}</span>
+                    </span>
+                ) : stateLabel ? <span className={cn('shrink-0 text-caption', CHILD_STATE_CLASS[child.state])}>{stateLabel}</span> : null}
             </button>
         </div>
     )
