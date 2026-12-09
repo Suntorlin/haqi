@@ -62,6 +62,7 @@ export default {
   'groups.action.copyFailed': 'Copy failed',
   'groups.action.unarchive': 'Unarchive',
   'groups.action.archiveFailed': 'Archive failed',
+  'groups.action.abandonFailed': 'Could not abandon the task',
   'groups.archived': 'Archived · {n}',
   'tasks.mode.draft': 'Draft criteria',
   'tasks.mode.plain': 'Plain discussion',

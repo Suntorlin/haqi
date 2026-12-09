@@ -1119,7 +1119,7 @@ function GroupsLayout() {
     const sessionsById = useMemo(() => new Map(allSessions.map((session) => [session.id, session])), [allSessions])
     const { tasks } = useTasks(api)
     const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks])
-    const { createTask } = useTaskActions(api)
+    const { createTask, updateTask } = useTaskActions(api)
     // The task tab is the workbench; the old group list (chats included) stays one tap away.
     const workbench = useWorkbenchData(api)
     const workbenchState = useWorkbenchState()
@@ -1199,6 +1199,19 @@ function GroupsLayout() {
         }
     }
 
+    // 放弃 (abandon) an open task from the list, as the task page does; it stays in the list under 已完成 / 全部.
+    const handleAbandonTask = async () => {
+        if (!actionTarget) return
+        try {
+            await updateTask(actionTarget.group.id, { status: 'abandoned' })
+        } catch (error) {
+            addToast({ title: t('groups.action.abandonFailed'), body: error instanceof Error ? error.message : '', sessionId: '', url: '' })
+        }
+    }
+    const openWorkMenu = (item: WorkItem, point: { x: number; y: number }) => {
+        if (item.taskId) handleOpenGroupActions(item.taskId, point)
+    }
+
     const handleDeleteGroup = async () => {
         if (!actionTarget) {
             return
@@ -1242,6 +1255,7 @@ function GroupsLayout() {
                 onRename={handleOpenRename}
                 onCopyTitle={() => void handleCopyGroupTitle()}
                 onArchive={(archived) => void handleArchiveGroup(archived)}
+                onAbandon={actionTarget?.group.kind === 'task' && actionTarget.group.status === 'active' ? () => void handleAbandonTask() : undefined}
                 onDelete={() => {
                     setRenameModalOpen(false)
                     setDeleteModalOpen(true)
@@ -1396,7 +1410,7 @@ function GroupsLayout() {
 
     if (isMobileLayout) {
         if (isGroupsIndex && !groupList) {
-            return <WorkbenchMobile data={workbench} state={workbenchState} onOpen={openWork} onOpenTask={(groupId) => navigate({ to: '/groups/$groupId', params: { groupId } })} actions={workbenchActions} overlays={groupModals} />
+            return <WorkbenchMobile data={workbench} state={workbenchState} onOpen={openWork} onItemMenu={openWorkMenu} onOpenTask={(groupId) => navigate({ to: '/groups/$groupId', params: { groupId } })} actions={workbenchActions} overlays={groupModals} />
         }
         if (isGroupsIndex) {
             return (
@@ -1438,7 +1452,7 @@ function GroupsLayout() {
                 listVisible={showDesktopSidebar}
                 onToggleList={workbenchFullOverview ? undefined : toggleDesktopSidebar}
                 head={<WorkbenchDesktopHead data={workbench} state={workbenchState} onOpen={openWork} onDashboard={openWorkbenchDashboard} actions={workbenchActions} selectedId={workbenchSelectedId} />}
-                list={<WorkbenchDesktopList data={workbench} state={workbenchState} onOpen={openWork} onDashboard={openWorkbenchDashboard} actions={workbenchActions} selectedId={workbenchSelectedId} />}
+                list={<WorkbenchDesktopList data={workbench} state={workbenchState} onOpen={openWork} onItemMenu={openWorkMenu} onDashboard={openWorkbenchDashboard} actions={workbenchActions} selectedId={workbenchSelectedId} />}
                 full={workbenchFullOverview ? (
                     <WorkbenchOverviewPane data={workbench} state={workbenchState} onOpen={openWorkFromOverview} onDashboard={openWorkbenchDashboard} actions={workbenchActions} />
                 ) : undefined}

@@ -1,6 +1,6 @@
 import { useTranslation } from '@/lib/use-translation'
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from '@/components/mobile/ContextMenu'
-import { ArchiveBoxIcon, ClipboardIcon, PencilIcon, TrashIcon } from '@/components/mobile/icons'
+import { ArchiveBoxIcon, ClipboardIcon, PencilIcon, TrashIcon, XCircleIcon } from '@/components/mobile/icons'
 
 /**
  * Long-press (or right-click) on a task or group in the list: rename, copy the title, archive or bring back, delete.
@@ -14,6 +14,8 @@ export function TaskActionMenu(props: {
     onRename: () => void
     onCopyTitle: () => void
     onArchive: (archived: boolean) => void
+    /** An open task only: stop it without deleting it (status 放弃 / abandoned, as on the task page). */
+    onAbandon?: () => void
     onDelete: () => void
 }) {
     const { t } = useTranslation()
@@ -31,6 +33,7 @@ export function TaskActionMenu(props: {
                 label={props.archived ? t('groups.action.unarchive') : t('session.action.archive')}
                 onSelect={run(() => props.onArchive(!props.archived))}
             />
+            {props.onAbandon ? <ContextMenuItem icon={<XCircleIcon />} label={t('taskGuide.abandon')} onSelect={run(props.onAbandon)} /> : null}
             <ContextMenuItem icon={<TrashIcon />} label={t('session.action.delete')} destructive onSelect={run(props.onDelete)} />
         </ContextMenu>
     )

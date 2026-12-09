@@ -61,6 +61,7 @@ export default {
   'groups.action.copyFailed': '复制失败',
   'groups.action.unarchive': '取消归档',
   'groups.action.archiveFailed': '归档没成功',
+  'groups.action.abandonFailed': '放弃没成功',
   'groups.archived': '已归档 · {n}',
   'tasks.mode.draft': '起草验收标准',
   'tasks.mode.plain': '直接讨论',

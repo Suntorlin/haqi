@@ -1,3 +1,5 @@
+import { useGroups } from '@/hooks/queries/useGroups'
+import { useLongPress } from '@/hooks/useLongPress'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ApiClient } from '@/api/client'
 import { BottomSheet } from '@/components/mobile/BottomSheet'
@@ -41,7 +43,13 @@ export function useWorkbenchData(api: ApiClient | null) {
     // Inbox, issues, memories and the last log line of every employee, in one request (null on an older hub).
     const { overview } = useEmployeesOverview(api)
     // The summary keeps the question and options of open decisions (hub summaryView), so it is enough here.
-    const { tasks, isLoading: tasksLoading } = useTasks(api)
+    const { tasks: allTasks, isLoading: tasksLoading } = useTasks(api)
+    // An archived task leaves the workbench (counts, lists, chart): /api/tasks still returns it, the group row says it is archived.
+    const { groups } = useGroups(api)
+    const tasks = useMemo(() => {
+        const archived = new Set(groups.filter((item) => item.group.archivedAt).map((item) => item.group.id))
+        return archived.size ? allTasks.filter((task) => !archived.has(task.id)) : allTasks
+    }, [allTasks, groups])
     const [now, setNow] = useState(() => Date.now())
     useEffect(() => {
         const timer = window.setInterval(() => setNow(Date.now()), 60_000)
@@ -102,6 +110,8 @@ type ListContext = {
     onOpen: (item: WorkItem) => void
     onAnswer: (item: WorkItem, label: string) => void
     answering: string | null
+    /** Right-click or long-press on a task row: the task menu (rename, copy title, archive, abandon, delete). */
+    onMenu?: (item: WorkItem, point: { x: number; y: number }) => void
 }
 
 function subtitleOf(item: WorkItem, employees: Map<string, Employee>, t: Translate): string {
@@ -137,6 +147,8 @@ function DecisionButtons(props: { item: WorkItem; block?: boolean; ctx: Pick<Lis
 function ItemRow(props: { item: WorkItem; avatar: boolean; ctx: ListContext }) {
     const { item, ctx } = props
     const employee = item.ownerId ? ctx.data.employeesById.get(item.ownerId) ?? null : null
+    const menu = ctx.onMenu && item.taskId ? ctx.onMenu : null
+    const press = useLongPress({ onLongPress: (point) => menu?.(item, point), onClick: () => ctx.onOpen(item), disabled: !menu })
     return (
         <div>
             <FeedRow
@@ -149,7 +161,7 @@ function ItemRow(props: { item: WorkItem; avatar: boolean; ctx: ListContext }) {
                 end={item.decision && item.decision.options.length > 0 ? (
                     <span className="shrink-0 whitespace-nowrap text-caption text-[var(--social-fg-subtle)]">{ctx.data.t('workbench.optionsPending', { n: item.decision.options.length })}</span>
                 ) : undefined}
-                onClick={() => ctx.onOpen(item)}
+                {...(menu ? press : { onClick: () => ctx.onOpen(item) })}
                 aria-current={ctx.selectedId === item.id ? 'page' : undefined}
                 className={cn(ctx.selectedId === item.id && 'bg-[var(--social-selected)]', !props.avatar && 'pl-[60px] lg:pl-[52px]')}
             />
@@ -296,6 +308,7 @@ export function WorkbenchList(props: {
     onOpen: (item: WorkItem) => void
     /** Desktop split (W19): the chip row sits once in the split head, the list and the overview render the body only. */
     part?: 'all' | 'chips' | 'body'
+    onItemMenu?: (item: WorkItem, point: { x: number; y: number }) => void
 }) {
     const { data, filter, owner, view } = props
     const part = props.part ?? 'all'
@@ -328,7 +341,7 @@ export function WorkbenchList(props: {
         setAnswering(item.id)
         void answerDecision(item.decision.taskId, item.decision.decisionId, label).finally(() => setAnswering(null))
     }
-    const ctx: ListContext = { data, filter, owner, isMobile: props.isMobile, selectedId: props.selectedId, onOpen: props.onOpen, onAnswer, answering }
+    const ctx: ListContext = { data, filter, owner, isMobile: props.isMobile, selectedId: props.selectedId, onOpen: props.onOpen, onAnswer, answering, onMenu: props.onItemMenu }
 
     return (
         <>
