@@ -1678,7 +1678,7 @@ function ReviewLoopsLayout() {
     if (isMobileLayout) {
         if (isLoopsIndex) {
             return (
-                <TabScreen tab="settings" {...listHeaderProps} scroll={false} overlays={createLoopModal}>
+                <TabScreen tab="settings" {...listHeaderProps} scroll={false} onBack={() => navigate({ to: '/me' })} overlays={createLoopModal}>
                     {listBody}
                 </TabScreen>
             )

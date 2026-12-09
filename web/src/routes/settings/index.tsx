@@ -1403,7 +1403,7 @@ export default function SettingsPage() {
     if (isMobileLayout) {
         if (!shownGroup) {
             return (
-                <TabScreen tab="settings" title={t('settings.title')} contentWidth overlays={confirmDialog}>
+                <TabScreen tab="settings" title={t('settings.title')} onBack={() => navigate({ to: '/me' })} overlays={confirmDialog}>
                     {groupList}
                 </TabScreen>
             )
