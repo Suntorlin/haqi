@@ -13,6 +13,23 @@ export function ownerName(ownerId: string | null, employees: Map<string, Employe
     return employees.get(ownerId)?.name ?? ownerId
 }
 
+/**
+ * "Needs you": a caution dot and caution text. The caution triangle stays for permission requests only (design
+ * director, 12-09).
+ */
+export function NeedText(props: { children: React.ReactNode; className?: string }) {
+    return (
+        <span className={cn('inline-flex min-w-0 items-center gap-1.5 text-[var(--social-warning)]', props.className)}>
+            <CautionDot />
+            <span className="min-w-0 truncate">{props.children}</span>
+        </span>
+    )
+}
+
+export function CautionDot(props: { className?: string }) {
+    return <span aria-hidden="true" className={cn('inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--social-warning)]', props.className)} />
+}
+
 /** A neutral ring that turns while the work thinks (the only "running" signal). */
 function LiveRing(props: { live: boolean; size: number; children: React.ReactNode }) {
     if (!props.live) return <>{props.children}</>
