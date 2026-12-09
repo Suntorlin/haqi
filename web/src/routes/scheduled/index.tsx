@@ -5,6 +5,7 @@ import type { ScheduledTask, ScheduledTaskInput } from '@/types/api'
 import { LoadingState } from '@/components/LoadingState'
 import { PlusCircleIcon } from '@/components/mobile/icons'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
+import { MobileSearchField } from '@/components/mobile/MobileSearchField'
 import { TabScreen } from '@/components/mobile/TabScreen'
 import { Orb } from '@/components/mobile/SessionAvatar'
 import { PausedBadge, RunStatusBadge } from '@/components/scheduled/RunBadges'
@@ -91,6 +92,9 @@ export default function ScheduledListPage(props: {
 
     const active = schedules.filter((schedule) => schedule.enabled).length
     const panel = variant === 'panel'
+    const [query, setQuery] = useState('')
+    const needle = query.trim().toLowerCase()
+    const shown = needle ? schedules.filter((schedule) => schedule.name.toLowerCase().includes(needle)) : schedules
 
     const header = {
         title: t('scheduled.title'),
@@ -115,15 +119,24 @@ export default function ScheduledListPage(props: {
                     action={{ label: t('scheduled.new'), onClick: () => setCreateOpen(true) }}
                 />
             ) : (
-                schedules.map((schedule) => (
-                    <ScheduleFeedRow
-                        key={schedule.id}
-                        schedule={schedule}
-                        now={now}
-                        selected={panel && props.selectedId === schedule.id}
-                        onOpen={() => open(schedule.id)}
-                    />
-                ))
+                <>
+                    {/* Always-on search by name, like the other list pages (B3). */}
+                    <div className="px-5 pb-3 pt-1">
+                        <MobileSearchField value={query} onChange={setQuery} placeholder={t('scheduled.search')} />
+                    </div>
+                    {shown.length === 0 ? (
+                        <div className="px-6 py-12 text-center text-footnote text-[var(--social-fg-muted)]">{t('scheduled.search.noMatch')}</div>
+                    ) : null}
+                    {shown.map((schedule) => (
+                        <ScheduleFeedRow
+                            key={schedule.id}
+                            schedule={schedule}
+                            now={now}
+                            selected={panel && props.selectedId === schedule.id}
+                            onOpen={() => open(schedule.id)}
+                        />
+                    ))}
+                </>
             )}
         </div>
     )

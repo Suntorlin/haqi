@@ -1792,6 +1792,8 @@ export default {
 
   // Digital employees
   'employees.title': '数字员工',
+  'employees.search': '搜索员工',
+  'employees.search.noMatch': '没有匹配的员工',
   'employees.new': '新建员工',
   'employees.loadFailed': '员工列表加载失败',
   'employees.empty.title': '还没有数字员工',
@@ -1905,6 +1907,8 @@ export default {
 
   // Scheduled tasks
   'scheduled.title': '定时任务',
+  'scheduled.search': '搜索定时任务',
+  'scheduled.search.noMatch': '没有匹配的定时任务',
   'scheduled.new': '新建定时任务',
   'scheduled.paused': '已暂停',
   'scheduled.loadFailed': '定时任务加载失败',

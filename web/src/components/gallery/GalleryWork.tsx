@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { FitText } from '@/components/ui/FitText'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { IconButton } from '@/components/ui/IconButton'
+import { SubPageHeader } from '@/components/mobile/SubPageHeader'
 import { SettingChip } from '@/components/ui/SettingChip'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { useTranslation } from '@/lib/use-translation'
@@ -130,22 +131,20 @@ export function GalleryWork(props: {
 
     return (
         <div className="gallery-wall flex h-full min-h-0 flex-col">
-            <header className="flex h-14 shrink-0 items-center gap-1 px-2 pt-[env(safe-area-inset-top)] lg:h-[72px] lg:px-6">
-                <button type="button" onClick={props.onBack} className="gallery-mono flex h-11 items-center gap-1 px-2 text-caption uppercase text-[var(--social-fg-muted)] hover:text-[var(--social-fg)]">
-                    <ChevronLeftIcon className="h-4 w-4" />
-                    {t('gallery.back')}
-                </button>
-                <span className="flex-1" />
-                {onStep ? (
+            {/* The same sub-page bar as every second-level page (B3); safe area and height no longer share one element. */}
+            <SubPageHeader
+                title={t('gallery.title')}
+                onBack={props.onBack}
+                actions={onStep ? (
                     <>
                         <IconButton size="sm" label={t('gallery.prev')} onClick={() => onStep(-1)}><ChevronLeftIcon className="h-4 w-4" /></IconButton>
                         <span className="gallery-mono min-w-14 text-center text-caption text-[var(--social-fg-subtle)]">{props.number} / {props.total}</span>
                         <IconButton size="sm" label={t('gallery.next')} onClick={() => onStep(1)}><ChevronRightIcon className="h-4 w-4" /></IconButton>
                     </>
-                ) : null}
-            </header>
+                ) : undefined}
+            />
             <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-                <div className="mx-auto grid w-full max-w-[1320px] gap-8 px-4 pb-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(360px,1fr)] lg:gap-14 lg:px-10">
+                <div className="mx-auto grid w-full max-w-[1320px] gap-8 px-4 pb-10 pt-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(360px,1fr)] lg:gap-14 lg:px-10">
                     <div className="lg:sticky lg:top-0 lg:self-start">
                         <div className="gallery-stage relative flex aspect-square w-full items-center justify-center p-[11%]" style={fadeStyle(vitalityOf(item, now))}>
                             <GalleryCover

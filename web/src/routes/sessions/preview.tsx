@@ -16,7 +16,7 @@ import { IconButton } from '@/components/ui/IconButton'
 import { InputHistory } from '@/components/ui/InputHistory'
 import { TextField } from '@/components/ui/TextField'
 import { cn } from '@/lib/utils'
-import { ChevronLeftIcon, ClearIcon, ExternalLinkIcon, GlobeIcon, RefreshIcon, SendArrowIcon } from '@/components/mobile/icons'
+import { ClearIcon, ExternalLinkIcon, GlobeIcon, RefreshIcon, SendArrowIcon } from '@/components/mobile/icons'
 import { EmptyState } from '@/components/ui/EmptyState'
 
 export default function PreviewPage() {
@@ -146,103 +146,102 @@ export function PreviewPanel(props: { sessionId: string; dockActions?: ReactNode
 
     return (
         <div className="flex h-full min-h-0 flex-col bg-[var(--social-canvas)]">
-            {/* The address bar lives in the header, like a browser tab bar. */}
-            <header className="social-bar relative z-20 shrink-0 border-b border-[var(--social-border)] pt-[env(safe-area-inset-top)]">
-                <div className="flex h-[54px] items-center gap-1 px-2 lg:h-[60px] lg:pl-3">
-                    {dockActions ? null : (
-                        <IconButton label={t('button.back')} onClick={goBack} className="text-[var(--social-fg)]">
-                            <ChevronLeftIcon className="h-6 w-6" />
-                        </IconButton>
-                    )}
-                    <div className="min-w-0 flex-1">
-                        <InputHistory
-                            items={historyUrls.slice(0, 10)}
-                            label={t('preview.history')}
-                            format={(url) => url.replace(/^https?:\/\//, '').replace(/\/$/, '')}
-                            onPick={(url) => {
-                                setInputUrl(url)
-                                void openPreview(url)
-                            }}
-                        >
-                            {({ trailing: historyToggle }) => (
-                                <TextField
-                                    variant="pill"
-                                    type="text"
-                                    inputMode="url"
-                                    autoCapitalize="off"
-                                    autoCorrect="off"
-                                    spellCheck={false}
-                                    value={inputUrl}
-                                    onChange={(event) => setInputUrl(event.target.value)}
-                                    onKeyDown={(event) => {
-                                        if (event.key === 'Enter') {
-                                            event.preventDefault()
-                                            void openPreview(inputUrl)
-                                        }
-                                    }}
-                                    placeholder="http://localhost:3000"
-                                    aria-label={t('newSession.previewUrl')}
-                                    leading={<GlobeIcon className={iconSize} />}
-                                    trailing={
-                                        <>
-                                            {historyToggle}
-                                            {inputUrl ? (
-                                                <IconButton
-                                                    size="sm"
-                                                    label={t('preview.clear')}
-                                                    disabled={isSaving}
-                                                    onClick={() => {
-                                                        if (dirty) {
-                                                            setInputUrl('')
-                                                        } else {
-                                                            void clearPreview()
-                                                        }
-                                                    }}
-                                                >
-                                                    <ClearIcon className={iconSize} />
-                                                </IconButton>
-                                            ) : null}
-                                            {dirty ? (
-                                                <IconButton
-                                                    size="sm"
-                                                    variant="filled"
-                                                    label={isSaving ? t('preview.saving') : t('preview.go')}
-                                                    disabled={isSaving || !inputUrl.trim()}
-                                                    onClick={() => void openPreview(inputUrl)}
-                                                >
-                                                    <SendArrowIcon className={iconSize} />
-                                                </IconButton>
-                                            ) : (
-                                                <IconButton
-                                                    size="sm"
-                                                    label={t('preview.reload')}
-                                                    disabled={!frameUrl}
-                                                    onClick={() => setFrameKey((key) => key + 1)}
-                                                >
-                                                    <RefreshIcon className={iconSize} />
-                                                </IconButton>
-                                            )}
-                                        </>
+            {/* The address bar takes the title's place, like a browser tab bar (B3: same bar as every sub-page). */}
+            <SubPageHeader
+                title={t('preview.title')}
+                onBack={dockActions ? undefined : goBack}
+                center={(
+                    <InputHistory
+                        items={historyUrls.slice(0, 10)}
+                        label={t('preview.history')}
+                        format={(url) => url.replace(/^https?:\/\//, '').replace(/\/$/, '')}
+                        onPick={(url) => {
+                            setInputUrl(url)
+                            void openPreview(url)
+                        }}
+                    >
+                        {({ trailing: historyToggle }) => (
+                            <TextField
+                                variant="pill"
+                                type="text"
+                                inputMode="url"
+                                autoCapitalize="off"
+                                autoCorrect="off"
+                                spellCheck={false}
+                                value={inputUrl}
+                                onChange={(event) => setInputUrl(event.target.value)}
+                                onKeyDown={(event) => {
+                                    if (event.key === 'Enter') {
+                                        event.preventDefault()
+                                        void openPreview(inputUrl)
                                     }
-                                />
-                            )}
-                        </InputHistory>
-                    </div>
-                    {frameUrl ? (
-                        <a
-                            href={frameUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            title={`${t('preview.open')} · ${t('preview.embedHint')}`}
-                            aria-label={t('preview.open')}
-                            className={cn(buttonVariants({ variant: 'ghost' }), 'h-11 w-11 shrink-0 px-0')}
-                        >
-                            <ExternalLinkIcon className="h-[18px] w-[18px]" />
-                        </a>
-                    ) : null}
-                    {dockActions}
-                </div>
-            </header>
+                                }}
+                                placeholder="http://localhost:3000"
+                                aria-label={t('newSession.previewUrl')}
+                                leading={<GlobeIcon className={iconSize} />}
+                                trailing={
+                                    <>
+                                        {historyToggle}
+                                        {inputUrl ? (
+                                            <IconButton
+                                                size="sm"
+                                                label={t('preview.clear')}
+                                                disabled={isSaving}
+                                                onClick={() => {
+                                                    if (dirty) {
+                                                        setInputUrl('')
+                                                    } else {
+                                                        void clearPreview()
+                                                    }
+                                                }}
+                                            >
+                                                <ClearIcon className={iconSize} />
+                                            </IconButton>
+                                        ) : null}
+                                        {dirty ? (
+                                            <IconButton
+                                                size="sm"
+                                                variant="filled"
+                                                label={isSaving ? t('preview.saving') : t('preview.go')}
+                                                disabled={isSaving || !inputUrl.trim()}
+                                                onClick={() => void openPreview(inputUrl)}
+                                            >
+                                                <SendArrowIcon className={iconSize} />
+                                            </IconButton>
+                                        ) : (
+                                            <IconButton
+                                                size="sm"
+                                                label={t('preview.reload')}
+                                                disabled={!frameUrl}
+                                                onClick={() => setFrameKey((key) => key + 1)}
+                                            >
+                                                <RefreshIcon className={iconSize} />
+                                            </IconButton>
+                                        )}
+                                    </>
+                                }
+                            />
+                        )}
+                    </InputHistory>
+                )}
+                actions={(
+                    <>
+                        {frameUrl ? (
+                            <a
+                                href={frameUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                title={`${t('preview.open')} · ${t('preview.embedHint')}`}
+                                aria-label={t('preview.open')}
+                                className={cn(buttonVariants({ variant: 'ghost' }), 'h-11 w-11 shrink-0 px-0')}
+                            >
+                                <ExternalLinkIcon className="h-[18px] w-[18px]" />
+                            </a>
+                        ) : null}
+                        {dockActions}
+                    </>
+                )}
+            />
 
             {formError ? <div className="px-4 pt-2 text-footnote text-[var(--social-danger)]">{formError}</div> : null}
             {error ? <div className="px-4 pt-2 text-footnote text-[var(--social-danger)]">{error}</div> : null}

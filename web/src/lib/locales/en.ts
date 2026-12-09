@@ -1822,6 +1822,8 @@ export default {
 
   // Digital employees
   'employees.title': 'Employees',
+  'employees.search': 'Search employees',
+  'employees.search.noMatch': 'No matching employees',
   'employees.new': 'New employee',
   'employees.loadFailed': 'Failed to load employees',
   'employees.empty.title': 'No digital employees yet',
@@ -1937,6 +1939,8 @@ export default {
 
   // Scheduled tasks
   'scheduled.title': 'Scheduled tasks',
+  'scheduled.search': 'Search scheduled tasks',
+  'scheduled.search.noMatch': 'No matching scheduled tasks',
   'scheduled.new': 'New scheduled task',
   'scheduled.paused': 'Paused',
   'scheduled.loadFailed': 'Could not load scheduled tasks',

@@ -40,7 +40,7 @@ import {
 import { PinnedStoriesStrip } from '@/components/mobile/PinnedStoriesStrip'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
 import { TabScreen } from '@/components/mobile/TabScreen'
-import { ChevronRightIcon, FolderIcon, MoreHorizontalIcon, PlusCircleIcon, RecentIcon, SearchIcon, TagIcon } from '@/components/mobile/icons'
+import { ChevronRightIcon, FolderIcon, MoreHorizontalIcon, PlusCircleIcon, RecentIcon, TagIcon } from '@/components/mobile/icons'
 import { tagChipClass } from '@/components/ui/tagChip'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
 import { GroupAvatar, Orb, PairAvatar } from '@/components/mobile/SessionAvatar'
@@ -244,7 +244,6 @@ function SessionsPage() {
     const isMobileLayout = useIsMobileLayout()
     const [mobileListMode, setMobileListMode] = useState<MobileSessionListMode>(loadMobileSessionListMode)
     const [sessionSearchQuery, setSessionSearchQuery] = useState('')
-    const [sessionSearchOpen, setSessionSearchOpen] = useState(false)
     const [selectedSessionTag, setSelectedSessionTag] = useState<string | null>(null)
     const selectTagView = setSelectedSessionTag
     const [sessionTagOrder, setSessionTagOrder] = useState<string[]>(loadSessionTagOrder)
@@ -519,33 +518,16 @@ function SessionsPage() {
         density
     }
 
-    // Searching is occasional, so the field lives behind a header icon instead of taking a row all the time.
-    const searchVisible = sessionSearchOpen || sessionSearchQuery.length > 0
-    const toggleSessionSearch = () => {
-        if (searchVisible) {
-            setSessionSearchQuery('')
-            setSessionSearchOpen(false)
-        } else {
-            setSessionSearchOpen(true)
-        }
-    }
-
     const listHeader = (
         <div className="pb-2">
-            {searchVisible ? (
-                <div className="px-5 pb-3 pt-1">
-                    <MobileSearchField
-                        value={sessionSearchQuery}
-                        onChange={setSessionSearchQuery}
-                        placeholder={t('sessions.search.placeholder')}
-                        autoFocus
-                        onBlur={() => {
-                            // An emptied field folds away again; one holding a query stays.
-                            if (!sessionSearchQuery) setSessionSearchOpen(false)
-                        }}
-                    />
-                </div>
-            ) : null}
+            {/* Always on, like tasks, memory, loops, staff and scheduled (B3). */}
+            <div className="px-5 pb-3 pt-1">
+                <MobileSearchField
+                    value={sessionSearchQuery}
+                    onChange={setSessionSearchQuery}
+                    placeholder={t('sessions.search.placeholder')}
+                />
+            </div>
             {sessionSearchQuery ? null : (
                 <PinnedStoriesStrip
                     sessions={pinnedSessions}
@@ -643,9 +625,6 @@ function SessionsPage() {
 
     const listActions = (
         <>
-            <IconButton className="text-[var(--social-fg)]" label={t('sessions.search.open')} onClick={toggleSessionSearch}>
-                <SearchIcon className="h-[22px] w-[22px]" />
-            </IconButton>
             <IconButton
                 className="text-[var(--social-fg)]"
                 label={mobileListMode === 'recent' ? t('mobile.list.switchToProjects') : t('mobile.list.switchToRecent')}
@@ -671,7 +650,7 @@ function SessionsPage() {
                     <TabScreen
                         tab="sessions"
                         sessionsBadge={pendingSessionsCount}
-                        title="HAQI"
+                        title={t('mobile.tab.sessions')}
                         subtitle={t('mobile.feed.onlineCount', { n: onlineCount, total: sessions.length })}
                         actions={listActions}
                         banner={listError}

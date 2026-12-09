@@ -5,6 +5,7 @@ import type { Employee, EmployeeInput } from '@/types/api'
 import { LoadingState } from '@/components/LoadingState'
 import { PlusCircleIcon } from '@/components/mobile/icons'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
+import { MobileSearchField } from '@/components/mobile/MobileSearchField'
 import { TabScreen } from '@/components/mobile/TabScreen'
 import { Orb } from '@/components/mobile/SessionAvatar'
 import { shortenHomePath } from '@/components/NewSession/DirectorySection'
@@ -193,6 +194,9 @@ export default function EmployeesListPage(props: {
     const open = (id: string) => navigate({ to: '/employees/$employeeId', params: { employeeId: id } })
 
     const panel = variant === 'panel'
+    const [query, setQuery] = useState('')
+    const needle = query.trim().toLowerCase()
+    const shown = needle ? employees.filter((employee) => title(employee).toLowerCase().includes(needle)) : employees
 
     const header = {
         title: t('employees.title'),
@@ -217,18 +221,27 @@ export default function EmployeesListPage(props: {
                     action={{ label: t('employees.new'), onClick: () => setCreateOpen(true) }}
                 />
             ) : (
-                // Phone and desktop share one row: the feed row with the orb (B1).
-                employees.map((employee) => (
-                    <FeedRow
-                        key={employee.id}
-                        onClick={() => open(employee.id)}
-                        aria-current={panel && props.selectedId === employee.id ? 'page' : undefined}
-                        avatar={<Orb seed={employee.id} size={44} muted={employee.status !== 'active'} />}
-                        title={title(employee)}
-                        aside={<StatusBadge status={employee.status} />}
-                        subtitle={employee.directory}
-                    />
-                ))
+                <>
+                    {/* Always-on search by name, like the other list pages (B3). */}
+                    <div className="px-5 pb-3 pt-1">
+                        <MobileSearchField value={query} onChange={setQuery} placeholder={t('employees.search')} />
+                    </div>
+                    {shown.length === 0 ? (
+                        <div className="px-6 py-12 text-center text-footnote text-[var(--social-fg-muted)]">{t('employees.search.noMatch')}</div>
+                    ) : null}
+                    {/* Phone and desktop share one row: the feed row with the orb (B1). */}
+                    {shown.map((employee) => (
+                        <FeedRow
+                            key={employee.id}
+                            onClick={() => open(employee.id)}
+                            aria-current={panel && props.selectedId === employee.id ? 'page' : undefined}
+                            avatar={<Orb seed={employee.id} size={44} muted={employee.status !== 'active'} />}
+                            title={title(employee)}
+                            aside={<StatusBadge status={employee.status} />}
+                            subtitle={employee.directory}
+                        />
+                    ))}
+                </>
             )}
         </div>
     )
