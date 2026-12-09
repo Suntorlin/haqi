@@ -322,7 +322,7 @@ function TurnDots(props: { turns: ConversationTurn[]; current: number; thinking:
                             className={cn(
                                 'h-1.5 rounded-full transition-[width,background-color] duration-200',
                                 index === props.current ? 'w-4 bg-[var(--social-fg)]' : 'w-1.5 bg-[var(--social-border)]',
-                                isTurnRunning(turn, index, props.turns.length, props.thinking) && index !== props.current && 'animate-pulse bg-[var(--social-badge)]',
+                                isTurnRunning(turn, index, props.turns.length, props.thinking) && index !== props.current && 'animate-pulse bg-[var(--social-fg-muted)]',
                                 edge && 'scale-75'
                             )}
                         />

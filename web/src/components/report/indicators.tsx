@@ -38,7 +38,7 @@ export function CheckRing(props: { state: CheckState }) {
     if (props.state === 'live') {
         return (
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[var(--social-border)]">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--social-badge)]" />
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--social-fg)]" />
             </span>
         )
     }

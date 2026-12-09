@@ -67,7 +67,9 @@ const SWATCHES: Array<[string, string, string]> = [
     ['--social-fg-muted', '次要文字', 'bg-[var(--social-fg-muted)]'],
     ['--social-fg-subtle', '占位 / 图标', 'bg-[var(--social-fg-subtle)]'],
     ['--social-primary', '主按钮', 'bg-[var(--social-primary)]'],
-    ['--social-badge', '未读徽标 (品牌红)', 'bg-[var(--social-badge)]'],
+    ['--social-warning', '数字角标底 (caution)，字用 --social-on-warning', 'bg-[var(--social-warning)]'],
+    ['--social-info', '未读蓝点', 'bg-[var(--social-info)]'],
+    ['--social-critical', '出错（红色只表示出错）', 'bg-[var(--social-critical)]'],
     ['--social-danger', '危险', 'bg-[var(--social-danger)]'],
     ['--social-success', '成功', 'bg-[var(--social-success)]']
 ]
@@ -271,7 +273,7 @@ export function DesignShowcase() {
                             <StatusText tone="info">已同步</StatusText>
                         </div>
                     </Spec>
-                    <Spec label="CountBadge / DotBadge · 未读（critical 底、白字 11px，贴在头像或图标右上角）">
+                    <Spec label="CountBadge / DotBadge · 数字角标用 caution 底、--social-on-warning 字 11px，不加三角；未读用 info 蓝点；运行中用思考环；红色只表示出错">
                         <div className="flex items-center gap-6">
                             {[3, 28, 120].map((n) => (
                                 <div key={n} className="relative">

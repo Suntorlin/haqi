@@ -42,9 +42,11 @@ Single source in the app: `web/src/index.css` (`:root` = light, `[data-theme="da
 | `--social-warning` | `--status-caution` | `#b4400f` | `#ff9a5c` | Waiting, needs approval (with triangle) |
 | `--social-critical`, `--social-danger` | `--status-critical` | `#c42b3f` | `#ff6b7d` | Error, delete (with octagon) |
 | `--social-info` | `--status-info` | `#1565c0` | `#6aa8ff` | Info (with circle i) |
-| `--social-badge` | - | `#c42b3f` | `#c42b3f` | Count / live fill under white 11px text (5.6:1) |
+| `--social-on-warning` | `--fg-on-caution` | `#ffffff` | `#111114` | Text on a caution fill: count badges (`CountBadge`), offline / reconnecting banners (5.71:1 light, 9.0:1 dark) |
 | `--social-bar-bg` | `--glass-bar-bg` | canvas 90% | canvas 90% | Header / tab bar over moving content (reading 90% inside `.social-reading`) |
 | `--shadow-card` | `--shadow-2` | soft | 0.5px edge + drop | Cards |
+
+Red is only for errors. Count badges use the caution fill (no triangle); unread is an info-blue dot; running is the neutral thinking ring (`--ring-live`, turning); queue counts and screenshot pins are neutral.
 
 Spaces tertiary grey (`#8a8a91`) is not used for text under 24px. Status tints for `Badge`: `--app-badge-{info,success,warning,error}-{bg,text}` (text >= 4.5:1 on its tint). Domain tokens stay under `--app-*`: `--app-code-bg`, `--app-diff-*`, `--app-git-*` (git status, Spaces status hues), `--cli-*`, `--app-font-scale`.
 

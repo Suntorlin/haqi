@@ -269,7 +269,7 @@ export function VoiceCallBar(props: {
         : props.micMuted ? t('voice.call.muted') : t('voice.call.active')
     return (
         <div role="status" className="flex items-center gap-2 rounded-full border border-[var(--social-border)] bg-[var(--social-surface)] py-1 pl-4 pr-1 text-footnote">
-            <DotBadge className={cn('h-2 w-2 shrink-0 ring-0', connecting ? 'opacity-50' : 'animate-pulse')} />
+            <DotBadge className={cn('h-2 w-2 shrink-0 bg-[var(--social-fg)] ring-0', connecting ? 'opacity-50' : 'animate-pulse')} />
             <FitText kind="label" lines={1} text={label} className="flex-1 text-[var(--social-fg)]" />
             {props.onToggleMic && !connecting ? (
                 <IconButton
@@ -450,7 +450,7 @@ export function DesktopComposerToolbar(props: {
                     aria-expanded={moreAnchor !== null}
                 >
                     <MoreHorizontalIcon className="h-[18px] w-[18px]" />
-                    <CountBadge count={pending} className="absolute -right-0.5 -top-0.5" />
+                    <CountBadge count={pending} tone="neutral" className="absolute -right-0.5 -top-0.5" />
                 </IconButton>
             ) : null}
             {moreAnchor ? (
