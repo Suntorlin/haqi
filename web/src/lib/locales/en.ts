@@ -2153,7 +2153,7 @@ export default {
   'gallery.recent.count.one': '1 report',
 
   // Workbench (the task tab)
-  'workbench.title': 'Workbench',
+  'workbench.title': 'Tasks',
   'workbench.view.overview': 'Overview',
   'workbench.filter.label': 'Filter by state',
   'workbench.filter.dash': 'Dashboard',
@@ -2207,7 +2207,7 @@ export default {
   'workbench.phase.drafting': 'Drafting',
   'workbench.phase.clone': 'Clone',
   'workbench.more': 'More',
-  'workbench.back': 'Back to workbench',
+  'workbench.back': 'Back to tasks',
   'workbench.openTask': 'Open the task',
   'workbench.status.idle': 'Idle',
   'workbench.optionsPending': '{n} options to choose',

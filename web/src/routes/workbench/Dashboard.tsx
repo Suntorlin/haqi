@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button'
 import { CountBadge } from '@/components/ui/badge'
 import { FitText } from '@/components/ui/FitText'
 import { StatusText } from '@/components/ui/StatusText'
-import { ViewTabs } from '@/components/ui/ViewTabs'
 import { cn } from '@/lib/utils'
 import { employeeIsOffline } from '@/lib/employee-fold'
 import { DAY, doneMedianMinutes, phaseKey, employeeStats, startOfDay, weekCounts, type EmployeeStats, type WorkItem, type WorkState } from './model'
@@ -71,28 +70,15 @@ type DashboardProps = {
     onOwner: (ownerId: string | null) => void
     compact?: boolean
 }
-type DashTab = 'today' | 'time'
-
 /**
- * The workbench overview: today (counts, waiting, load, 7 days) and how long work runs.
+ * The workbench overview, one page: counts, waiting, load, how long work runs (耗时), 7 days, memory. No tabs on top:
+ * the chip row is the only row of switches (耗时 used to be a second tab).
  * Desktop: the whole width under the "概览" chip (W8). Phone: one column under the same chip.
  */
 export function Dashboard(props: DashboardProps) {
-    const { t } = props.data
-    const [tab, setTab] = useState<DashTab>('today')
     return (
         <div className={props.compact ? 'mx-auto max-w-content px-4 pb-8 pt-2' : 'px-5 pb-10 pt-2'}>
-            <ViewTabs
-                label={t('workbench.view.overview')}
-                value={tab}
-                onChange={setTab}
-                className="mb-4"
-                options={[
-                    { value: 'today', label: t('workbench.dash.today') },
-                    { value: 'time', label: t('workbench.dash.time') }
-                ]}
-            />
-            {tab === 'today' ? <TodayTab {...props} /> : <TimeTab {...props} />}
+            <TodayTab {...props} />
         </div>
     )
 }
@@ -153,6 +139,7 @@ function TodayTab(props: DashboardProps) {
                 <Section title={t('workbench.dash.load')} aside={<StaffLink n={staffShown} t={t} />}>
                     <Load {...props} />
                 </Section>
+                <TimeSection {...props} />
                 <Week data={props.data} />
                 <MemorySection data={props.data} />
             </div>
@@ -173,6 +160,7 @@ function TodayTab(props: DashboardProps) {
             <Section title={t('workbench.dash.load')} aside={t('workbench.dash.staff', { n: staffShown })}>
                 <LoadTable {...props} />
             </Section>
+            <TimeSection {...props} />
             <MemorySection data={props.data} />
         </div>
     )
@@ -523,7 +511,7 @@ function Week(props: { data: WorkbenchData; className?: string; stretch?: boolea
  * How long work runs: the longest first, a bar against the longest, stuck (observer signal) as caution. There is no
  * estimate field in the real data, so there is no estimate tick and no "over estimate" count.
  */
-function TimeTab(props: DashboardProps) {
+function TimeSection(props: DashboardProps) {
     const { model, now, tasks, employeesById, t } = props.data
     const fm = (minutes: number) => formatMinutes(minutes, t)
     const elapsed = (item: WorkItem) => (now - item.at) / 60_000
@@ -555,14 +543,17 @@ function TimeTab(props: DashboardProps) {
         </div>
     )
     return (
-        <div>
+        <Section title={t('workbench.dash.time')}>
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 <Tile label={t('workbench.dash.avgRunning')} value={fm(avg)} note={t('workbench.dash.items', { n: running.length })} />
                 <Tile label={stuck > 0 ? <StatusText tone="caution">{t('workbench.dash.stuck')}</StatusText> : t('workbench.dash.stuck')} value={stuck} note={t('workbench.dash.stuckNote')} />
                 <Tile label={t('workbench.dash.medianToday')} value={medianToday === null ? '—' : fm(medianToday)} note={t('workbench.dash.medianTodayNote')} />
                 <Tile label={t('workbench.dash.medianWeek')} value={medianWeek === null ? '—' : fm(medianWeek)} note={t('workbench.dash.medianWeekNote')} />
             </div>
-            <Section title={t('workbench.dash.runningList')}>{list(running)}</Section>
-        </div>
+            <div className="mt-3">
+                <div className="mb-2 text-footnote text-[var(--social-fg-muted)]">{t('workbench.dash.runningList')}</div>
+                {list(running)}
+            </div>
+        </Section>
     )
 }
