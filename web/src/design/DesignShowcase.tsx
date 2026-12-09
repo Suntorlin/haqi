@@ -385,7 +385,7 @@ export function DesignShowcase() {
                         <Card className="p-4 text-footnote">页面底色、细边框、16px 圆角、无阴影。</Card>
                     </Spec>
                     <Spec label="EmptyState · inline">
-                        <Card><EmptyState title="还没有评审循环" /></Card>
+                        <Card><EmptyState title="还没有循环" /></Card>
                     </Spec>
                     <Spec label="EmptyState · page">
                         <Card>
