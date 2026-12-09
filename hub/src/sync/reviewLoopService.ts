@@ -227,11 +227,11 @@ export class ReviewLoopService {
     async startRound(loopId: string, namespace: string, instruction: string): Promise<StoredReviewRound> {
         const loop = this.store.reviewLoops.getReviewLoopByNamespace(loopId, namespace)
         if (!loop) {
-            throw new Error(`Review loop ${loopId} not found`)
+            throw new Error(`Loop ${loopId} not found`)
         }
 
         if (TERMINAL_STATUSES.includes(loop.status)) {
-            throw new Error(`Review loop ${loopId} is in terminal status: ${loop.status}`)
+            throw new Error(`Loop ${loopId} is in terminal status: ${loop.status}`)
         }
 
         const nextRound = loop.currentRound + 1
@@ -250,12 +250,12 @@ export class ReviewLoopService {
             await this.notifyUser({
                 loopId,
                 namespace,
-                message: `Review loop reached maximum rounds (${loop.maxRounds}). Increase limit or cancel.`,
+                message: `Loop reached maximum rounds (${loop.maxRounds}). Increase limit or cancel.`,
                 loopStatus: 'waiting_user',
                 round: loop.currentRound,
                 progress: 0
             })
-            throw new Error(`Review loop ${loopId} reached max rounds (${loop.maxRounds})`)
+            throw new Error(`Loop ${loopId} reached max rounds (${loop.maxRounds})`)
         }
 
         // Create round
@@ -324,10 +324,10 @@ export class ReviewLoopService {
     ): Promise<StoredReviewRound> {
         const loop = this.store.reviewLoops.getReviewLoopByNamespace(loopId, namespace)
         if (!loop) {
-            throw new Error(`Review loop ${loopId} not found`)
+            throw new Error(`Loop ${loopId} not found`)
         }
         if (TERMINAL_STATUSES.includes(loop.status)) {
-            throw new Error(`Review loop ${loopId} is in terminal status: ${loop.status}`)
+            throw new Error(`Loop ${loopId} is in terminal status: ${loop.status}`)
         }
 
         // Guard: only accept output for rounds in 'executing' status
@@ -419,10 +419,10 @@ export class ReviewLoopService {
     ): Promise<{ loop: StoredReviewLoop; round: StoredReviewRound; nextAction: string }> {
         const loop = this.store.reviewLoops.getReviewLoopByNamespace(loopId, namespace)
         if (!loop) {
-            throw new Error(`Review loop ${loopId} not found`)
+            throw new Error(`Loop ${loopId} not found`)
         }
         if (TERMINAL_STATUSES.includes(loop.status)) {
-            throw new Error(`Review loop ${loopId} is in terminal status: ${loop.status}`)
+            throw new Error(`Loop ${loopId} is in terminal status: ${loop.status}`)
         }
 
         // Guard: only accept verdict for rounds in 'executed' status
@@ -485,7 +485,7 @@ export class ReviewLoopService {
                 await this.notifyUser({
                     loopId,
                     namespace,
-                    message: `Review loop completed successfully. All criteria met.`,
+                    message: `Loop completed successfully. All criteria met.`,
                     loopStatus: 'accepted',
                     round: loop.currentRound,
                     progress: verdict.progress
@@ -594,16 +594,16 @@ export class ReviewLoopService {
     ): Promise<StoredReviewLoop> {
         const loop = this.store.reviewLoops.getReviewLoopByNamespace(loopId, namespace)
         if (!loop) {
-            throw new Error(`Review loop ${loopId} not found`)
+            throw new Error(`Loop ${loopId} not found`)
         }
 
         if (loop.status !== 'waiting_user' && loop.status !== 'paused') {
-            throw new Error(`Review loop ${loopId} is not waiting for user (status: ${loop.status})`)
+            throw new Error(`Loop ${loopId} is not waiting for user (status: ${loop.status})`)
         }
 
         // Prevent infinite loop: if already at max rounds, don't try to start another
         if (loop.currentRound >= loop.maxRounds) {
-            throw new Error(`Review loop ${loopId} has reached max rounds (${loop.maxRounds}). Increase maxRounds first.`)
+            throw new Error(`Loop ${loopId} has reached max rounds (${loop.maxRounds}). Increase maxRounds first.`)
         }
 
         // Update preference if provided
@@ -659,15 +659,15 @@ export class ReviewLoopService {
     async initiateLoop(loopId: string, namespace: string): Promise<StoredReviewRound> {
         const loop = this.store.reviewLoops.getReviewLoopByNamespace(loopId, namespace)
         if (!loop) {
-            throw new Error(`Review loop ${loopId} not found`)
+            throw new Error(`Loop ${loopId} not found`)
         }
 
         // Guard: only initiate from initial state (currentRound === 0)
         if (loop.currentRound > 0) {
-            throw new Error(`Review loop ${loopId} has already been initiated (round ${loop.currentRound})`)
+            throw new Error(`Loop ${loopId} has already been initiated (round ${loop.currentRound})`)
         }
         if (TERMINAL_STATUSES.includes(loop.status)) {
-            throw new Error(`Review loop ${loopId} is in terminal status: ${loop.status}`)
+            throw new Error(`Loop ${loopId} is in terminal status: ${loop.status}`)
         }
 
         // Create round 1 with a placeholder instruction (reviewer will generate the real one)

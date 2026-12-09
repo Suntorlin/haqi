@@ -119,7 +119,7 @@ export function createReviewLoop(
 
     const row = db.prepare('SELECT * FROM review_loops WHERE id = ?').get(id) as DbReviewLoopRow | undefined
     if (!row) {
-        throw new Error('Failed to create review loop')
+        throw new Error('Failed to create loop')
     }
     return toStoredReviewLoop(row)
 }
