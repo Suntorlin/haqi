@@ -121,7 +121,7 @@ function useDebounce<T>(value: T, delay: number): T {
 function taskStatusDotClass(status: GroupTaskStatus): string {
     if (status === 'completed' || status === 'manual_done') return 'bg-[var(--social-success)]'
     if (status === 'failed') return 'bg-[var(--social-danger)]'
-    if (status === 'running' || status === 'enqueued') return 'bg-[var(--social-warning)] animate-pulse'
+    if (status === 'running' || status === 'enqueued') return 'bg-[var(--social-fg)] animate-pulse'
     return 'bg-[var(--social-fg-subtle)]'
 }
 
