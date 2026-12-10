@@ -1153,12 +1153,23 @@ html .diff-tailwindcss-wrapper[data-theme="light"] .diff-line-syntax-raw .hljs-s
 html .diff-tailwindcss-wrapper[data-theme="light"] .diff-line-syntax-raw .hljs-addition { color: #106d3f; }
 html .diff-tailwindcss-wrapper[data-theme="light"] .diff-line-syntax-raw .hljs-deletion { color: #b42639; }
 
-/* The thinking ring turns (design change C1): the ring element spins, the orb on top of it stays still. */
-@keyframes ring-spin {
-    to { transform: rotate(360deg); }
+/*
+ * The thinking ring turns (design change C1). The gradient turns, not the element: a rotating element gets its own
+ * layer, and iOS Safari then drops the round clip and paints that layer over the orb and the 运行中 badge (a grey
+ * square fan on the phone). Turning the gradient's start angle (@property) keeps the element in place and clipped.
+ * Without @property support the ring stays still.
+ */
+@property --ring-angle {
+    syntax: '<angle>';
+    inherits: false;
+    initial-value: 0deg;
+}
+@keyframes ring-turn {
+    to { --ring-angle: 360deg; }
 }
 .social-ring-live {
-    animation: ring-spin 2.4s linear infinite;
+    background: conic-gradient(from var(--ring-angle), var(--social-fg) 0deg, var(--social-fg-subtle) 140deg, var(--social-border) 220deg, var(--social-fg) 360deg) !important;
+    animation: ring-turn 2.4s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
     .social-ring-live { animation: none; }
