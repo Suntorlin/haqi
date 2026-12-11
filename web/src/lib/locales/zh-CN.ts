@@ -2079,6 +2079,8 @@ export default {
   'gallery.search': '搜索，或粘贴报告链接挂上墙',
   'gallery.hang': '挂上墙',
   'gallery.hung': '已挂上',
+  'gallery.read.expired': '这份报告的分享链接已过期。挂上墙后链接会恢复，就能打开。',
+  'gallery.read.open': '打开 {title}',
   'gallery.candidates.title': '不在墙上的报告',
   'gallery.candidates.none': '没有找到报告',
   'gallery.chat.hang': '挂到展厅',
