@@ -2115,6 +2115,8 @@ export default {
   'gallery.search': 'Search, or paste a report link to hang it',
   'gallery.hang': 'Hang',
   'gallery.hung': 'Hung',
+  'gallery.read.expired': 'The share link of this report has expired. Hang it on the wall to bring the link back and read it.',
+  'gallery.read.open': 'Open {title}',
   'gallery.candidates.title': 'Reports not on the wall',
   'gallery.candidates.none': 'No reports found',
   'gallery.chat.hang': 'Hang in gallery',

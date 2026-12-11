@@ -596,6 +596,11 @@ export class ApiClient {
         })
     }
 
+    /** A report's share links; `active` says which ones still open (not revoked, not expired). */
+    async getReportShares(reportId: string): Promise<{ shares: Array<{ token: string; active: boolean; expiresAt: number | null }> }> {
+        return await this.request(`/api/reports/${encodeURIComponent(reportId)}/shares`)
+    }
+
     async getReportDomainSettings(): Promise<ReportDomainResponse> {
         return await this.request<ReportDomainResponse>('/api/reports/domain')
     }
