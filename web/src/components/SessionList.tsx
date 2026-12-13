@@ -549,8 +549,13 @@ function SessionItem(props: {
         })
     }
 
+    // An employee's row archives the family: its own session and every open child (clones, task sessions), so the row
+    // does not stay online through children after its main session stops.
     const handleArchive = () => {
-        void archiveSession().catch((error) => {
+        const openChildren = (props.family?.children ?? []).filter((child) => child.session.active).map((child) => child.session.id)
+        const own = s.active ? archiveSession() : Promise.resolve()
+        const rest = props.api ? openChildren.map((id) => props.api!.archiveSession(id)) : []
+        void Promise.all([own, ...rest]).catch((error) => {
             console.error('Failed to archive session', error)
         })
     }
@@ -745,7 +750,7 @@ function SessionItem(props: {
             <SessionActionMenu
                 isOpen={menuOpen}
                 onClose={() => setMenuOpen(false)}
-            sessionActive={s.active}
+            sessionActive={s.active || familyLive}
             pinned={pinned}
             onTogglePin={() => {
                 void pinSession(s, !pinned).catch((error) => {
