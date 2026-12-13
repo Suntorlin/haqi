@@ -346,6 +346,13 @@ export class ScheduleService {
                 this.fail(run, 'no_start', '绑定的员工不存在', 0)
                 return this.store.schedules.getRun(run.id)
             }
+            // A paused or archived (retired) employee does not work: no run starts for it, whatever the session target.
+            // Skipped, not failed: no alert each time it comes round, and the run list says why.
+            if (employee && employee.status !== 'active') {
+                this.store.schedules.updateRun(run.id, { status: 'skipped', summary: employee.status === 'retired' ? '绑定的员工已归档' : '绑定的员工已暂停', finishedAt: this.now() })
+                this.host.changed(schedule.namespace, schedule.id)
+                return this.store.schedules.getRun(run.id)
+            }
             const text = this.composePrompt(schedule, trigger, scheduledFor, employee)
 
             // session_target=main rides the one employee wake pipeline: resume, or a fresh session with the state package.
