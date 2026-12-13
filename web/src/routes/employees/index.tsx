@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { SCHEDULE_AGENTS } from '@hapi/protocol/schedules'
 import type { Employee, EmployeeInput } from '@/types/api'
 import { LoadingState } from '@/components/LoadingState'
-import { PlusCircleIcon } from '@/components/mobile/icons'
+import { ChevronRightIcon, PlusCircleIcon } from '@/components/mobile/icons'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
 import { TabScreen } from '@/components/mobile/TabScreen'
@@ -27,6 +27,7 @@ import { useMachines } from '@/hooks/queries/useMachines'
 import { useAppContext } from '@/lib/app-context'
 import { apiErrorText } from '@/lib/schedules'
 import { useTranslation } from '@/lib/use-translation'
+import { cn } from '@/lib/utils'
 import { employeeIsOffline } from '@/lib/employee-fold'
 import { EmployeeFace } from '@/routes/workbench/parts'
 
@@ -199,6 +200,19 @@ export default function EmployeesListPage(props: {
     const [query, setQuery] = useState('')
     const needle = query.trim().toLowerCase()
     const shown = needle ? employees.filter((employee) => title(employee).toLowerCase().includes(needle)) : employees
+    const archived = shown.filter((employee) => employee.status === 'retired')
+    const [showArchived, setShowArchived] = useState(false)
+    const row = (employee: Employee) => (
+        <FeedRow
+            key={employee.id}
+            onClick={() => open(employee.id)}
+            aria-current={panel && props.selectedId === employee.id ? 'page' : undefined}
+            avatar={<EmployeeFace employee={employee} size={44} muted={employeeIsOffline(employee, liveSessions)} />}
+            title={title(employee)}
+            aside={<StatusBadge status={employee.status} />}
+            subtitle={employee.directory}
+        />
+    )
 
     const header = {
         title: t('employees.title'),
@@ -232,17 +246,22 @@ export default function EmployeesListPage(props: {
                         <div className="px-6 py-12 text-center text-footnote text-[var(--social-fg-muted)]">{t('employees.search.noMatch')}</div>
                     ) : null}
                     {/* Phone and desktop share one row: the feed row with the orb (B1). */}
-                    {shown.map((employee) => (
-                        <FeedRow
-                            key={employee.id}
-                            onClick={() => open(employee.id)}
-                            aria-current={panel && props.selectedId === employee.id ? 'page' : undefined}
-                            avatar={<EmployeeFace employee={employee} size={44} muted={employeeIsOffline(employee, liveSessions)} />}
-                            title={title(employee)}
-                            aside={<StatusBadge status={employee.status} />}
-                            subtitle={employee.directory}
-                        />
-                    ))}
+                    {shown.filter((employee) => employee.status !== 'retired').map(row)}
+                    {/* Archived (retired) employees fold at the end, like archived chats; a search opens the fold. */}
+                    {archived.length > 0 ? (
+                        <>
+                            <button
+                                type="button"
+                                aria-expanded={showArchived || Boolean(needle)}
+                                onClick={() => setShowArchived((value) => !value)}
+                                className="flex min-h-11 w-full items-center gap-2 px-5 pt-3 text-left text-footnote font-semibold text-[var(--social-fg-muted)]"
+                            >
+                                <ChevronRightIcon className={cn('h-3.5 w-3.5 transition-transform', showArchived || needle ? 'rotate-90' : '')} />
+                                {t('groups.archived', { n: archived.length })}
+                            </button>
+                            {showArchived || needle ? archived.map(row) : null}
+                        </>
+                    ) : null}
                 </>
             )}
         </div>

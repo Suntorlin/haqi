@@ -6,7 +6,7 @@ import { getMachineTitle } from '@/components/NewSession/MachineSelector'
 import { SessionParams } from '@/components/NewSession/SessionParams'
 import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
 import { HeaderMoreMenu } from '@/components/mobile/HeaderMoreMenu'
-import { ChatBubbleIcon, TrashIcon } from '@/components/mobile/icons'
+import { ArchiveBoxIcon, ChatBubbleIcon, TrashIcon } from '@/components/mobile/icons'
 import { Orb } from '@/components/mobile/SessionAvatar'
 import { SubPageHeader } from '@/components/mobile/SubPageHeader'
 import { Badge } from '@/components/ui/badge'
@@ -469,6 +469,11 @@ export default function EmployeeDetailPage() {
         update.mutate({ id: employee.id, patch: { status: active ? 'active' : 'paused' } }, { onError: fail })
     }
 
+    const handleArchive = (archive: boolean) => {
+        setNotice(null)
+        update.mutate({ id: employee.id, patch: { status: archive ? 'retired' : 'active' } }, { onError: fail })
+    }
+
     const memoryBusy = generateMemory.isPending || syncMemory.isPending || maintain.isPending
     const mainSessionId = employee.mainSessionId
     const moreMenu = (
@@ -481,6 +486,13 @@ export default function EmployeeDetailPage() {
                     icon: <ChatBubbleIcon />,
                     onSelect: () => navigate({ to: '/sessions/$sessionId', params: { sessionId: mainSessionId } })
                 }] : []),
+                // 归档 = status retired: it is never woken, leaves the task page and folds at the end of the staff list.
+                {
+                    key: 'archive',
+                    label: employee.status === 'retired' ? t('employees.detail.unarchive') : t('employees.detail.archive'),
+                    icon: <ArchiveBoxIcon />,
+                    onSelect: () => handleArchive(employee.status !== 'retired')
+                },
                 { key: 'delete', label: t('employees.detail.delete'), icon: <TrashIcon />, destructive: true, onSelect: () => setDeleteOpen(true) }
             ]}
         />

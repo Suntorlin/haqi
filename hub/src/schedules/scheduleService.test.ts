@@ -419,6 +419,21 @@ describe('ScheduleService with an employee', () => {
         expect(h.sentTexts).toHaveLength(0)
     })
 
+    it('starts no run for an archived or paused employee, whatever the session target', async () => {
+        const h = harness(tokyo('2026-10-25T08:00:00'))
+        const employee = makeEmployee(h)
+        h.store.employees.update(employee.id, 'default', { status: 'retired' })
+        const task = h.service.create('default', { ...BASE, employeeId: employee.id })
+        h.setNow(tokyo('2026-10-25T09:05:10'))
+        await h.service.tick()
+
+        expect(h.spawns).toHaveLength(0)
+        expect(h.wakes).toHaveLength(0)
+        const { runs } = h.service.get('default', task.id)
+        expect(runs[0]!.status).toBe('skipped')
+        expect(runs[0]!.summary).toBe('绑定的员工已归档')
+    })
+
     it('session_target=main rides the employee wake pipeline instead of a fresh spawn', async () => {
         const h = harness(tokyo('2026-10-25T08:00:00'))
         const employee = makeEmployee(h)
