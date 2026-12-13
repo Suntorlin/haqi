@@ -8,7 +8,7 @@ import { removeCachedSessionDetail } from '@/lib/session-detail-cache'
 import { isKnownFlavor } from '@/lib/agentFlavorUtils'
 import { useArchiveSession } from '@/hooks/mutations/useArchiveSession'
 
-type SessionThinkEffort = 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+type SessionThinkEffort = 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
 type SessionServiceTier = 'auto' | 'fast' | 'flex'
 
 export function useSessionActions(

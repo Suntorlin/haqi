@@ -308,7 +308,8 @@ export async function runCodex(opts: {
         if (!normalized || normalized === 'auto') {
             return undefined;
         }
-        if (normalized === 'low' || normalized === 'medium' || normalized === 'high' || normalized === 'xhigh') {
+        if (normalized === 'low' || normalized === 'medium' || normalized === 'high' || normalized === 'xhigh'
+            || normalized === 'max' || normalized === 'ultra' || normalized === 'persistent') {
             return normalized;
         }
         throw new Error('Invalid think effort');

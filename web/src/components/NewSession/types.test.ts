@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CLAUDE_THINK_EFFORT_OPTIONS, CODEX_SERVICE_TIER_OPTIONS, CODEX_THINK_EFFORT_OPTIONS, MODEL_OPTIONS, getModelOptionsForAgent } from './types'
+import { CLAUDE_THINK_EFFORT_OPTIONS, CODEX_SERVICE_TIER_OPTIONS, CODEX_THINK_EFFORT_OPTIONS, MODEL_OPTIONS, getModelOptionsForAgent, getThinkEffortOptions } from './types'
 
 describe('NewSession model options', () => {
     it('uses fixed Claude model presets', () => {
@@ -50,7 +50,22 @@ describe('NewSession model options', () => {
 
     it('includes codex think effort options', () => {
         const thinkEfforts = CODEX_THINK_EFFORT_OPTIONS.map((option) => option.value)
-        expect(thinkEfforts).toEqual(['xhigh', 'auto', 'low', 'medium', 'high'])
+        expect(thinkEfforts).toEqual(['xhigh', 'auto', 'low', 'medium', 'high', 'max', 'ultra', 'persistent'])
+    })
+
+    it('offers each Codex model only the thinking levels it has', () => {
+        const levels = (model?: string) => getThinkEffortOptions('codex', model).map((option) => option.value)
+        expect(levels('gpt-6.3-astra')).toContain('persistent')
+        expect(levels('gpt-6.2-sol')).toContain('ultra')
+        expect(levels('gpt-6.2-sol')).not.toContain('persistent')
+        expect(levels('gpt-6-luna')).toContain('max')
+        expect(levels('gpt-6-luna')).not.toContain('ultra')
+        expect(levels('gpt-5.5')).not.toContain('max')
+        expect(levels('gpt-5.5')).toContain('xhigh')
+        expect(levels('auto')).toContain('persistent')
+        expect(levels('my-custom-model')).toContain('persistent')
+        expect(levels()).toContain('persistent')
+        expect(getThinkEffortOptions('claude', 'gpt-6.3-astra').map((option) => option.value)).not.toContain('persistent')
     })
 
     it('includes codex service tier options', () => {

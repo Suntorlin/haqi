@@ -55,6 +55,7 @@ import { ChevronDownIcon, SlidersIcon } from '@/components/mobile/icons'
 import { getProjectName } from '@/components/mobile/SessionAvatar'
 import { ListGroup, ListRow } from '@/components/ui/ListRow'
 import { modelOptionText, thinkEffortText } from '@/lib/option-labels'
+import { codexModelSupportsEffort } from '@/lib/codexEfforts'
 import { cn } from '@/lib/utils'
 
 export function NewSession(props: {
@@ -121,6 +122,13 @@ export function NewSession(props: {
     useEffect(() => {
         setDirectory(props.initialDirectory ?? '')
     }, [props.initialDirectory])
+
+    // A Codex model without the chosen thinking level (say persistent, then GPT-5.5) falls back to Auto.
+    useEffect(() => {
+        if (agent === 'codex' && !codexModelSupportsEffort(customModel.trim() || model, thinkEffort)) {
+            setThinkEffort('auto')
+        }
+    }, [agent, model, customModel, thinkEffort])
 
     useEffect(() => {
         if (sessionType === 'worktree') {

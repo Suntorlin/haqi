@@ -1252,6 +1252,8 @@ export default {
   'thinkEffort.high': '高',
   'thinkEffort.xhigh': '很高',
   'thinkEffort.max': '最高',
+  'thinkEffort.ultra': '最高·分派',
+  'thinkEffort.persistent': '持续',
   'serviceTier.auto': '自动',
   'serviceTier.fast': '快速',
   'serviceTier.flex': '弹性',

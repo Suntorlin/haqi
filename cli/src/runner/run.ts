@@ -390,7 +390,7 @@ export async function startRunner(): Promise<void> {
           };
         }
 
-        if (agent === 'claude' && thinkEffort && thinkEffort !== 'auto' && thinkEffort !== 'xhigh' && thinkEffort !== 'max') {
+        if (agent === 'claude' && thinkEffort && (thinkEffort === 'low' || thinkEffort === 'medium' || thinkEffort === 'high')) {
           extraEnv = {
             ...extraEnv,
             CLAUDE_CODE_EFFORT_LEVEL: thinkEffort

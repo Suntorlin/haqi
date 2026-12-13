@@ -57,7 +57,7 @@ export { TaskError }
 /** Defaults for every session a task starts: planner, lead, executors and reviewer. */
 export type TaskSessionSettings = {
     model?: string
-    thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+    thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
     permissionMode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan'
 }
 

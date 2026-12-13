@@ -1555,7 +1555,7 @@ export class SyncEngine {
             permissionMode?: PermissionMode
             modelMode?: ModelMode
             model?: string
-            thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+            thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
             serviceTier?: 'fast' | 'flex'
             collaborationMode?: string | null
         }
@@ -1564,7 +1564,7 @@ export class SyncEngine {
             permissionMode?: Session['permissionMode']
             modelMode?: Session['modelMode']
             model?: string
-            thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+            thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
             serviceTier?: 'fast' | 'flex'
             collaborationMode?: string
         } | undefined
@@ -1579,7 +1579,7 @@ export class SyncEngine {
                     permissionMode?: Session['permissionMode']
                     modelMode?: Session['modelMode']
                     model?: string
-                    thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+                    thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
                     serviceTier?: 'fast' | 'flex'
                     collaborationMode?: string
                 }
@@ -1694,7 +1694,7 @@ export class SyncEngine {
             permissionMode?: PermissionMode
             modelMode?: ModelMode
             model?: string
-            thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+            thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
             serviceTier?: 'fast' | 'flex'
             collaborationMode?: string | null
         },
@@ -1716,7 +1716,7 @@ export class SyncEngine {
     private normalizeThinkEffortForFlavor(
         value: string | undefined,
         flavor: string | null
-    ): 'low' | 'medium' | 'high' | 'max' | 'xhigh' | undefined {
+    ): 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent' | undefined {
         if (typeof value !== 'string') {
             return undefined
         }
@@ -1725,10 +1725,11 @@ export class SyncEngine {
         if (!normalized || normalized === 'auto') {
             return undefined
         }
-        if (normalized !== 'low' && normalized !== 'medium' && normalized !== 'high' && normalized !== 'max' && normalized !== 'xhigh') {
+        if (normalized !== 'low' && normalized !== 'medium' && normalized !== 'high' && normalized !== 'max' && normalized !== 'xhigh'
+            && normalized !== 'ultra' && normalized !== 'persistent') {
             return undefined
         }
-        if (flavor === 'claude' && normalized === 'xhigh') {
+        if (flavor === 'claude' && (normalized === 'xhigh' || normalized === 'ultra' || normalized === 'persistent')) {
             return undefined
         }
         if (flavor !== 'claude' && flavor !== 'codex') {
@@ -2414,7 +2415,7 @@ ${note.content}
         directory: string,
         agent: 'claude' | 'codex' | 'cursor' | 'gemini' | 'opencode' = 'claude',
         model?: string,
-        thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh',
+        thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent',
         serviceTier?: 'fast' | 'flex',
         yolo?: boolean,
         sessionType?: 'simple' | 'worktree',
@@ -2494,7 +2495,7 @@ ${note.content}
             metadata.path,
             'claude',
             metadata.model,
-            metadata.thinkEffort as 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | undefined,
+            metadata.thinkEffort as 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent' | undefined,
             metadata.serviceTier as 'fast' | 'flex' | undefined,
             session.permissionMode === 'bypassPermissions',
             'simple',
@@ -2715,7 +2716,7 @@ ${note.content}
         flavor: string
     ): {
         model: string | undefined
-        thinkEffort: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | undefined
+        thinkEffort: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'persistent' | undefined
         serviceTier: 'fast' | 'flex' | undefined
     } {
         const model = typeof metadata.model === 'string' && metadata.model.trim()
@@ -2724,8 +2725,9 @@ ${note.content}
         const effortValue = typeof metadata.thinkEffort === 'string'
             ? metadata.thinkEffort.trim().toLowerCase()
             : ''
+        const codexOnlyEffort = effortValue === 'max' || effortValue === 'ultra' || effortValue === 'persistent'
         const thinkEffort = (effortValue === 'auto' || effortValue === 'low' || effortValue === 'medium'
-            || effortValue === 'high' || effortValue === 'xhigh')
+            || effortValue === 'high' || effortValue === 'xhigh' || (flavor === 'codex' && codexOnlyEffort))
             && !(flavor === 'claude' && effortValue === 'xhigh')
             ? effortValue
             : undefined
@@ -2973,7 +2975,7 @@ ${note.content}
         options: {
             agent?: 'claude' | 'codex' | 'cursor' | 'gemini' | 'opencode'
             model?: string
-            thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+            thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
             serviceTier?: 'fast' | 'flex'
             yolo?: boolean
             claudeAccount?: ClaudeAccountSelection
@@ -3106,7 +3108,7 @@ ${note.content}
         const result = await this.spawnOnAccountPool(input.machineId, input.directory, {
             agent: input.agent,
             ...(input.model ? { model: input.model } : {}),
-            ...(input.thinkEffort ? { thinkEffort: input.thinkEffort as 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' } : {}),
+            ...(input.thinkEffort ? { thinkEffort: input.thinkEffort as 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent' } : {}),
             yolo,
             sessionType: input.worktree ? 'worktree' as const : 'simple' as const,
             ...(input.worktree ? { worktreeName: `scheduled-${Date.now().toString(36)}` } : {}),

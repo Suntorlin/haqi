@@ -999,7 +999,7 @@ export class ApiClient {
 
     async setThinkEffort(
         sessionId: string,
-        thinkEffort: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+        thinkEffort: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
     ): Promise<void> {
         await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/think-effort`, {
             method: 'POST',
@@ -1171,7 +1171,7 @@ export class ApiClient {
         directory: string,
         agent?: 'claude' | 'codex' | 'cursor' | 'gemini' | 'opencode',
         model?: string,
-        thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh',
+        thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent',
         serviceTier?: 'fast' | 'flex',
         yolo?: boolean,
         sessionType?: 'simple' | 'worktree',
@@ -1242,7 +1242,7 @@ export class ApiClient {
         directory?: string
         files?: Array<{ filename: string; mimeType: string; content: string }>
         /** Defaults for every session the task starts. */
-        settings?: { model?: string; thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'; permissionMode?: PermissionMode }
+        settings?: { model?: string; thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'; permissionMode?: PermissionMode }
     }): Promise<TaskView> {
         const result = await this.request<{ task: TaskView }>('/api/tasks', { method: 'POST', body: JSON.stringify(input) })
         return result.task
