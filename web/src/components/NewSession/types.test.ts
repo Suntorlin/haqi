@@ -19,7 +19,9 @@ describe('NewSession model options', () => {
 
     it('includes latest Codex model presets', () => {
         const codexValues = MODEL_OPTIONS.codex.map((option) => option.value)
-        expect(codexValues.slice(0, 4)).toEqual(['auto', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna'])
+        expect(codexValues.slice(0, 4)).toEqual(['auto', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra'])
+        expect(codexValues).toContain('gpt-6.1-terra')
+        expect(codexValues).toContain('gpt-6.1-sol')
         expect(codexValues).toContain('gpt-6-astra')
         expect(codexValues).toContain('gpt-6-sol')
         expect(codexValues).toContain('gpt-6-luna')
