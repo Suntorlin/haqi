@@ -3,9 +3,10 @@ import type { PermissionMode } from '@/types/api'
 import { useTranslation } from '@/lib/use-translation'
 import { modelOptionText, permissionModeText, thinkEffortText } from '@/lib/option-labels'
 import { SettingChip } from '@/components/ui/SettingChip'
+import { codexModelSupportsEffort } from '@/lib/codexEfforts'
 
 export type ComposerModelOption = { value: string; label: string }
-export type SessionThinkEffort = 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+export type SessionThinkEffort = 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
 export type ComposerThinkEffortOption = { value: SessionThinkEffort; label: string }
 
 export function buildClaudeModelOptions(currentModel: string | undefined): ComposerModelOption[] {
@@ -28,7 +29,8 @@ export function buildClaudeModelOptions(currentModel: string | undefined): Compo
     return options
 }
 
-export function getThinkEffortOptionsForFlavor(flavor?: string | null): ComposerThinkEffortOption[] {
+/** Thinking levels for a session of `flavor`. For Codex, `model` narrows the list to the levels that model has. */
+export function getThinkEffortOptionsForFlavor(flavor?: string | null, model?: string | null): ComposerThinkEffortOption[] {
     if (flavor === 'claude') {
         // cc CLI accepts low/medium/high/xhigh/max. xhigh is Opus 4.7-only;
         // cc downgrades unsupported levels server-side, so it's safe to expose.
@@ -42,13 +44,17 @@ export function getThinkEffortOptionsForFlavor(flavor?: string | null): Composer
         ]
     }
     if (flavor === 'codex') {
-        return [
+        const options: ComposerThinkEffortOption[] = [
             { value: 'auto', label: 'Auto' },
             { value: 'low', label: 'Low' },
             { value: 'medium', label: 'Medium' },
             { value: 'high', label: 'High' },
             { value: 'xhigh', label: 'XHigh' },
+            { value: 'max', label: 'Max' },
+            { value: 'ultra', label: 'Ultra' },
+            { value: 'persistent', label: 'Persistent' },
         ]
+        return options.filter((option) => codexModelSupportsEffort(model, option.value))
     }
     return []
 }
@@ -63,6 +69,8 @@ export function SessionSettingChips(props: {
     flavor?: string | null
     model?: Setting<string> & { custom?: string }
     think?: Setting<SessionThinkEffort>
+    /** The session's model; for Codex it narrows the thinking levels on offer. */
+    thinkModel?: string | null
     permission?: Setting<PermissionMode>
     disabled?: boolean
 }) {
@@ -72,7 +80,7 @@ export function SessionSettingChips(props: {
     const modelOptions = props.flavor === 'claude'
         ? buildClaudeModelOptions(props.model?.custom).map((option) => ({ ...option, label: modelOptionText(option.value, option.label, t) }))
         : []
-    const thinkOptions = getThinkEffortOptionsForFlavor(props.flavor).map((option) => ({ ...option, label: thinkEffortText(option.value, option.label, t) }))
+    const thinkOptions = getThinkEffortOptionsForFlavor(props.flavor, props.thinkModel).map((option) => ({ ...option, label: thinkEffortText(option.value, option.label, t) }))
     const permissionOptions = getPermissionModeOptionsForFlavor(props.flavor).map((option) => ({ value: option.mode as string, label: permissionModeText(option.mode, t) }))
     return (
         <>

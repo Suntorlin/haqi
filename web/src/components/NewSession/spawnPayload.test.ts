@@ -28,6 +28,9 @@ describe('resolveSpawnThinkEffort', () => {
     it('only keeps allowed thinkEffort values per agent', () => {
         expect(resolveSpawnThinkEffort('codex', 'high')).toBe('high')
         expect(resolveSpawnThinkEffort('codex', 'auto')).toBeUndefined()
+        expect(resolveSpawnThinkEffort('codex', 'persistent')).toBe('persistent')
+        expect(resolveSpawnThinkEffort('claude', 'max')).toBe('max')
+        expect(resolveSpawnThinkEffort('claude', 'persistent')).toBeUndefined()
         expect(resolveSpawnThinkEffort('claude', 'medium')).toBe('medium')
         expect(resolveSpawnThinkEffort('claude', 'max')).toBe('max')
         expect(resolveSpawnThinkEffort('claude', 'xhigh')).toBeUndefined()

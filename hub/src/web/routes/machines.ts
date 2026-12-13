@@ -16,7 +16,7 @@ const spawnBodySchema = z.object({
     directory: z.string().min(1),
     agent: z.enum(['claude', 'codex', 'cursor', 'gemini', 'opencode']).optional(),
     model: z.string().optional(),
-    thinkEffort: z.enum(['auto', 'low', 'medium', 'high', 'max', 'xhigh']).optional(),
+    thinkEffort: z.enum(['auto', 'low', 'medium', 'high', 'max', 'xhigh', 'ultra', 'persistent']).optional(),
     serviceTier: z.enum(['fast', 'flex']).optional(),
     yolo: z.boolean().optional(),
     sessionType: z.enum(['simple', 'worktree']).optional(),
@@ -218,8 +218,8 @@ export function createMachinesRoutes(getSyncEngine: () => SyncEngine | null): Ho
             return c.json({ error: previewUrl.error }, 400)
         }
 
-        if (parsed.data.agent === 'claude' && parsed.data.thinkEffort === 'xhigh') {
-            return c.json({ error: 'Claude thinkEffort does not support xhigh (expected low/medium/high)' }, 400)
+        if (parsed.data.agent === 'claude' && (parsed.data.thinkEffort === 'xhigh' || parsed.data.thinkEffort === 'ultra' || parsed.data.thinkEffort === 'persistent')) {
+            return c.json({ error: `Claude thinkEffort does not support ${parsed.data.thinkEffort} (expected low/medium/high/max)` }, 400)
         }
 
         const result = await engine.spawnSession(

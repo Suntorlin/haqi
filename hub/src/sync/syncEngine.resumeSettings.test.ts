@@ -94,6 +94,41 @@ describe('SyncEngine.resumeSession settings', () => {
         expect(rpcCalls[1]![11]).toBeUndefined()
     })
 
+    it('wakes a Codex session with the max, ultra or persistent effort it was started with', async () => {
+        for (const effort of ['max', 'ultra', 'persistent']) {
+            const { engine, store, rpcCalls, internals, spawnedSessionId } = createHarness()
+            const session = store.sessions.getOrCreateSession(
+                `codex-${effort}`,
+                { path: '/repo', host: 'dev', machineId: 'machine-1', flavor: 'codex', model: 'gpt-6.3-astra', thinkEffort: effort },
+                null,
+                'default'
+            )
+            spawnedSessionId.value = session.id
+            internals.waitForSessionActive = async () => true
+
+            await engine.resumeSession(session.id, 'default')
+
+            expect(rpcCalls[0]![3]).toBe('gpt-6.3-astra')
+            expect(rpcCalls[0]![4]).toBe(effort)
+        }
+    })
+
+    it('drops a Codex-only effort when it wakes a Claude session', async () => {
+        const { engine, store, rpcCalls, internals, spawnedSessionId } = createHarness()
+        const session = store.sessions.getOrCreateSession(
+            'claude-persistent',
+            { path: '/repo', host: 'dev', machineId: 'machine-1', flavor: 'claude', thinkEffort: 'persistent' },
+            null,
+            'default'
+        )
+        spawnedSessionId.value = session.id
+        internals.waitForSessionActive = async () => true
+
+        await engine.resumeSession(session.id, 'default')
+
+        expect(rpcCalls[0]![4]).toBeUndefined()
+    })
+
     it('does not turn YOLO on for a session that was not in YOLO', async () => {
         const { engine, store, rpcCalls, internals, spawnedSessionId } = createHarness()
         const session = store.sessions.getOrCreateSession(

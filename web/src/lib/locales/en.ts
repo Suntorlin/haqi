@@ -1267,6 +1267,8 @@ export default {
   'thinkEffort.high': 'High',
   'thinkEffort.xhigh': 'Extra high',
   'thinkEffort.max': 'Max',
+  'thinkEffort.ultra': 'Ultra',
+  'thinkEffort.persistent': 'Persistent',
   'serviceTier.auto': 'Auto',
   'serviceTier.fast': 'Fast',
   'serviceTier.flex': 'Flex',

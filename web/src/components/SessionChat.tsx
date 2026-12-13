@@ -75,7 +75,7 @@ type McpGuideItem = {
     descriptionKey: string
 }
 
-type SessionThinkEffort = 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+type SessionThinkEffort = 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
 type SessionServiceTier = 'auto' | 'fast' | 'flex'
 
 // Loaded on first use so the voice SDK stays out of the first page load.

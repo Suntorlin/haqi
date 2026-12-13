@@ -50,7 +50,7 @@ export function SessionParams(props: {
     const [customOpen, setCustomOpen] = useState(() => Boolean(props.customModel.trim()))
     const modelOptions = getModelOptionsForAgent(props.agent)
         .map((option) => ({ value: option.value, label: modelOptionText(option.value, option.label, t) }))
-    const thinkOptions = getThinkEffortOptions(props.agent)
+    const thinkOptions = getThinkEffortOptions(props.agent, props.customModel.trim() || props.model)
         .map((option) => ({ value: option.value, label: thinkEffortText(option.value, option.label, t) }))
     const tierOptions = CODEX_SERVICE_TIER_OPTIONS
         .map((option) => ({ value: option.value, label: serviceTierText(option.value, option.label, t) }))

@@ -21,7 +21,7 @@ const modelUpdateSchema = z.object({
 })
 
 const thinkEffortUpdateSchema = z.object({
-    thinkEffort: z.enum(['auto', 'low', 'medium', 'high', 'max', 'xhigh'])
+    thinkEffort: z.enum(['auto', 'low', 'medium', 'high', 'max', 'xhigh', 'ultra', 'persistent'])
 })
 const serviceTierUpdateSchema = z.object({
     serviceTier: z.enum(['auto', 'fast', 'flex'])
@@ -862,8 +862,8 @@ export function createSessionsRoutes(
             return c.json({ error: 'Think level is only supported for Claude and Codex sessions' }, 400)
         }
 
-        if (flavor === 'claude' && parsed.data.thinkEffort === 'xhigh') {
-            return c.json({ error: 'Claude thinkEffort does not support xhigh (expected auto/low/medium/high)' }, 400)
+        if (flavor === 'claude' && (parsed.data.thinkEffort === 'xhigh' || parsed.data.thinkEffort === 'ultra' || parsed.data.thinkEffort === 'persistent')) {
+            return c.json({ error: `Claude thinkEffort does not support ${parsed.data.thinkEffort} (expected auto/low/medium/high/max)` }, 400)
         }
 
         try {

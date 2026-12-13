@@ -38,7 +38,7 @@ export function resolveSpawnThinkEffort(
         return thinkEffort
     }
 
-    if (agent === 'claude' && thinkEffort !== 'auto' && thinkEffort !== 'xhigh') {
+    if (agent === 'claude' && (thinkEffort === 'low' || thinkEffort === 'medium' || thinkEffort === 'high' || thinkEffort === 'max')) {
         return thinkEffort  // supports low, medium, high, max
     }
 

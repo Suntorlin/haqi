@@ -115,7 +115,7 @@ const scheduledTaskFields = {
     directory: z.string().trim().min(1),
     agent: z.enum(SCHEDULE_AGENTS),
     model: z.string().trim().min(1).max(100).nullable().optional(),
-    thinkEffort: z.enum(['auto', 'low', 'medium', 'high', 'max', 'xhigh']).nullable().optional(),
+    thinkEffort: z.enum(['auto', 'low', 'medium', 'high', 'max', 'xhigh', 'ultra', 'persistent']).nullable().optional(),
     permissionMode: z.string().trim().min(1).max(40).nullable().optional(),
     accountId: z.string().regex(/^[a-z0-9_-]{1,40}$/).nullable().optional(),
     worktree: z.boolean().optional(),

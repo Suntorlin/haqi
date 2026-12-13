@@ -1,6 +1,8 @@
+import { codexModelSupportsEffort } from '@/lib/codexEfforts'
+
 export type AgentType = 'claude' | 'codex' | 'cursor' | 'gemini' | 'opencode'
 export type SessionType = 'simple' | 'worktree'
-export type ThinkEffort = 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+export type ThinkEffort = 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
 export type ModelOption = { value: string; label: string }
 export type CodexThinkEffort = ThinkEffort
 export type ServiceTier = 'auto' | 'fast' | 'flex'
@@ -20,6 +22,9 @@ export const CODEX_THINK_EFFORT_OPTIONS: { value: ThinkEffort; label: string }[]
     { value: 'low', label: 'Low' },
     { value: 'medium', label: 'Medium' },
     { value: 'high', label: 'High' },
+    { value: 'max', label: 'Max' },
+    { value: 'ultra', label: 'Ultra' },
+    { value: 'persistent', label: 'Persistent' },
 ]
 
 export const CODEX_SERVICE_TIER_OPTIONS: { value: ServiceTier; label: string }[] = [
@@ -28,12 +33,18 @@ export const CODEX_SERVICE_TIER_OPTIONS: { value: ServiceTier; label: string }[]
     { value: 'flex', label: 'Flex' },
 ]
 
-export function getThinkEffortOptions(agent: AgentType): { value: ThinkEffort; label: string }[] {
+/**
+ * Thinking levels to offer for `agent`. For Codex, pass the chosen model to offer only the levels that model has
+ * (see codexEfforts.ts); without a model every Codex level is offered.
+ */
+export function getThinkEffortOptions(agent: AgentType, model?: string | null): { value: ThinkEffort; label: string }[] {
     if (agent === 'claude') {
         return CLAUDE_THINK_EFFORT_OPTIONS
     }
     if (agent === 'codex') {
-        return CODEX_THINK_EFFORT_OPTIONS
+        return model === undefined
+            ? CODEX_THINK_EFFORT_OPTIONS
+            : CODEX_THINK_EFFORT_OPTIONS.filter((option) => codexModelSupportsEffort(model, option.value))
     }
     return []
 }

@@ -416,9 +416,9 @@ export function HappyComposer(props: {
         [modelOptions]
     )
     const thinkEffortOptions = useMemo(
-        () => getThinkEffortOptionsForFlavor(agentFlavor)
+        () => getThinkEffortOptionsForFlavor(agentFlavor, model)
             .map((option) => ({ ...option, label: thinkEffortText(option.value, option.label, t) })),
-        [agentFlavor, t]
+        [agentFlavor, model, t]
     )
     const serviceTierOptions = useMemo(
         () => getServiceTierOptionsForFlavor(agentFlavor)
@@ -431,7 +431,9 @@ export function HappyComposer(props: {
             || normalizedThinkEffort === 'medium'
             || normalizedThinkEffort === 'high'
             || normalizedThinkEffort === 'xhigh'
-            || normalizedThinkEffort === 'max') {
+            || normalizedThinkEffort === 'max'
+            || normalizedThinkEffort === 'ultra'
+            || normalizedThinkEffort === 'persistent') {
             return thinkEffortOptions.some((option) => option.value === normalizedThinkEffort)
                 ? normalizedThinkEffort
                 : 'auto'
@@ -1194,6 +1196,7 @@ export function HappyComposer(props: {
                 flavor={agentFlavor}
                 disabled={controlsDisabled}
                 model={showModelSettings ? { value: currentModelValue, custom: model, onChange: (value) => applyChatSetting(() => onModelChange?.(value)) } : undefined}
+                thinkModel={model}
                 think={showThinkEffortSettings ? { value: currentThinkEffortValue as SessionThinkEffort, onChange: (value) => applyChatSetting(() => onThinkEffortChange?.(value)) } : undefined}
                 permission={showPermissionSettings ? { value: permissionMode, onChange: (value) => applyChatSetting(() => onPermissionModeChange?.(value)) } : undefined}
             />

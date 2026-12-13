@@ -93,7 +93,7 @@ export type WakeMeta = Record<string, unknown>
  */
 export type CloneSettings = {
     model?: string
-    thinkEffort?: 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+    thinkEffort?: 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
     serviceTier?: 'fast' | 'flex'
     yolo?: boolean
     claudeAccountId?: string

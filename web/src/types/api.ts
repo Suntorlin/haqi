@@ -713,7 +713,7 @@ export type NewSessionDefaults = {
     agent?: 'claude' | 'codex' | 'cursor' | 'gemini' | 'opencode'
     model?: string
     customModel?: string
-    thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh'
+    thinkEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max' | 'xhigh' | 'ultra' | 'persistent'
     serviceTier?: 'auto' | 'fast' | 'flex'
     yoloMode?: boolean
     claudeAccountId?: string
