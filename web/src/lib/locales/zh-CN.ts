@@ -2040,7 +2040,7 @@ export default {
   'employeeFold.toggle': '展开或收起子会话',
   'employeeFold.section.task': '任务 · {name}',
   'employeeFold.section.clones': '分身',
-  'employeeFold.section.live': '其他在跑的会话',
+  'employeeFold.section.live': '其他在线的会话',
   'employeeFold.history': '全部历史 {n} 条 · 在员工页',
   'employeeFold.state.waiting': '等你',
   'employeeFold.state.running': '在跑',

@@ -48,7 +48,9 @@ export type EmployeeFamily = {
     history: FoldChild[]
     /** Children that wait on the user (live approval requests). */
     attention: FoldChild[]
-    /** Children online now. */
+    /** Children online now (process up, busy or idle): the parent row counts as online. */
+    online: number
+    /** Children at work now (thinking). Only these say 在跑; an online child waiting for input does not. */
     running: number
 }
 
@@ -135,7 +137,9 @@ function liveWaiting(session: SessionSummary): boolean {
 
 function childState(session: SessionSummary, task: TaskView | null): FoldChildState {
     if (liveWaiting(session)) return 'waiting'
-    if (session.active) return 'running'
+    // 在跑 means at work: an open session that waits for input is online, not running.
+    if (session.active && session.thinking) return 'running'
+    if (session.active) return 'idle'
     const subtask = task?.run?.subtasks.find((item) => item.sessionId === session.id)
     if (subtask?.state === 'waiting') return 'queued'
     if (subtask?.state === 'stopped' || subtask?.state === 'stuck') return 'stopped'
@@ -284,7 +288,8 @@ export function foldEmployeeSessions(
             sections,
             history,
             attention: children.filter((child) => child.state === 'waiting'),
-            running: childSessions.filter((session) => session.active).length
+            online: childSessions.filter((session) => session.active).length,
+            running: childSessions.filter((session) => session.active && session.thinking).length
         }
         families.set(parent.id, family)
         for (const session of childSessions) {
@@ -303,7 +308,7 @@ export function foldEmployeeSessions(
 
 /** A parent row counts as online while its own session or any child is online. */
 export function familyOnline(session: SessionSummary, family: EmployeeFamily | undefined): boolean {
-    return session.active || (family?.running ?? 0) > 0
+    return session.active || (family?.online ?? 0) > 0
 }
 
 // ─── Fold state (per employee, kept in localStorage) ─────────────────────────────
