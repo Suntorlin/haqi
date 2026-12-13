@@ -2075,7 +2075,7 @@ export default {
   'employeeFold.toggle': 'Show or hide sub-sessions',
   'employeeFold.section.task': 'Task · {name}',
   'employeeFold.section.clones': 'Clones',
-  'employeeFold.section.live': 'Other running sessions',
+  'employeeFold.section.live': 'Other open chats',
   'employeeFold.history': 'All history ({n}) · on the employee page',
   'employeeFold.state.waiting': 'Waiting for you',
   'employeeFold.state.running': 'Running',

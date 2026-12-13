@@ -80,6 +80,19 @@ function task(id: string, status: TaskView['status'], members: string[], subtask
 }
 
 describe('foldEmployeeSessions', () => {
+    it('says 在跑 only for a child that is thinking; an open idle child is online, not running', () => {
+        const sessions = [
+            session('busy', { name: '🧭 Atlas · 忙', tags: ['employee:e1', 'employee-clone'], active: true, thinking: true }),
+            session('idle', { name: '🧭 Atlas · 闲', tags: ['employee:e1', 'employee-clone'], active: true }),
+            session('main', { name: 'Atlas', active: true })
+        ]
+        const family = foldEmployeeSessions(sessions, [employee()], []).families.get('main')!
+        expect(family.online).toBe(2)
+        expect(family.running).toBe(1)
+        const states = Object.fromEntries(family.sections.flatMap((section) => section.children).map((child) => [child.session.id, child.state]))
+        expect(states).toEqual({ busy: 'running', idle: 'idle' })
+    })
+
     it('keeps the main session as the parent; online children are sections by task, offline ones are history', () => {
         const sessions = [
             session('mine', { employeeId: null, name: '我自己的会话' }),
@@ -95,7 +108,9 @@ describe('foldEmployeeSessions', () => {
         expect(fold.sessions.map((s) => s.id)).toEqual(['mine', 'main'])
         const family = fold.families.get('main')!
         expect(family.stub).toBe(false)
-        expect(family.running).toBe(2)
+        // exec and clone are open but not thinking: online, not running.
+        expect(family.online).toBe(2)
+        expect(family.running).toBe(0)
         expect(family.sections.map((section) => [section.kind, section.children.map((child) => child.session.id), section.defaultOpen])).toEqual([
             ['task', ['exec'], true],
             ['clones', ['clone'], true]

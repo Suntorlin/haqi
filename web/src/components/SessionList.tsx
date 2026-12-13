@@ -532,7 +532,9 @@ function SessionItem(props: {
     const effectiveActive = forceOffline ? false : s.active
     const effectiveThinking = forceOffline ? false : s.thinking
     const family = props.family
-    const familyLive = !forceOffline && (family?.running ?? 0) > 0
+    const familyLive = !forceOffline && (family?.online ?? 0) > 0
+    // The thinking ring only while something works: the row itself or a child that is thinking.
+    const familyRunning = !forceOffline && (family?.running ?? 0) > 0
     const familyWaiting = forceOffline ? 0 : family?.attention.length ?? 0
     const ownPending = effectiveActive ? s.pendingRequestsCount : 0
     const waitingTotal = ownPending + familyWaiting
@@ -613,7 +615,7 @@ function SessionItem(props: {
                                     // The employee's parent row shows the employee's orb (W9).
                                     seed={family?.employee.id ?? sessionOrbSeed(s.id, employees)}
                                     size={44}
-                                    ring={waitingTotal > 0 ? 'pending' : effectiveThinking || familyLive ? 'live' : null}
+                                    ring={waitingTotal > 0 ? 'pending' : effectiveThinking || familyRunning ? 'live' : null}
                                     muted={!effectiveActive && !familyLive}
                                     badgeCount={waitingTotal}
                                     unread={unreadSessions.has(s.id)}
@@ -1050,7 +1052,7 @@ function EmployeeStubRow(props: { family: EmployeeFamily; feed: boolean; expande
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { employee } = props.family
-    const live = props.family.running > 0
+    const live = props.family.online > 0
     const waiting = props.family.attention.length
     return (
         <FeedRow

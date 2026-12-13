@@ -222,7 +222,8 @@ export function employeeStats(ownerId: string | null, model: WorkbenchModel): Em
         inHand: mine.filter((item) => item.state !== 'done').length,
         need: mine.filter((item) => item.state === 'need').length,
         running: mine.filter((item) => item.state === 'running').length,
-        clones: clones.length,
+        // 分身在跑 counts clones at work (thinking); an open clone that waits for input is not running.
+        clones: clones.filter((session) => session.thinking).length,
         clonesRunning: clones.filter((session) => session.thinking).length
     }
 }
