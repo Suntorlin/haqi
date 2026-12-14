@@ -40,10 +40,10 @@ export function normalizeSpeech(raw: string) {
 export function localReply(question: string): string | undefined {
     const q = question.replace(/[，。？！,?!\s]/g, '')
     if (/^(停|停止|暂停|等等|停一下|先别说了|别讲了|安静)$/.test(q)) return ''
-    if (/^(好[的啊]?|嗯+|可以|同意|行|通过|你看着办|确认|批准|发吧|发布|上线)$|替我|帮我(?!看|查|说)|批准|允许|代选|取消任务|直接发|执行命令|删除|发消息|提醒我|通知我|帮忙发/.test(q)) {
+    if (/^(好[的啊]?|嗯+|可以|同意|行|通过|你看着办|确认|批准|发吧|发布|上线)$|(?:替我|帮我|请你|给我).{0,5}(?:发给|发送|提交|执行|发布|上线|部署|取消|转账|创建任务|重启|修改任务|代签)|批准|代选|取消任务|直接发|执行命令|删除任务|发消息|提醒我|通知我|帮忙发/.test(q)) {
         return '我只查进度，没有执行操作。需要处理时，请回到原页面。'
     }
-    if (/昨天|上周|前天|历史/.test(q)) return '我只能核对现在的状态，不能确认过去的进度。'
+    if (/(昨天|上周|前天|历史)/.test(q) && /会话|任务|工作|进度|验收|待办/.test(q)) return '我只能核对现在的状态，不能确认过去的进度。'
     return undefined
 }
 
@@ -91,11 +91,11 @@ export function answer(snapshot: Snapshot, question: string, previous: Context |
     const local = localReply(q)
     if (local !== undefined) return { text: local, focus: prior?.focus ?? 'progress', selected: prior?.selected, evidence: [] }
     if (!fresh) return { text: '状态已过期，请重新问一次。', focus: 'progress', evidence: [] }
-    const follow = /为什么|为啥|依据|证据|原因|详情|哪些|哪几个|哪个|哪一个|展开|然后呢|那个呢|具体|谁在/.test(q)
+    const follow = /为什么|为啥|依据|证据|原因|详情|哪些|哪几个|^哪个(呢|在工作)?$|^哪一个(呢)?$|展开|然后呢|那个呢|具体|谁在/.test(q)
     const correction = /不是这个|不对|错了|我问的是|我说的是|换一个|不是.+是/.test(q.replace(/是不是/g, ''))
     const target = q.split(/我问的是|我说的是|我要看|而是|不是这个|改看/).at(-1) ?? ''
     const wantsActions = /待确认|等着我|我该干什么|要我|等我|需要我|我.{0,4}(做|处理|决定)|下一步|决策|授权|审批|待处理|待回答/.test(target)
-    const wantsRunning = /在工作|在跑|在忙|在思考|正在运行|几个会话|哪些会话|多少个?会话|在线/.test(target)
+    const wantsRunning = /在工作|在跑|在忙|在思考|会话.{0,5}运行|几个会话|哪些会话|多少个?会话|在线/.test(target)
     const wantsChecks = /验收|检查|复核|能发|能不能发|上线|发布|能用|能不能用|可以用|失败|没过/.test(target)
     const whole = /总体|全部|整个|回到进度|重新概览/.test(q)
     let focus: Focus = whole ? 'progress' : wantsActions ? 'actions' : wantsRunning ? 'running'
@@ -177,7 +177,23 @@ export function answer(snapshot: Snapshot, question: string, previous: Context |
     return { text, focus, evidence, expand: follow || focus === 'actions' }
 }
 
-export type Turn = { subject?: string; question: string; answer: Answer; checked?: number }
+export type Turn = { chat?: boolean; subject?: string; question: string; answer: Answer; checked?: number }
+
+export type Exchange = { question: string; reply: string }
+type Chat = (question: string, signal: AbortSignal) => Promise<string>
+
+/** Only deterministic work questions and references to an actual list may touch HAQI.
+ * In particular, "哪个" and "运行" in an open question are not workspace requests. */
+export function wantsWork(question: string, topic: Topic | null, now: number): boolean {
+    const q = normalizeSpeech(question).replace(/[，。？！,?!\s]/g, '')
+    if (/^(现在|目前|最近)?(怎么样了?|情况如何|进度如何|进展如何|什么情况|进度|验收结果|汇报进度|有什么进展|待办|待处理|整个会话进度|回到会话列表|任务列表|会话概览)(吗|呢)?$/.test(q)) return true
+    if (/待确认|待处理|待回答|需要我|要我(做|处理|决定)|等我(回答|决定|确认|处理)|我(现在|接下来)?(要|该|需要)(做什么|干什么|处理|决定)|还有什么要[我你]做/.test(q)) return true
+    if (/(会话|任务|验收项|待办|工单|复核).*(有多少|几个|哪些|工作|在线|思考|运行|状态|进度|进展|要我|验收|怎么样|清单|列表|通过|完成|结束|失败|做什么|待办|到哪|如何)/.test(q)) return true
+    if (/(哪些|几个|多少|所有|查看|看看|全部|正在进行的|我问的是|我说的是|进行中的|列出).{0,6}(会话|任务|待办|验收项|复核结果)/.test(q)) return true
+    if (ordinal(q) && (topic || /^第.{1,2}(个|条|项|位)(呢|怎么样|情况|进度)?$/.test(q))) return true
+    if (!topic || now < topic.checked || now - topic.checked >= FRESH_MS) return false
+    return /^(那|所以|再|现在)?(为什么|为啥|依据|证据|原因|详情|看依据|哪些|哪几个|哪个|哪一个|不是这个|不对|展开|然后呢|那个|具体|验收|要我处理什么|工作进度|能发|能不能用|可以用|好了|可以上线|能上线|能不能发|继续|怎么回事)(了|呢|吗|了没|说说|一点|是啥)*$/.test(q)
+}
 
 /** Single entry point for voice and text. The caller owns the frame per window.
  * A read returns data only; neither the source nor the text can dispatch commands. */
@@ -187,7 +203,8 @@ export async function converse(
     question: string,
     read: (scope: Scope) => Promise<Snapshot>,
     signal: AbortSignal,
-    clock = Date.now
+    clock = Date.now,
+    chat?: Chat
 ): Promise<{ turn: Turn | null; topic: Topic | null }> {
     signal.throwIfAborted()
     const local = localReply(question)
@@ -195,6 +212,15 @@ export async function converse(
         return {
             turn: local ? { question, answer: { text: local, focus: 'progress', evidence: [] } } : null,
             topic: previous
+        }
+    }
+    if (chat && !wantsWork(question, previous, clock())) {
+        const text = (await chat(question, signal)).trim()
+        signal.throwIfAborted()
+        if (!text) throw Error('Empty reply')
+        return {
+            turn: { chat: true, question, answer: { text, focus: 'progress', evidence: [] } },
+            topic: null
         }
     }
     const next = route(home, previous, question, clock())
