@@ -1,3 +1,4 @@
+import { VoiceCompanion } from '@/companion/VoiceCompanion'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { ApiClient } from '@/api/client'
 import type { CriterionSource, TaskDraft, TaskView } from '@/types/api'
@@ -393,6 +394,9 @@ export function TaskReport(props: {
             {/* Vertical only: the page never pans sideways, even if some content is too wide. */}
             <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-8">
                 <div className="mx-auto w-full max-w-2xl">
+                    <div className="flex justify-end px-4 pt-3">
+                        <VoiceCompanion api={props.api} scope={{ kind: 'task', id: task.id }} title={task.name} />
+                    </div>
                     {waitingRequest && lead && props.api ? (
                         <ApprovalCard
                             tool={waitingRequest[1].tool}

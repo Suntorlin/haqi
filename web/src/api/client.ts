@@ -1557,12 +1557,13 @@ export class ApiClient {
         })
     }
 
-    async transcribeAudio(audio: Blob, options?: { hotwords?: string[] }): Promise<{ text: string; audioSeconds?: number }> {
+    async transcribeAudio(audio: Blob, options?: { hotwords?: string[]; signal?: AbortSignal }): Promise<{ text: string; audioSeconds?: number }> {
         const hotwords = options?.hotwords?.filter(Boolean) ?? []
         const query = hotwords.length > 0 ? `?hotwords=${encodeURIComponent(hotwords.join(','))}` : ''
         return await this.request(`/api/voice/transcribe${query}`, {
             method: 'POST',
             headers: { 'content-type': audio.type || 'application/octet-stream' },
+            signal: options?.signal,
             body: audio
         })
     }

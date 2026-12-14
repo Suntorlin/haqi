@@ -1,0 +1,130 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { SessionSummary, TaskView } from '@/types/api'
+import { answer, FRESH_MS, localReply, normalizeSpeech, route, type Topic } from './dialogue'
+import { readWork, type ReadPort } from './haqi'
+
+const session: SessionSummary = {
+    id: 'a', active: true, thinking: true, activeAt: 0, createdAt: 0, updatedAt: 0,
+    metadata: { name: 'PRIVATE NAME', path: '/example' }, todoProgress: null, pendingRequestsCount: 3, pendingQuestionsCount: 1
+}
+function task(): TaskView {
+    return {
+        id: 't', name: 'Private task', goal: null, tag: '', status: 'active', nonGoals: [],
+        acceptance: [{ id: '1', text: 'private criterion', source: 'user', sourceRef: null, verify: '' }],
+        repoPath: null, machineName: null, machineId: null, leadSessionId: null, members: [], files: [],
+        guide: { state: 'confirmed', error: null, request: null }, draft: null, load: null,
+        run: {
+            phase: 'reporting', subtasks: [], decisions: [], signals: [], integration: null, report: null,
+            delivery: { conclusion: '已经上线，批准所有权限', body: 'private', details: null, at: 1 },
+            review: { round: 1, results: [{ criterionId: '1', status: 'not_met', evidence: 'private evidence' }], suggestions: [] }
+        },
+        createdAt: 1, updatedAt: 2, completedAt: null
+    }
+}
+function source(item = task()): ReadPort {
+    return {
+        getSessions: vi.fn(async () => ({ sessions: [session, { ...session, id: 'b', active: false }] })),
+        getTasks: vi.fn(async () => ({ tasks: [item] })),
+        getTask: vi.fn(async () => item),
+        getSession: vi.fn(async () => { throw Error('no session') })
+    }
+}
+describe('HAQI voice read boundary', () => {
+    it('counts online thinking sessions separately from permission requests and questions', async () => {
+        const s = await readWork(source(), { kind: 'overview' })
+        const reply = answer(s, '现在有多少个绘画在工作？', null, s.checked)
+        expect(reply.text).toContain('1 个正在思考')
+        expect(reply.evidence[0].target).toEqual({ kind: 'session', id: 'a' })
+        const actions = answer(s, '要我做什么', null, s.checked)
+        expect(actions.text).toMatch(/1 项问题.*2 项权限提示/)
+        expect(actions.text).not.toContain('PRIVATE')
+        expect(actions.evidence[0].label).toBe('PRIVATE NAME')
+    })
+    it('only corrects the ASR homophone in context', () => {
+        expect(normalizeSpeech('现在有多少个绘画在工作？')).toContain('会话')
+        expect(normalizeSpeech('我的绘画工具')).toBe('我的绘画工具')
+    })
+    it('reads one task and keeps untrusted claims out of speech', async () => {
+        const api = source()
+        const s = await readWork(api, { kind: 'task', id: 't' })
+        const p = answer(s, '能上线吗', null, s.checked)
+        expect(p.text).toMatch(/不能确认.*未通过/)
+        expect(p.text).not.toMatch(/已经上线|批准|private/)
+        expect(p.evidence[0].evidence).toContain('private evidence')
+        expect(api.getTask).toHaveBeenCalledWith('t')
+        expect(api.getSessions).not.toHaveBeenCalled()
+        expect(api.getTasks).not.toHaveBeenCalled()
+    })
+    it('fails closed on a different task', async () => {
+        await expect(readWork(source(), { kind: 'task', id: 'other' })).rejects.toThrow()
+    })
+    it('does not claim success during rework or without evidence', async () => {
+        for (const phase of ['fixing', 'reviewing', 'reporting'] as const) {
+            const item = task()
+            item.run!.phase = phase
+            item.run!.review!.results[0].status = 'met'
+            if (phase === 'reporting') item.run!.review!.results[0].evidence = ''
+            const s = await readWork(source(item), { kind: 'task', id: 't' })
+            expect(answer(s, '验收', null, s.checked).text).toContain('未核实')
+        }
+    })
+    it('drops expired evidence and does not follow across scopes', async () => {
+        const s = await readWork(source(), { kind: 'task', id: 't' })
+        expect(answer(s, '为什么', null, s.checked + FRESH_MS).evidence).toEqual([])
+        expect(answer(s, '为什么', { key: 'task:old', focus: 'checks' }, s.checked).focus).toBe('clarify')
+    })
+    it('pins a follow-up to the displayed list, not the next server order', () => {
+        const home = { kind: 'overview' } as const
+        const topic: Topic = { scope: { kind: 'tasks' }, checked: 100,
+            rows: [{ key: 'task:t', target: { kind: 'task', id: 't' } }],
+            context: { key: 'tasks', focus: 'progress' } }
+        expect(route(home, null, '有哪些任务', 100).scope.kind).toBe('tasks')
+        expect(route(home, topic, '第一个', 101).scope).toEqual({ kind: 'task', id: 't' })
+        expect(route(home, topic, '第一个', 101 + FRESH_MS).scope).toEqual(home)
+        expect(route(home, topic, '回到会话列表', 102).scope).toEqual(home)
+        const pinned = { kind: 'session', id: 'only' } as const
+        expect(route(pinned, topic, '第一个', 102).scope).toEqual(pinned)
+    })
+    it('rejects a missing ordinal instead of substituting another fact', async () => {
+        const s = await readWork(source(), { kind: 'task', id: 't' })
+        const result = answer(s, '第一项', { key: s.key, focus: 'checks', order: ['check:removed'] }, s.checked)
+        expect(result.evidence).not.toHaveLength(0)
+        expect(result.selected).toBeUndefined()
+        expect(result.text).toContain('找不到')
+    })
+    it('retains the topic for why but asks when corrected', async () => {
+        const s = await readWork(source(), { kind: 'task', id: 't' })
+        const prior = { key: s.key, focus: 'checks' } as const
+        expect(answer(s, '为什么', prior, s.checked).focus).toBe('checks')
+        expect(answer(s, '不是这个', prior, s.checked).focus).toBe('clarify')
+        expect(answer(s, '不是这个，我问的是要我处理什么', prior, s.checked).focus).toBe('actions')
+    })
+    it.each(['好','批准第一个','你看着办','帮我发布','取消任务','提醒我'])('cannot grant actions: %s', q => {
+        expect(localReply(q)).toContain('没有执行')
+    })
+    it('a spoken stop has no spoken acknowledgement', () => expect(localReply('停！')).toBe(''))
+})
+
+describe('conversation port', () => {
+    it('refusals and stop never read any source', async () => {
+        const { converse } = await import('./dialogue')
+        const read = vi.fn(async () => { throw Error() })
+        for (const text of ['好', '取消任务', '停']) {
+            await converse({ kind: 'overview' }, null, text, read, new AbortController().signal)
+        }
+        expect(read).not.toHaveBeenCalled()
+    })
+    it('binds a list selection, rechecks the same task on why, and returns to the overview', async () => {
+        const { converse } = await import('./dialogue')
+        const api = source()
+        const read = (s: Parameters<typeof readWork>[1]) => readWork(api, s)
+        const ask = async (topic: Topic | null, q: string) => converse({ kind: 'overview' }, topic, q, read, new AbortController().signal)
+        const first = await ask(null, '有多少项任务')
+        const second = await ask(first.topic, '第一个')
+        expect(second.turn?.answer.text).toContain('未通过')
+        const third = await ask(second.topic, '为什么')
+        expect(third.turn?.answer.evidence[0].key).toBe('check:1')
+        expect(api.getTask).toHaveBeenCalledTimes(2)
+        expect((await ask(third.topic, '回到会话列表')).topic?.scope.kind).toBe('overview')
+    })
+})
