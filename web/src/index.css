@@ -40,6 +40,23 @@
     --shadow-sheet: 0 -8px 40px rgba(0, 0, 0, 0.12);
     --shadow-panel: -16px 0 48px rgba(0, 0, 0, 0.08);
 
+    /* Original H01 shell, LCD and studio lighting. Fixed illustration colours in both themes. */
+    --h01-shell: #fff7e4;
+    --h01-soft: #ffe6be;
+    --h01-ink: #193235;
+    --h01-amber: #f76b30;
+    --h01-teal: #75e5cf;
+    --h01-screen: #10262a;
+    --h01-accent: #75ebdc;
+    --h01-white: #edfffd;
+    --h01-cheek: #fa9a7d;
+    --h01-waiting: #ffb258;
+    --h01-asleep: #aec4ce;
+    --h01-sun: #fff8eb;
+    --h01-rim: #ffedde;
+    --h01-sky: #fffaff;
+    --h01-ground: #ffe2ca;
+
     /* Avatar orbs (4 colours per family: blob, blob, blob, base) and story rings. */
     --orb-0-0: #5b8def; --orb-0-1: #9b6bdf; --orb-0-2: #6fd3e0; --orb-0-3: #7f9be6;
     --orb-1-0: #3fae8a; --orb-1-1: #e3c35a; --orb-1-2: #7cc9a8; --orb-1-3: #8fbf8a;

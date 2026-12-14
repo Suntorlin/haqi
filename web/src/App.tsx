@@ -19,6 +19,7 @@ import { useAppGoBack } from '@/hooks/useAppGoBack'
 import { useTranslation } from '@/lib/use-translation'
 import { VoiceProvider } from '@/lib/voice-context'
 import { requireHubUrlForLogin } from '@/lib/runtime-config'
+import { H01 } from '@/companion/H01'
 import { LoginPrompt } from '@/components/LoginPrompt'
 import { InstallPrompt } from '@/components/InstallPrompt'
 import { OfflineBanner } from '@/components/OfflineBanner'
@@ -54,6 +55,8 @@ function AppInner() {
     const { token, api, isLoading: isAuthLoading, error: authError, needsBinding, requiresLogin, bind } = useAuth(authSource, baseUrl)
     const goBack = useAppGoBack()
     const pathname = useLocation({ select: (location) => location.pathname })
+    // A standalone companion reads on demand; it never subscribes to the rest of the workspace.
+    const companionOnly = pathname.replace(/\/$/, '') === '/companion'
     const matchRoute = useMatchRoute()
     const router = useRouter()
     const { addToast } = useToast()
@@ -137,7 +140,7 @@ function AppInner() {
     const isFirstConnectRef = useRef(true)
     const baseUrlRef = useRef(baseUrl)
     const pushPromptedRef = useRef(false)
-    const { isSupported: isPushSupported, permission: pushPermission, requestPermission, subscribe } = usePushNotifications(api)
+    const { isSupported: isPushSupported, permission: pushPermission, requestPermission, subscribe } = usePushNotifications(companionOnly ? null : api)
 
     useEffect(() => {
         if (baseUrlRef.current === baseUrl) {
@@ -171,7 +174,7 @@ function AppInner() {
             pushPromptedRef.current = false
             return
         }
-        if (isTelegramApp() || !isPushSupported) {
+        if (companionOnly || isTelegramApp() || !isPushSupported) {
             return
         }
         if (pushPromptedRef.current) {
@@ -193,7 +196,7 @@ function AppInner() {
         }
 
         void run()
-    }, [api, isPushSupported, pushPermission, requestPermission, subscribe, token])
+    }, [api, companionOnly, isPushSupported, pushPermission, requestPermission, subscribe, token])
 
     const handleSseConnect = useCallback(() => {
         // Clear disconnected state on successful connection
@@ -307,7 +310,7 @@ function AppInner() {
     }, [selectedSessionId, selectedGroupId])
 
     const { subscriptionId } = useSSE({
-        enabled: Boolean(api && token),
+        enabled: !companionOnly && Boolean(api && token),
         token: token ?? '',
         baseUrl,
         api,
@@ -321,7 +324,7 @@ function AppInner() {
     useVisibilityReporter({
         api,
         subscriptionId,
-        enabled: Boolean(api && token)
+        enabled: !companionOnly && Boolean(api && token)
     })
 
     // Loading auth source
@@ -337,6 +340,7 @@ function AppInner() {
     if (!authSource) {
         return (
             <LoginPrompt
+                illustration={companionOnly ? <H01 mode="idle" level={0} /> : undefined}
                 onLogin={setAccessToken}
                 baseUrl={baseUrl}
                 serverUrl={serverUrl}
@@ -414,6 +418,10 @@ function AppInner() {
                 </div>
             </div>
         )
+    }
+
+    if (companionOnly) {
+        return <AppContextProvider value={{ api, token, baseUrl }}><Outlet /></AppContextProvider>
     }
 
     return (

@@ -1,4 +1,5 @@
-import { VoiceCompanion } from '@/companion/VoiceCompanion'
+import { H01Icon } from '@/companion/H01'
+import { VoiceRoom, VoiceCompanion } from '@/companion/VoiceCompanion'
 import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { ScrollRow } from '@/components/ui/ScrollRow'
@@ -1796,6 +1797,27 @@ const indexRoute = createRoute({
     component: () => <Navigate to="/sessions" replace />,
 })
 
+// A link opens the same authenticated room as the list button, never the microphone.
+function CompanionPage() {
+    const { api } = useAppContext()
+    const { t } = useTranslation()
+    const [open, setOpen] = useState(true)
+    return open ? (
+        <VoiceRoom standalone api={api} scope={{ kind: 'overview' }} close={() => setOpen(false)} />
+    ) : (
+        <main className="flex h-full flex-col items-center justify-center gap-6">
+            <div className="h-32 w-32"><H01Icon mode="unavailable" /></div>
+            <Button onClick={() => setOpen(true)}>{t('companion.open')}</Button>
+        </main>
+    )
+}
+
+const companionRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/companion',
+    component: CompanionPage,
+})
+
 const sessionsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/sessions',
@@ -2026,6 +2048,7 @@ const reviewLoopDetailRoute = createRoute({
 
 export const routeTree = rootRoute.addChildren([
     indexRoute,
+    companionRoute,
     // A dummy-data page for checking the diff renderer: dev builds only, never in the shipped app.
     ...(import.meta.env.DEV ? [debugDiffRoute] : []),
     sessionsRoute.addChildren([
