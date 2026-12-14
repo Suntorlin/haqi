@@ -1,5 +1,5 @@
 /** Local voice I/O only. One bounded recording per turn; no third-party voice SDK. */
-export const HOTWORDS = ['会话', '小哈', 'HAQI', '验收', '待确认', '进度', '会话列表']
+export const HOTWORDS = ['会话', '小哈', 'HAQI', '验收', '待确认', '进度', '会话列表', '数字员工', '定时任务', '工作日', '机械臂']
 export type AudioProblem = 'denied' | 'unsupported' | 'silent' | 'failed' | 'noVoice'
 export class AudioError extends Error {
     constructor(readonly issue: AudioProblem) { super(issue) }
@@ -50,8 +50,13 @@ export function speak(text: string, signal: AbortSignal, onStart: () => void): P
 
 /** About a second of quiet after speech, 9 seconds to start, 30 seconds hard cap. */
 export class EndOfTurn {
-    private voiced = 0
+    private voiced: number
     private lastVoice = 0
+
+    constructor(speechConfirmed = false) {
+        this.voiced = speechConfirmed ? 3 : 0
+    }
+
     sample(elapsed: number, level: number): 'listen' | 'finish' | 'silent' {
         if (level > 0.012) {
             this.voiced++
@@ -62,10 +67,22 @@ export class EndOfTurn {
     }
 }
 
+// Opt-in interruption only. Look for sustained near-end speech, not one click or the
+// first blast of playback. This is energy detection, not speaker recognition.
+export class InterruptionGate {
+    private streak = 0
+    sample(elapsed: number, rms: number) {
+        if (elapsed < 300) return false
+        this.streak = rms >= 0.024 ? this.streak + 1 : 0
+        return this.streak >= 4
+    }
+}
+
 export async function capture(
     signal: AbortSignal,
     onReady: (finish: () => void) => void,
-    onLevel: (level: number) => void
+    onLevel: (level: number) => void,
+    monitor?: { armed: () => void }
 ): Promise<Blob> {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new AudioError('unsupported')
     signal.throwIfAborted()
@@ -77,21 +94,36 @@ export async function capture(
     }
     let context: AudioContext | undefined
     let timer: number | undefined
+    let delayed: MediaStream | undefined
     try {
         signal.throwIfAborted()
         const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus']
             .find(type => MediaRecorder.isTypeSupported?.(type))
-        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
         let analyser: AnalyserNode | undefined
         try {
             context = new AudioContext()
             analyser = context.createAnalyser()
             analyser.fftSize = 1024
-            context.createMediaStreamSource(stream).connect(analyser)
+            const source = context.createMediaStreamSource(stream)
+            source.connect(analyser)
+            if (monitor) {
+                // Retain only a short, local pre-roll so the first syllable survives detection.
+                // No MediaRecorder runs until the gate opens. No loopback to the speakers.
+                const delay = context.createDelay(1)
+                delay.delayTime.value = 0.36
+                const dest = context.createMediaStreamDestination()
+                source.connect(delay).connect(dest)
+                delayed = dest.stream
+            }
             void context.resume().catch(() => {})
-        } catch { analyser = undefined } // Still allow manual finish.
+        } catch {
+            if (monitor) throw new AudioError('unsupported')
+            analyser = undefined // Still allow manual finish for an ordinary recording.
+        }
+        const recorder = new MediaRecorder(delayed ?? stream, mimeType ? { mimeType } : undefined)
+        const gate = new InterruptionGate()
         const samples = new Float32Array(1024)
-        const detector = new EndOfTurn()
+        const detector = new EndOfTurn(Boolean(monitor))
         const parts: Blob[] = []
         return await new Promise<Blob>((resolve, reject) => {
             const finish = () => {
@@ -108,27 +140,42 @@ export async function capture(
                 if (!parts.length || signal.aborted) reject(new AudioError('silent'))
                 else resolve(new Blob(parts, { type: recorder.mimeType || mimeType || parts[0].type }))
             }
-            recorder.start()
             signal.addEventListener('abort', cancel, { once: true })
-            const started = performance.now()
+            const opened = performance.now()
+            let recordingAt = opened
+            let recording = false
+            const start = () => {
+                recording = true
+                recordingAt = performance.now()
+                try { recorder.start() } catch { reject(new AudioError('failed')); return }
+                onReady(finish)
+            }
+            if (monitor) monitor.armed()
+            else start()
             timer = window.setInterval(() => {
-                const elapsed = performance.now() - started
-                if (elapsed >= 30000) { finish(); return }
+                if (signal.aborted) return
+                const now = performance.now()
+                const elapsed = now - recordingAt
+                if (recording && elapsed >= 30000) { finish(); return }
                 if (!analyser || context?.state !== 'running') return
                 analyser.getFloatTimeDomainData(samples)
                 let energy = 0
                 for (const s of samples) energy += s * s
                 const rms = Math.sqrt(energy / samples.length)
+                if (!recording) {
+                    if (!gate.sample(now - opened, rms)) return
+                    start()
+                }
                 onLevel(Math.min(1, rms * 10))
-                const next = detector.sample(elapsed, rms)
+                const next = detector.sample(now - recordingAt, rms)
                 if (next === 'silent') reject(new AudioError('silent'))
                 if (next !== 'listen') finish()
             }, 60)
-            onReady(finish)
         })
     } finally {
         clearInterval(timer)
         stream.getTracks().forEach(track => track.stop())
+        delayed?.getTracks().forEach(track => track.stop())
         if (context) void context.close().catch(() => {})
     }
 }

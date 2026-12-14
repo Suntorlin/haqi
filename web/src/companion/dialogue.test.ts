@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionSummary, TaskView } from '@/types/api'
-import { answer, FRESH_MS, localReply, normalizeSpeech, route, type Topic } from './dialogue'
+import { answer, explainSource, present, FRESH_MS, localReply, normalizeSpeech, route, type Topic } from './dialogue'
 import { readWork, type ReadPort } from './haqi'
 
 const session: SessionSummary = {
@@ -126,5 +126,23 @@ describe('conversation port', () => {
         expect(third.turn?.answer.evidence[0].key).toBe('check:1')
         expect(api.getTask).toHaveBeenCalledTimes(2)
         expect((await ask(third.topic, '回到会话列表')).topic?.scope.kind).toBe('overview')
+    })
+})
+
+describe('evidence follow-up', () => {
+    it('explains an earlier receipt without changing its timestamp or speaking the record', () => {
+        const prior = present('数字员工', { text: '三位。', receipt: {
+            callId: 'exam', at: 900, area: 'people', operation: 'list', title: '数字员工', outcome: 'read', via: 'shortcut',
+            rows: [{ label: '不应念出的名字', detail: '在岗' }]
+        } }, 1000)
+        const view = explainSource('你怎么知道的？', prior, 2000)
+        expect(view?.answer.text).toContain('没有重新查询')
+        expect(view?.answer.text).not.toContain('不应念出的名字')
+        expect(view?.answer.expand).toBe(true)
+        expect(view?.receipt).toBe(prior.receipt)
+        expect(view?.checked).toBe(prior.checked)
+        expect(explainSource('依据呢？', view, 1000 + FRESH_MS)).toBeUndefined()
+        expect(explainSource('真的提交了吗？', present('你好', { text: '早' }))?.answer.text).toContain('没有查询')
+        expect(explainSource('为什么？', present('你好', { text: '早' }))).toBeUndefined()
     })
 })

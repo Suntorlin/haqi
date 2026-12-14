@@ -47,6 +47,39 @@ describe('on-device conversation', () => {
         }
         expect(data).toHaveLength(0)
     })
+    it('keeps the policy, selection and decision envelope server-owned', async () => {
+        const confirmation = crypto.randomUUID()
+        for (const invalid of [
+            { ...input, policy: { write: true } }, { ...input, menu: 'pause' }, { ...input, directory: 'tasks' },
+            { ...input, context: { sessionId: '../employees' } }, { ...input, context: { owner: 'test' } },
+            { ...input, confirmation, decision: 'apply' }, { confirmation, decision: 'apply', id: 'different' }
+        ]) {
+            expect((await companionResponse(request(invalid), path)).status).toBe(400)
+        }
+        expect((await companionResponse(request({ confirmation, decision: 'apply' }), path)).status).toBe(403)
+        expect(data).toHaveLength(0)
+    })
+    it('sends only the selected menu and speech, without history, ids, confirmation, or credentials', async () => {
+        response = JSON.stringify({ text: JSON.stringify({ action: 'pause' }) })
+        const dispatches: string[] = []
+        const context = { sessionId: 'not-a-prompt', cursor: crypto.randomUUID(), timezone: 'Asia/Tokyo' }
+        const res = await companionResponse(request({ ...input, context, question: '暂停第一位员工' }), path, {
+            owner: 'test-only-owner', policy: { write: false, transcript: false },
+            dispatch: async (path) => {
+                dispatches.push(path)
+                return Response.json({ employees: [] })
+            }
+        })
+        expect(res.status).toBe(200)
+        expect(dispatches).toEqual(['/api/employees'])
+        expect(data).toHaveLength(1)
+        const packet = JSON.parse(data[0])
+        expect(packet.menu).toContain('pause')
+        expect(packet.menu).not.toContain('create')
+        expect(packet.history).toEqual([])
+        expect(data[0]).not.toContain(context.cursor)
+        expect(data[0]).not.toMatch(/not-a-prompt|test-only-owner|private-test|Bearer|Asia|\/api\//)
+    })
     it('never substitutes a work result for an unavailable model or returns internal reasoning', async () => {
         expect((await companionResponse(request(input), '')).status).toBe(503)
         response = '{"text":"<think>not for speech</think>answer"}'

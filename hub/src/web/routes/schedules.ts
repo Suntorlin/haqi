@@ -87,7 +87,16 @@ export function createScheduleRoutes(getSyncEngine: () => SyncEngine | null): Ho
         if (ctx instanceof Response) return ctx
         const parsed = ScheduledTaskPatchSchema.safeParse(await c.req.json().catch(() => null))
         if (!parsed.success) return c.json({ error: firstIssue(parsed.error) }, 400)
-        return run(c, () => ({ schedule: ctx.schedules.update(c.get('namespace'), c.req.param('id'), parsed.data) }))
+        return run(c, () => {
+            const scope = c.get('namespace')
+            const id = c.req.param('id')
+            const expected = c.req.header('if-match')
+            // Compare and update synchronously in the Hub, after parsing the request.
+            if (expected !== undefined && expected !== '"' + ctx.schedules.get(scope, id).schedule.updatedAt + '"') {
+                throw new ScheduleError('The record changed. Read it again.', 412)
+            }
+            return { schedule: ctx.schedules.update(scope, id, parsed.data) }
+        })
     })
 
     app.delete('/schedules/:id', (c) => {

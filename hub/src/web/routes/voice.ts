@@ -1,4 +1,6 @@
 import { Hono } from 'hono'
+import { createHash } from 'node:crypto'
+import type { Workspace } from '../../companion/workspace'
 import { companionResponse } from './companionChat'
 import { z } from 'zod'
 import type { WebAppEnv } from '../middleware/auth'
@@ -140,7 +142,7 @@ async function getOrCreateAgentId(apiKey: string): Promise<string | null> {
     return agentId
 }
 
-export function createVoiceRoutes(): Hono<WebAppEnv> {
+export function createVoiceRoutes(internal?: Workspace['dispatch']): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
 
     // Get ElevenLabs ConvAI conversation token
@@ -234,7 +236,23 @@ export function createVoiceRoutes(): Hono<WebAppEnv> {
         }
     })
 
-    app.post('/voice/companion', c => companionResponse(c.req.raw))
+    app.post('/voice/companion', c => {
+        if (!internal) return companionResponse(c.req.raw)
+        const authorization = c.req.header('authorization')
+        if (!authorization) return c.json({ error: 'Sign in first' }, 401)
+        return companionResponse(c.req.raw, undefined, {
+            owner: createHash('sha256').update(authorization).digest('hex'),
+            policy: {
+                write: process.env.HAQI_COMPANION_WRITES === '1',
+                transcript: process.env.HAQI_COMPANION_TRANSCRIPTS === '1'
+            },
+            dispatch: (path, init) => {
+                const headers = new Headers(init.headers)
+                headers.set('authorization', authorization)
+                return internal(path, { ...init, headers })
+            }
+        })
+    })
 
     // Local dictation: is the speech-to-text service up?
     app.get('/voice/dictation', async (c) => {

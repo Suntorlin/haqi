@@ -189,7 +189,16 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
         if (ctx instanceof Response) return ctx
         const parsed = EmployeePatchSchema.safeParse(await c.req.json().catch(() => null))
         if (!parsed.success) return c.json({ error: firstIssue(parsed.error) }, 400)
-        return run(c, () => ({ employee: ctx.employees.update(c.get('namespace'), c.req.param('id'), parsed.data) }))
+        return run(c, () => {
+            const scope = c.get('namespace')
+            const id = c.req.param('id')
+            const expected = c.req.header('if-match')
+            // Compare and update synchronously in the Hub, after parsing the request.
+            if (expected !== undefined && expected !== '"' + ctx.employees.get(scope, id).updatedAt + '"') {
+                throw new EmployeeError('The record changed. Read it again.', 412)
+            }
+            return { employee: ctx.employees.update(scope, id, parsed.data) }
+        })
     })
 
     app.delete('/employees/:id', (c) => {

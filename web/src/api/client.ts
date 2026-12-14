@@ -1,3 +1,4 @@
+import type { CompanionContext, CompanionDecision, CompanionReply } from '@hapi/protocol'
 import type { ClaudeAccountSelection, ClaudeAccountPoolView } from '@hapi/protocol/schemas'
 import type {
     AttachmentMetadata,
@@ -1534,10 +1535,17 @@ export class ApiClient {
         question: string,
         history: { question: string; reply: string }[],
         signal: AbortSignal,
-        audio: 'voice' | 'text' | 'muted'
-    ): Promise<{ text: string }> {
+        audio: 'voice' | 'text' | 'muted',
+        context?: CompanionContext
+    ): Promise<CompanionReply> {
         return await this.request('/api/voice/companion', {
-            method: 'POST', body: JSON.stringify({ question, history, audio }), signal
+            method: 'POST', body: JSON.stringify({ question, history, audio, context }), signal
+        })
+    }
+
+    async resolveCompanion(input: CompanionDecision, signal: AbortSignal): Promise<CompanionReply> {
+        return await this.request('/api/voice/companion', {
+            method: 'POST', body: JSON.stringify(input), signal
         })
     }
 

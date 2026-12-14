@@ -156,7 +156,7 @@ function createWebApp(options: {
     app.route('/api', createMachinesRoutes(options.getSyncEngine))
     app.route('/api', createGitRoutes(options.getSyncEngine))
     app.route('/api', createPushRoutes(options.store, options.vapidPublicKey))
-    app.route('/api', createVoiceRoutes())
+    app.route('/api', createVoiceRoutes(async (path, init) => app.request(path, init)))
     app.route('/api', createUsageRoutes())
     app.route('/api', createGroupsRoutes(options.getSyncEngine))
     app.route('/api', createReviewLoopsRoutes(options.getSyncEngine))

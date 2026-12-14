@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { capture, chineseVoice, EndOfTurn, speak } from './audio'
+import { capture, chineseVoice, EndOfTurn, InterruptionGate, speak } from './audio'
 
 const zh: SpeechSynthesisVoice = { name: 'Tingting', localService: true, lang: 'zh-CN', default: false, voiceURI: 'local' }
 afterEach(() => {
@@ -57,4 +57,13 @@ describe('companion audio boundary', () => {
         await pending
         expect(start).not.toHaveBeenCalled()
     })
+})
+
+it('keeps the recorder closed for single clicks, opening noise and short bursts', () => {
+    const gate = new InterruptionGate()
+    for (const elapsed of [0, 60, 120, 180, 240]) expect(gate.sample(elapsed, 0.2)).toBe(false)
+    expect(gate.sample(300, 0.9)).toBe(false)
+    expect(gate.sample(360, 0.003)).toBe(false)
+    for (const elapsed of [420, 480, 540]) expect(gate.sample(elapsed, 0.045)).toBe(false)
+    expect(gate.sample(600, 0.045)).toBe(true)
 })
