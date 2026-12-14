@@ -1,3 +1,4 @@
+import { VoiceCompanion } from '@/companion/VoiceCompanion'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getPermissionModeTone, isPermissionModeAllowedForFlavor, isQuestionRequestTool } from '@hapi/protocol'
@@ -538,6 +539,7 @@ export function SessionHeader(props: {
                     titleLabel={t('mobile.chat.info')}
                     actions={(
                         <>
+                            <VoiceCompanion api={api} scope={{ kind: 'session', id: session.id }} title={title} compact />
                             {props.onViewFiles ? (
                                 <IconButton size="sm" label={t('mobile.chat.files')} onClick={props.onViewFiles}>
                                     <FileIcon className="h-[19px] w-[19px]" />
@@ -581,6 +583,7 @@ export function SessionHeader(props: {
                 onTitleClick={() => setInfoOpen(true)}
                 actions={(
                     <>
+                        <VoiceCompanion api={api} scope={{ kind: 'session', id: session.id }} title={title} />
                         {props.onOpenTurns ? (
                             <IconButton label={t('mobile.chat.turns')} onClick={props.onOpenTurns} className="text-[var(--social-fg)]">
                                 <QueueListIcon className="h-6 w-6" />

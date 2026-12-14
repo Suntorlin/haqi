@@ -1,3 +1,4 @@
+import { VoiceCompanion } from '@/companion/VoiceCompanion'
 import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { ScrollRow } from '@/components/ui/ScrollRow'
@@ -620,6 +621,7 @@ function SessionsPage() {
 
     const listActions = (
         <>
+            <VoiceCompanion api={api} scope={{ kind: 'overview' }} />
             {/* W21: 24px like the other secondary header buttons; muted while not grouped, body ink while grouped by project. */}
             <IconButton
                 className={mobileListMode === 'recent' ? 'text-[var(--social-fg-muted)]' : 'text-[var(--social-fg)]'}
