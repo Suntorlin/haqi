@@ -36,7 +36,7 @@ export const SCHEDULE_TICK_MS = 30_000
 export const ACCOUNT_NOTE = '换过账号'
 
 export class ScheduleError extends Error {
-    constructor(message: string, readonly status: 400 | 404 | 409 = 400) {
+    constructor(message: string, readonly status: 400 | 404 | 409 | 412 = 400) {
         super(message)
     }
 }

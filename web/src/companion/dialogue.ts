@@ -1,3 +1,5 @@
+import { companionArea, type CompanionReceipt, type CompanionReply } from '@hapi/protocol'
+
 /** The dialogue layer has no network, microphone, employee tools or approval port. */
 export type Scope = { kind: 'overview' } | { kind: 'tasks' } | { kind: 'session' | 'task'; id: string }
 export type Fact = {
@@ -41,7 +43,7 @@ export function localReply(question: string): string | undefined {
     const q = question.replace(/[，。？！,?!\s]/g, '')
     if (/^(停|停止|暂停|等等|停一下|先别说了|别讲了|安静)$/.test(q)) return ''
     if (/^(好[的啊]?|嗯+|可以|同意|行|通过|你看着办|确认|批准|发吧|发布|上线)$|(?:替我|帮我|请你|给我).{0,5}(?:发给|发送|提交|执行|发布|上线|部署|取消|转账|创建任务|重启|修改任务|代签)|批准|代选|取消任务|直接发|执行命令|删除任务|发消息|提醒我|通知我|帮忙发/.test(q)) {
-        return '我只查进度，没有执行操作。需要处理时，请回到原页面。'
+        return '没有执行操作。需要提交时，请核对屏幕上的具体变更。'
     }
     if (/(昨天|上周|前天|历史)/.test(q) && /会话|任务|工作|进度|验收|待办/.test(q)) return '我只能核对现在的状态，不能确认过去的进度。'
     return undefined
@@ -177,10 +179,51 @@ export function answer(snapshot: Snapshot, question: string, previous: Context |
     return { text, focus, evidence, expand: follow || focus === 'actions' }
 }
 
-export type Turn = { chat?: boolean; subject?: string; question: string; answer: Answer; checked?: number }
+export type Turn = { receipt?: CompanionReceipt; chat?: boolean; subject?: string; question: string; answer: Answer; checked?: number }
 
 export type Exchange = { question: string; reply: string }
-type Chat = (question: string, signal: AbortSignal) => Promise<string>
+type Chat = (question: string, signal: AbortSignal) => Promise<CompanionReply>
+
+export function present(question: string, result: CompanionReply, now = Date.now()): Turn {
+    const text = result.text.trim()
+    if (!text) throw Error('Empty reply')
+    const receipt = result.receipt
+    if (!receipt) return { chat: true, question, answer: { text, focus: 'progress', evidence: [] } }
+    const evidence = receipt.rows.map((row, i): Fact => ({
+        key: receipt.callId + ':' + i, label: row.label, kind: 'note', evidence: row.detail
+    }))
+    return {
+        question, receipt, checked: now, subject: receipt.source === 'Mate' ? 'Mate · ' + receipt.title : receipt.title,
+        answer: { text, focus: 'progress', evidence, expand: receipt.outcome !== 'catalog' && evidence.length <= 6 }
+    }
+}
+
+/** Explain the source of a previous result, without extending its TTL, generating new
+ * evidence, re-submitting it or allowing names/messages to leak into the voice channel. */
+export function explainSource(question: string, previous?: Turn, now = Date.now()): Turn | undefined {
+    const q = question.trim().replace(/[\s，。！？、,?!]/g, '')
+    if (!/^(?:那|这|刚才|你|这个|这次|上次|你刚才|请问)*(?:为什么(?:这么说)?|怎么知道的|有什么依据|依据(?:是)?什么|依据(?:呢)?|证据(?:呢)?|看(?:看)?依据|是真的(?:吗)?|是真的吗|真(?:的)?(?:执行|提交|修改|改|创建|查过|查到)了?吗|是(?:模拟|mock)的吗|数据从哪来(?:的)?)$/i.test(q)) return
+    if (!previous || previous.receipt?.confirmation) return
+    if (previous.chat) {
+        if (/为什么/.test(q)) return
+        return { question, answer: { text: '上一句是本机模型的回答，没有查询工作记录。', focus: 'progress', evidence: [] } }
+    }
+    const receipt = previous.receipt
+    if (!receipt || !previous.checked || now < previous.checked || now - previous.checked >= FRESH_MS) return
+    const text = {
+        verified: '提交后，我重新读取了同一条记录。屏幕上有核对结果和记录尾号。',
+        read: '上一句来自 ' + (receipt.source ?? 'HAQI') + ' 的查询结果。屏幕上的时间是上次查询时间，我没有重新查询。',
+        draft: '上一句只是草案。没有提交，也没有执行回执。',
+        catalog: '我依据这个入口开放的能力回答，没有执行操作。',
+        clarify: '我没能确认你的要求，没有执行操作。',
+        blocked: '上一步没有执行。',
+        failed: '上次查询没有得到可以核对的结果。',
+        unknown: '上次提交后没能核对结果。请查原记录，不要重复提交。',
+        confirm: ''
+    }[receipt.outcome]
+    if (!text) return
+    return { ...previous, question, answer: { ...previous.answer, text, expand: true } }
+}
 
 /** Only deterministic work questions and references to an actual list may touch HAQI.
  * In particular, "哪个" and "运行" in an open question are not workspace requests. */
@@ -204,24 +247,24 @@ export async function converse(
     read: (scope: Scope) => Promise<Snapshot>,
     signal: AbortSignal,
     clock = Date.now,
-    chat?: Chat
+    chat?: Chat,
+    hasList = false
 ): Promise<{ turn: Turn | null; topic: Topic | null }> {
     signal.throwIfAborted()
+    const area = companionArea(question)
+    const useDesk = chat && (area || (hasList && /第.{1,3}(个|项|位|条)|^(暂停|恢复|看看|哪个|哪些|还有谁)/.test(question)))
     const local = localReply(question)
-    if (local !== undefined) {
+    // A standalone "stop" always silences the speaker, even with a live employee list.
+    if (local === '' || (!useDesk && local !== undefined)) {
         return {
             turn: local ? { question, answer: { text: local, focus: 'progress', evidence: [] } } : null,
             topic: previous
         }
     }
-    if (chat && !wantsWork(question, previous, clock())) {
-        const text = (await chat(question, signal)).trim()
+    if (chat && (useDesk || !wantsWork(question, previous, clock()))) {
+        const response = await chat(question, signal)
         signal.throwIfAborted()
-        if (!text) throw Error('Empty reply')
-        return {
-            turn: { chat: true, question, answer: { text, focus: 'progress', evidence: [] } },
-            topic: null
-        }
+        return { turn: present(question, response, clock()), topic: null }
     }
     const next = route(home, previous, question, clock())
     const snapshot = await read(next.scope)

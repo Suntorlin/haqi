@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { ApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/Chip'
@@ -9,13 +9,11 @@ import { Switch } from '@/components/ui/Switch'
 import { TextField } from '@/components/ui/TextField'
 import { CloseIcon, MicIcon, MicWaveIcon, SpeakerIcon, StopSquareIcon } from '@/components/mobile/icons'
 import { useTranslation } from '@/lib/use-translation'
-import { AudioError, capture, HOTWORDS, speak } from './audio'
-import { converse, FRESH_MS, keyFor, normalizeSpeech, type Exchange, type Topic, type Scope, type Turn } from './dialogue'
-import { readWork } from './haqi'
-import { H01, H01Icon, type H01Mode } from './H01'
+import { keyFor, type Scope, type Turn } from './dialogue'
+import { CompanionSession, type VoicePort } from './session'
+import { H01, H01Icon } from './H01'
 
 type Props = { api: ApiClient | null; scope: Scope; compact?: boolean; title?: string }
-type Stage = 'idle' | 'starting' | 'listening' | 'transcribing' | 'checking' | 'chatting' | 'speaking'
 
 export function VoiceCompanion(props: Props) {
     const { t } = useTranslation()
@@ -42,187 +40,49 @@ export function VoiceCompanion(props: Props) {
     )
 }
 
-type VoicePort = Pick<ApiClient, 'getTasks' | 'getSessions' | 'getTask' | 'getSession' | 'transcribeAudio' | 'getDictationStatus' | 'askCompanion'>
 export function VoiceRoom({ api, scope, title, close, standalone }: {
     api: VoicePort; scope: Scope; title?: string; close: () => void; standalone?: boolean
 }) {
     const { t } = useTranslation()
-    const [stage, setStage] = useState<Stage>('idle')
-    const [turn, setTurn] = useState<Turn>()
+    const room = useMemo(() => new CompanionSession(api, scope), [api, keyFor(scope)])
+    const { stage, mode, turn, transcript, issue, loop, barge, armed, readAloud, voicing, level } =
+        useSyncExternalStore(room.subscribe, room.snapshot)
     const [draft, setDraft] = useState('')
-    const [transcript, setTranscript] = useState('')
-    const [issue, setIssue] = useState('')
     const [expanded, setExpanded] = useState(false)
-    const [loop, setLoop] = useState(false)
-    const [readAloud, setReadAloud] = useState(true)
-    const [voicing, setVoicing] = useState(false)
-    const [level, setLevel] = useState(0)
-    const active = useRef<AbortController | null>(null)
-    const finish = useRef<(() => void) | null>(null)
-    const memory = useRef<Topic | null>(null)
-    const exchanges = useRef<Exchange[]>([])
-    const lastChat = useRef(0)
-    const continuous = useRef(false)
-    const sound = useRef(true)
-
-    function stop() {
-        active.current?.abort()
-        active.current = null
-        finish.current = null
-        setLevel(0)
-        setVoicing(false)
-        setStage('idle')
-        setTranscript('')
-    }
+    const stop = room.interrupt
+    const run = (typed?: string, replay?: Turn) => room.run(typed, replay)
 
     useEffect(() => {
-        stop()
-        setTurn(undefined)
         setDraft('')
         window.speechSynthesis?.getVoices()
-        const hidden = () => { if (document.hidden) stop() }
+        const hide = () => room.reset()
+        const hidden = () => { if (document.hidden) hide() }
+        const offline = () => room.reset(true)
         document.addEventListener('visibilitychange', hidden)
-        window.addEventListener('pagehide', stop)
-        const offline = () => {
-            stop()
-            setTurn(undefined)
-            memory.current = null
-            exchanges.current = []
-            setIssue(t('companion.failed'))
-        }
+        window.addEventListener('pagehide', hide)
         window.addEventListener('offline', offline)
         return () => {
             document.removeEventListener('visibilitychange', hidden)
-            window.removeEventListener('pagehide', stop)
+            window.removeEventListener('pagehide', hide)
             window.removeEventListener('offline', offline)
-            active.current?.abort()
-            memory.current = null
-            exchanges.current = []
+            room.reset()
         }
-    }, [api, t])
-
-    useEffect(() => {
-        if (turn?.chat) {
-            const clear = setTimeout(() => {
-                exchanges.current = []
-                setTurn(undefined)
-            }, 300_000)
-            return () => clearTimeout(clear)
-        }
-        if (turn?.checked === undefined) return
-        const timer = setTimeout(() => {
-            setTurn(undefined)
-            memory.current = null
-            exchanges.current = []
-            if (!active.current) setIssue(t('companion.stale'))
-        }, Math.max(0, turn.checked + FRESH_MS - Date.now()))
-        return () => clearTimeout(timer)
-    }, [turn, t])
-
-    async function run(typed?: string, replay?: Turn) {
-        stop()
-        const controller = new AbortController()
-        const { signal } = controller
-        active.current = controller
-        setIssue('')
-        let deadline: number | undefined
-        let again = false
-        let waitingForModel = false
-        const timed = (ms: number) => {
-            clearTimeout(deadline)
-            deadline = window.setTimeout(() => {
-                if (signal.aborted) return
-                stop()
-                setIssue(t('companion.timeout'))
-            }, ms)
-        }
-        try {
-            let result = replay
-            if (!result) {
-                let question = typed?.trim()
-                if (!question) {
-                    setStage('starting')
-                    timed(15000)
-                    if (!(await api.getDictationStatus()).available) throw new AudioError('unsupported')
-                    signal.throwIfAborted()
-                    const blob = await capture(signal, done => {
-                        finish.current = done
-                        setStage('listening')
-                        timed(33000)
-                    }, setLevel)
-                    signal.throwIfAborted()
-                    finish.current = null
-                    setLevel(0)
-                    setStage('transcribing')
-                    timed(20000)
-                    const data = await api.transcribeAudio(blob, { hotwords: HOTWORDS, signal })
-                    signal.throwIfAborted()
-                    question = normalizeSpeech(data.text)
-                    if (!question) throw new AudioError('silent')
-                }
-                setTurn(undefined)
-                setExpanded(false)
-                setTranscript(question)
-                setStage('checking')
-                timed(10000)
-                const { turn: reply, topic } = await converse(scope, memory.current, question, s => readWork(api, s),
-                    signal, Date.now, async (q, requestSignal) => {
-                        waitingForModel = true
-                        setStage('chatting')
-                        timed(22000)
-                        if (Date.now() - lastChat.current > 300_000) exchanges.current = []
-                        const audio = !sound.current ? 'muted' : typed === undefined ? 'voice' : 'text'
-                        const result = await api.askCompanion(q, exchanges.current, requestSignal, audio)
-                        return result.text
-                    })
-                signal.throwIfAborted()
-                memory.current = topic
-                if (!reply) return
-                result = reply
-                waitingForModel = false
-                if (reply.chat) {
-                    exchanges.current = [...exchanges.current, { question, reply: reply.answer.text }].slice(-4)
-                    lastChat.current = Date.now()
-                } else {
-                    exchanges.current = []
-                }
-                setExpanded(Boolean(reply.answer.expand))
-                setTurn(result)
-            }
-            clearTimeout(deadline)
-            if (result.checked !== undefined && Date.now() >= result.checked + FRESH_MS) {
-                setTurn(undefined)
-                setIssue(t('companion.stale'))
-                return
-            }
-            if (replay || (typed === undefined && sound.current)) {
-                setStage('speaking')
-                await speak(result.answer.text, signal, () => setVoicing(true))
-                again = !replay && continuous.current && Boolean(result.checked || result.chat) && !document.hidden
-            }
-        } catch (error) {
-            if (!signal.aborted) setIssue(t('companion.' + (error instanceof AudioError ? error.issue : waitingForModel ? 'noModel' : 'failed')))
-        } finally {
-            clearTimeout(deadline)
-            if (!signal.aborted) {
-                stop()
-                if (again) void run()
-            }
-        }
-    }
+    }, [room])
+    useEffect(() => { setExpanded(Boolean(turn?.answer.expand)) }, [turn])
 
     const listening = stage === 'listening'
     const speaking = stage === 'speaking'
     const busy = stage !== 'idle'
-    const mode: H01Mode = listening ? 'listening' : speaking && voicing ? 'speaking'
-        : busy ? 'thinking' : issue ? 'unavailable' : 'idle'
+    const receipt = turn?.receipt
+    const proposing = Boolean(receipt?.confirmation)
     const subject = turn?.chat || stage === 'chatting' ? t('companion.model') :
         turn?.subject || title || t('companion.' + scope.kind)
-    const currentScope = memory.current?.scope.kind ?? scope.kind
-    const prompts = turn?.chat ? ['展开讲讲', '说简单点', '哪些会话在工作'] : turn?.answer.focus === 'clarify'
+    const currentScope = room.scope.kind
+    const prompts = receipt ? ['依据呢？', '数字员工', '定时任务', '你能做什么？'] : !turn && scope.kind === 'overview' ? ['现在怎么样？', '要我做什么？', '数字员工', '定时任务', '你能做什么？']
+        : turn?.chat ? ['展开讲讲', '说简单点', '哪些会话在工作'] : turn?.answer.focus === 'clarify'
         ? [currentScope === 'task' ? '验收结果' : currentScope === 'overview' ? '哪些会话在工作' : '整个会话进度', '要我处理什么']
         : turn ? ['为什么？', '不是这个', '要我做什么？'] : ['现在怎么样？', '要我做什么？']
-    if (scope.kind === 'overview') {
+    if (scope.kind === 'overview' && !receipt) {
         if (currentScope !== 'overview') prompts.push('回到会话列表')
         if (currentScope === 'overview' || currentScope === 'task') prompts.push('任务列表')
     }
@@ -230,6 +90,7 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
 
     const Title = standalone ? 'h1' : DialogTitle
     const Description = standalone ? 'p' : DialogDescription
+    const evidence = turn?.answer.evidence ?? []
     const content = (
         <>
             <div className="flex items-center justify-between gap-2">
@@ -238,9 +99,11 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
             </div>
             <Description className="sr-only">{t('companion.privacy')}</Description>
             <div className="flex shrink-0 grow flex-col items-center justify-center gap-1">
-                <H01 mode={mode} level={level} large={standalone} />
+                <H01 mode={mode} level={level} large={standalone && !receipt} compact={Boolean(receipt && expanded)} />
                 <div role="status" className="text-footnote text-[var(--social-fg-muted)]">
-                    {t(speaking && !voicing ? 'companion.preparing' :
+                    {t(armed ? 'companion.armed' : speaking && !voicing ? 'companion.preparing' :
+                        !busy && turn?.chat ? 'companion.modelOnly' : !busy && receipt?.outcome === 'verified' ? 'companion.source.checked' :
+                        !busy && receipt ? 'companion.source.' + receipt.via : !busy && turn?.checked ? 'companion.source.work' :
                         !busy && !readAloud ? 'companion.muted' : 'companion.' + stage)}
                 </div>
                 {standalone && !turn && !issue && !busy ? (
@@ -257,44 +120,64 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
                     </IconButton>
                 </div>
             ) : null}
-            {issue ? <StatusText tone="caution" className="text-footnote">{issue}</StatusText> : null}
-            <div className="flex shrink-0 gap-2">
-                <Button className="flex-1" variant="default"
-                    onClick={() => listening ? finish.current?.() : busy && !speaking ? stop() : void run()}>
+            {issue ? <StatusText tone="caution" className="text-footnote">{t('companion.' + issue)}</StatusText> : null}
+            {receipt ? <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 text-footnote text-[var(--social-fg-muted)]">
+                    <span data-outcome={receipt.outcome}>{t(receipt.source === 'Mate' && receipt.outcome === 'read' ? 'companion.mateRead' : 'companion.outcome.' + receipt.outcome)} · {new Date(receipt.at).toLocaleTimeString()}</span>
+                    {evidence.length > 0 && !proposing ? <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>
+                        {t(expanded ? 'companion.hide' : 'companion.show')}
+                    </Button> : null}
+                </div>
+                {evidence.length && (expanded || proposing) ? (
+                    <ol className={'space-y-2 rounded-tile bg-[var(--social-muted)] p-3' + (proposing ? '' : ' max-h-48 overflow-y-auto')}>
+                        {evidence.map((row, i) => <li key={row.key} className={'break-words text-body' + (row.evidence.length < 22 && row.label.length < 18 ? ' flex flex-wrap justify-between gap-x-2' : '')}>
+                            <div className="font-medium">{receipt.outcome === 'read' ? (i + 1) + '. ' : ''}{row.label}</div>
+                            <div className="text-footnote text-[var(--social-fg-muted)]">{row.evidence}</div>
+                        </li>)}
+                    </ol>
+                ) : null}
+            </div> : null}
+            {proposing ? (
+                <div className="flex gap-2">
+                    <Button variant="secondary" className="flex-1" onClick={() => void room.decide('cancel')}>{t('companion.decline')}</Button>
+                    <Button className="flex-1" onClick={() => void room.decide('apply')}>{t('companion.apply')}</Button>
+                </div>
+            ) : <div className="flex shrink-0 gap-2">
+                <Button className="flex-1" variant="default" disabled={stage === 'submitting'}
+                    onClick={() => listening ? room.finishSpeaking() : busy && !speaking ? stop() : void run()}>
                     {listening || (busy && !speaking) ? <StopSquareIcon className="h-5 w-5" /> : <MicIcon className="h-5 w-5" />}
-                    {t(listening ? 'companion.finish' : speaking ? 'companion.interrupt' : busy ? 'companion.cancel' : 'companion.start')}
+                    {t(stage === 'submitting' ? 'companion.submitting' : listening ? 'companion.finish' : speaking ? 'companion.interrupt' : busy ? 'companion.cancel' : 'companion.start')}
                 </Button>
                 {listening ? <Button variant="ghost" onClick={stop}>{t('companion.cancel')}</Button> : null}
-            </div>
+            </div>}
             <div className="flex shrink-0 flex-wrap items-center justify-around gap-x-3 gap-y-1 text-footnote">
                 <div className="flex items-center gap-2">{t('companion.speak')}
-                    <Switch ariaLabel={t('companion.speak')} checked={readAloud} onCheckedChange={v => {
-                        sound.current = v
-                        setReadAloud(v)
-                        if (!v) { continuous.current = false; setLoop(false); if (speaking) stop() }
-                    }} />
+                    <Switch ariaLabel={t('companion.speak')} checked={readAloud} onCheckedChange={v => room.setSound(v)} />
                 </div>
                 <div className="flex items-center gap-2">{t('companion.loop')}
                     <Switch ariaLabel={t('companion.loop')} checked={loop} disabled={!readAloud}
-                        onCheckedChange={v => { continuous.current = v; setLoop(v) }} />
+                        onCheckedChange={v => room.setLoop(v)} />
                 </div>
+                {loop && !proposing ? <div className="flex items-center gap-2">{t('companion.barge')}
+                    <Switch ariaLabel={t('companion.barge')} checked={barge} onCheckedChange={v => room.setBarge(v)} />
+                </div> : null}
             </div>
-            <div className="flex flex-wrap justify-center gap-x-2 gap-y-3 py-1.5">
+            {!proposing ? <div className="flex flex-wrap justify-center gap-x-2 gap-y-3 py-1.5">
                 {prompts.map(q => <Chip key={q} disabled={busy && !speaking} onClick={() => void run(q)}>{q}</Chip>)}
-            </div>
+            </div> : null}
             <form className="flex items-center gap-2" onSubmit={e => {
                 e.stopPropagation()
                 e.preventDefault()
-                if (!draft.trim()) return
+                if (!draft.trim() || stage === 'submitting') return
                 void run(draft)
                 setDraft('')
             }}>
                 <TextField wrapperClassName="flex-1" variant="pill" value={draft} autoComplete="off" maxLength={200}
                     onChange={e => setDraft(e.target.value)} aria-label={t('companion.type')} placeholder={t('companion.type')} />
-                <Button type="submit" disabled={!draft.trim()} variant="ghost">{t('companion.ask')}</Button>
+                <Button type="submit" disabled={!draft.trim() || stage === 'submitting'} variant="ghost">{t('companion.ask')}</Button>
             </form>
-            <p className="text-caption text-[var(--social-fg-muted)]">{t(loop ? 'companion.continuous' : 'companion.privacy')}</p>
-            {turn?.checked && turn.answer.evidence.length ? (
+            <p className="text-caption text-[var(--social-fg-muted)]">{t(proposing ? 'companion.expiry' : barge ? 'companion.bargeTip' : loop ? 'companion.continuous' : 'companion.privacy')}</p>
+            {!receipt && turn?.checked && turn.answer.evidence.length ? (
                 <div className="border-t border-[var(--social-divider)]">
                     <Button variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
                         {t(expanded ? 'companion.hide' : 'companion.show')} · {new Date(turn.checked).toLocaleTimeString()}
@@ -319,7 +202,7 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
     if (standalone) {
         return (
             <main className="flex h-full flex-col overflow-y-auto bg-[var(--social-canvas)] sm:p-6">
-                <div className="mx-auto flex w-full max-w-md shrink-0 flex-col gap-4 bg-[var(--social-surface)] px-5 pt-[max(16px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] max-sm:min-h-full sm:my-auto sm:rounded-container sm:shadow-[var(--shadow-card)]">
+                <div className={'mx-auto flex w-full max-w-md shrink-0 flex-col bg-[var(--social-surface)] px-5 pt-[max(16px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] max-sm:min-h-full sm:my-auto sm:rounded-container sm:shadow-[var(--shadow-card)] ' + (receipt ? 'gap-3' : 'gap-4')}>
                     {content}
                 </div>
             </main>

@@ -1,3 +1,4 @@
+import type { CompanionReply, CompanionDecision } from '@hapi/protocol'
 import { Dialog } from '@/components/ui/dialog'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,7 +14,8 @@ vi.mock('./audio', async (importOriginal) => ({
 
 function setup(standalone = false) {
     const api = {
-        askCompanion: vi.fn(async (_question: string, _history: { question: string; reply: string }[], _signal: AbortSignal) => ({ text: '自然对话回答' })),
+        resolveCompanion: vi.fn(async (_input: CompanionDecision, _signal: AbortSignal): Promise<CompanionReply> => ({ text: '未提交' })),
+        askCompanion: vi.fn(async (_question: string, _history: { question: string; reply: string }[], _signal: AbortSignal): Promise<CompanionReply> => ({ text: '自然对话回答' })),
         getTasks: vi.fn(async () => ({ tasks: [] })),
         getSessions: vi.fn(async () => ({ sessions: [] })),
         getTask: vi.fn(async () => { throw Error() }),
@@ -209,5 +211,109 @@ describe('H01 open conversation', () => {
         expect(capture).toHaveBeenCalledTimes(2)
         expect(speak).toHaveBeenCalledOnce()
         expect(api.getSessions).not.toHaveBeenCalled()
+    })
+})
+
+describe('voice plus tools', () => {
+    const plan: CompanionReply = {
+        text: '需要确认。',
+        receipt: { area: 'tasks', title: '任务', operation: 'create', outcome: 'confirm', via: 'model',
+            callId: 'call-1', at: Date.now(), cursor: 'one', confirmation: 'one', rows: [{ label: '任务', detail: '核对报告' }] }
+    }
+
+    it('allows a spoken interruption only after opt-in and real playout; sends the already buffered utterance once', async () => {
+        const { api } = setup(true)
+        expect(screen.queryByRole('switch', { name: '语音插话' })).toBeNull()
+        fireEvent.click(screen.getByRole('switch', { name: '连续对话' }))
+        expect(screen.getByRole('switch', { name: '语音插话' })).toHaveAttribute('aria-checked', 'false')
+        fireEvent.click(screen.getByRole('switch', { name: '语音插话' }))
+        const clip = new Blob(['question two'])
+        let start!: () => void
+        let detect!: () => void
+        vi.mocked(speak).mockImplementationOnce(async (_text, signal, play) => {
+            start = play
+            await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve()))
+        })
+        vi.mocked(capture).mockResolvedValueOnce(new Blob(['one'])).mockImplementationOnce(async (_, ready, _meter, monitor) => {
+            monitor!.armed()
+            return new Promise(resolve => {
+                detect = () => { ready(() => {}); resolve(clip) }
+            })
+        })
+        api.transcribeAudio.mockResolvedValueOnce({ text: '现在怎么样' }).mockResolvedValueOnce({ text: '帮我创建任务，核对报告' })
+        api.askCompanion.mockResolvedValueOnce(plan)
+        click('开始说话')
+        await waitFor(() => expect(speak).toHaveBeenCalledOnce())
+        expect(capture).toHaveBeenCalledOnce()
+        act(start)
+        expect(await screen.findByText(/麦克风已开启/)).toBeVisible()
+        act(detect)
+        await screen.findByText('需要确认。')
+        expect(vi.mocked(speak).mock.calls[0][1].aborted).toBe(true)
+        expect(api.transcribeAudio.mock.calls.at(1)?.at(0)).toBe(clip)
+        expect(capture).toHaveBeenCalledTimes(2)
+        expect(api.resolveCompanion).not.toHaveBeenCalled()
+        expect(screen.getByText('核对报告')).toBeVisible()
+        expect(screen.queryByRole('button', { name: '开始说话' })).toBeNull()
+    })
+
+    it('only sends the opaque reference after a button press, not speech or the draft text', async () => {
+        const { api } = setup()
+        api.askCompanion.mockResolvedValueOnce(plan)
+        api.resolveCompanion.mockResolvedValueOnce({ text: '已回读。', receipt: { ...plan.receipt!, confirmation: undefined, outcome: 'verified' } })
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '帮我创建任务，核对报告' } })
+        click('提问')
+        await screen.findByText('需要确认。')
+        expect(api.resolveCompanion).not.toHaveBeenCalled()
+        click('确认提交')
+        await screen.findByText('已回读。')
+        expect(api.resolveCompanion).toHaveBeenCalledWith({ confirmation: 'one', decision: 'apply' }, expect.any(AbortSignal))
+        expect(api.resolveCompanion).toHaveBeenCalledOnce()
+        expect(screen.queryByRole('button', { name: '确认提交' })).toBeNull()
+    })
+
+    it('withdraws a proposal on a new question and never treats OK as permission', async () => {
+        const { api } = setup()
+        api.askCompanion.mockResolvedValueOnce(plan)
+        const field = screen.getByRole('textbox')
+        fireEvent.change(field, { target: { value: '帮我创建任务，核对报告' } })
+        click('提问')
+        await screen.findByText('需要确认。')
+        fireEvent.change(field, { target: { value: '好' } })
+        click('提问')
+        await screen.findByText(/没有执行操作/)
+        expect(api.resolveCompanion).toHaveBeenCalledWith({ confirmation: 'one', decision: 'cancel' }, expect.any(AbortSignal))
+        expect(api.resolveCompanion).toHaveBeenCalledOnce()
+    })
+
+    it('reads checked results from a voice proposal and explains the same receipt without a second submission', async () => {
+        const { api } = setup()
+        api.transcribeAudio.mockResolvedValueOnce({ text: '创建任务：核对报告' })
+        api.askCompanion.mockResolvedValueOnce(plan)
+        api.resolveCompanion.mockResolvedValueOnce({ text: '已核对结果。', receipt: {
+            ...plan.receipt!, confirmation: undefined, cursor: undefined, outcome: 'verified'
+        } })
+        click('开始说话')
+        await screen.findByText('需要确认。')
+        click('确认提交')
+        await screen.findByText('已核对结果。')
+        expect(vi.mocked(speak).mock.calls.map(args => args[0])).toEqual(['需要确认。', '已核对结果。'])
+        click('依据呢？')
+        await screen.findByText(/重新读取了同一条记录/)
+        expect(api.askCompanion).toHaveBeenCalledOnce()
+        expect(api.resolveCompanion).toHaveBeenCalledOnce()
+    })
+
+    it('preserves uncertainty on a lost decision response', async () => {
+        const { api } = setup()
+        api.askCompanion.mockResolvedValueOnce(plan)
+        api.resolveCompanion.mockRejectedValueOnce(new Error('no response'))
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '帮我创建任务，核对报告' } })
+        click('提问')
+        await screen.findByText('需要确认。')
+        click('确认提交')
+        await screen.findByText(/未能核实提交结果/)
+        expect(api.resolveCompanion).toHaveBeenCalledOnce()
+        expect(screen.queryByRole('button', { name: '确认提交' })).toBeNull()
     })
 })

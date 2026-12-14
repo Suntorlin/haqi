@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/lib/use-translation'
 import type { mountH01 } from './h01-stage'
 
-export type H01Mode = 'idle' | 'listening' | 'thinking' | 'speaking' | 'unavailable'
+export type H01Mode = import('./device').Mode
 export type H01Frame = {
     mode: H01Mode
     level: number
@@ -57,7 +57,7 @@ export function H01Icon({ mode = 'idle', level = 0, board, caption }: Partial<H0
     )
 }
 
-export function H01({ mode, level, large }: { mode: H01Mode; level: number; large?: boolean }) {
+export function H01({ mode, level, large, compact }: { mode: H01Mode; level: number; large?: boolean; compact?: boolean }) {
     const { t } = useTranslation()
     const [board, setBoard] = useState(false)
     const [ready, setReady] = useState(false)
@@ -99,7 +99,7 @@ export function H01({ mode, level, large }: { mode: H01Mode; level: number; larg
         <Button
             variant="ghost"
             className={'relative w-full touch-pan-y cursor-grab select-none p-0 hover:bg-transparent active:cursor-grabbing ' +
-                (large ? 'h-[clamp(172px,39dvh,336px)]' : 'h-[clamp(136px,24dvh,224px)]')}
+                (compact ? 'h-[clamp(116px,18dvh,188px)]' : large ? 'h-[clamp(172px,39dvh,336px)]' : 'h-[clamp(136px,24dvh,224px)]')}
             aria-label={t(board ? 'companion.face.show' : 'companion.face.status')}
             aria-pressed={board}
             title={t(ready ? 'companion.face.drag' : 'companion.face.status')}
