@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { companionResponse } from './companionChat'
 import { z } from 'zod'
 import type { WebAppEnv } from '../middleware/auth'
 import { configuration } from '../../configuration'
@@ -232,6 +233,8 @@ export function createVoiceRoutes(): Hono<WebAppEnv> {
             }, 500)
         }
     })
+
+    app.post('/voice/companion', c => companionResponse(c.req.raw))
 
     // Local dictation: is the speech-to-text service up?
     app.get('/voice/dictation', async (c) => {

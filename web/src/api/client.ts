@@ -1530,6 +1530,17 @@ export class ApiClient {
         })
     }
 
+    async askCompanion(
+        question: string,
+        history: { question: string; reply: string }[],
+        signal: AbortSignal,
+        audio: 'voice' | 'text' | 'muted'
+    ): Promise<{ text: string }> {
+        return await this.request('/api/voice/companion', {
+            method: 'POST', body: JSON.stringify({ question, history, audio }), signal
+        })
+    }
+
     async getDictationStatus(): Promise<{ available: boolean; model?: string; segmentSeconds?: number }> {
         return await this.request('/api/voice/dictation')
     }

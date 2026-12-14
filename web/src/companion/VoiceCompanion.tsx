@@ -10,12 +10,12 @@ import { TextField } from '@/components/ui/TextField'
 import { CloseIcon, MicIcon, MicWaveIcon, SpeakerIcon, StopSquareIcon } from '@/components/mobile/icons'
 import { useTranslation } from '@/lib/use-translation'
 import { AudioError, capture, HOTWORDS, speak } from './audio'
-import { converse, FRESH_MS, keyFor, normalizeSpeech, type Topic, type Scope, type Turn } from './dialogue'
+import { converse, FRESH_MS, keyFor, normalizeSpeech, type Exchange, type Topic, type Scope, type Turn } from './dialogue'
 import { readWork } from './haqi'
 import { H01, H01Icon, type H01Mode } from './H01'
 
 type Props = { api: ApiClient | null; scope: Scope; compact?: boolean; title?: string }
-type Stage = 'idle' | 'starting' | 'listening' | 'transcribing' | 'checking' | 'speaking'
+type Stage = 'idle' | 'starting' | 'listening' | 'transcribing' | 'checking' | 'chatting' | 'speaking'
 
 export function VoiceCompanion(props: Props) {
     const { t } = useTranslation()
@@ -42,7 +42,7 @@ export function VoiceCompanion(props: Props) {
     )
 }
 
-type VoicePort = Pick<ApiClient, 'getTasks' | 'getSessions' | 'getTask' | 'getSession' | 'transcribeAudio' | 'getDictationStatus'>
+type VoicePort = Pick<ApiClient, 'getTasks' | 'getSessions' | 'getTask' | 'getSession' | 'transcribeAudio' | 'getDictationStatus' | 'askCompanion'>
 export function VoiceRoom({ api, scope, title, close, standalone }: {
     api: VoicePort; scope: Scope; title?: string; close: () => void; standalone?: boolean
 }) {
@@ -60,6 +60,8 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
     const active = useRef<AbortController | null>(null)
     const finish = useRef<(() => void) | null>(null)
     const memory = useRef<Topic | null>(null)
+    const exchanges = useRef<Exchange[]>([])
+    const lastChat = useRef(0)
     const continuous = useRef(false)
     const sound = useRef(true)
 
@@ -85,6 +87,7 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
             stop()
             setTurn(undefined)
             memory.current = null
+            exchanges.current = []
             setIssue(t('companion.failed'))
         }
         window.addEventListener('offline', offline)
@@ -94,14 +97,23 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
             window.removeEventListener('offline', offline)
             active.current?.abort()
             memory.current = null
+            exchanges.current = []
         }
     }, [api, t])
 
     useEffect(() => {
+        if (turn?.chat) {
+            const clear = setTimeout(() => {
+                exchanges.current = []
+                setTurn(undefined)
+            }, 300_000)
+            return () => clearTimeout(clear)
+        }
         if (turn?.checked === undefined) return
         const timer = setTimeout(() => {
             setTurn(undefined)
             memory.current = null
+            exchanges.current = []
             if (!active.current) setIssue(t('companion.stale'))
         }, Math.max(0, turn.checked + FRESH_MS - Date.now()))
         return () => clearTimeout(timer)
@@ -115,6 +127,7 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
         setIssue('')
         let deadline: number | undefined
         let again = false
+        let waitingForModel = false
         const timed = (ms: number) => {
             clearTimeout(deadline)
             deadline = window.setTimeout(() => {
@@ -152,11 +165,27 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
                 setTranscript(question)
                 setStage('checking')
                 timed(10000)
-                const { turn: reply, topic } = await converse(scope, memory.current, question, s => readWork(api, s), signal)
+                const { turn: reply, topic } = await converse(scope, memory.current, question, s => readWork(api, s),
+                    signal, Date.now, async (q, requestSignal) => {
+                        waitingForModel = true
+                        setStage('chatting')
+                        timed(22000)
+                        if (Date.now() - lastChat.current > 300_000) exchanges.current = []
+                        const audio = !sound.current ? 'muted' : typed === undefined ? 'voice' : 'text'
+                        const result = await api.askCompanion(q, exchanges.current, requestSignal, audio)
+                        return result.text
+                    })
                 signal.throwIfAborted()
                 memory.current = topic
                 if (!reply) return
                 result = reply
+                waitingForModel = false
+                if (reply.chat) {
+                    exchanges.current = [...exchanges.current, { question, reply: reply.answer.text }].slice(-4)
+                    lastChat.current = Date.now()
+                } else {
+                    exchanges.current = []
+                }
                 setExpanded(Boolean(reply.answer.expand))
                 setTurn(result)
             }
@@ -169,10 +198,10 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
             if (replay || (typed === undefined && sound.current)) {
                 setStage('speaking')
                 await speak(result.answer.text, signal, () => setVoicing(true))
-                again = !replay && continuous.current && !!result.checked && !document.hidden
+                again = !replay && continuous.current && Boolean(result.checked || result.chat) && !document.hidden
             }
         } catch (error) {
-            if (!signal.aborted) setIssue(t('companion.' + (error instanceof AudioError ? error.issue : 'failed')))
+            if (!signal.aborted) setIssue(t('companion.' + (error instanceof AudioError ? error.issue : waitingForModel ? 'noModel' : 'failed')))
         } finally {
             clearTimeout(deadline)
             if (!signal.aborted) {
@@ -187,9 +216,10 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
     const busy = stage !== 'idle'
     const mode: H01Mode = listening ? 'listening' : speaking && voicing ? 'speaking'
         : busy ? 'thinking' : issue ? 'unavailable' : 'idle'
-    const subject = turn?.subject || title || t('companion.' + scope.kind)
+    const subject = turn?.chat || stage === 'chatting' ? t('companion.model') :
+        turn?.subject || title || t('companion.' + scope.kind)
     const currentScope = memory.current?.scope.kind ?? scope.kind
-    const prompts = turn?.answer.focus === 'clarify'
+    const prompts = turn?.chat ? ['展开讲讲', '说简单点', '哪些会话在工作'] : turn?.answer.focus === 'clarify'
         ? [currentScope === 'task' ? '验收结果' : currentScope === 'overview' ? '哪些会话在工作' : '整个会话进度', '要我处理什么']
         : turn ? ['为什么？', '不是这个', '要我做什么？'] : ['现在怎么样？', '要我做什么？']
     if (scope.kind === 'overview') {
@@ -210,7 +240,8 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
             <div className="flex shrink-0 grow flex-col items-center justify-center gap-1">
                 <H01 mode={mode} level={level} large={standalone} />
                 <div role="status" className="text-footnote text-[var(--social-fg-muted)]">
-                    {t(speaking && !voicing ? 'companion.preparing' : 'companion.' + stage)}
+                    {t(speaking && !voicing ? 'companion.preparing' :
+                        !busy && !readAloud ? 'companion.muted' : 'companion.' + stage)}
                 </div>
                 {standalone && !turn && !issue && !busy ? (
                     <span className="text-caption text-[var(--social-fg-muted)]">{t('companion.face.tip')}</span>
