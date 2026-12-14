@@ -10,6 +10,7 @@ import { useTranslation } from '@/lib/use-translation'
 import type { ServerUrlResult } from '@/hooks/useServerUrl'
 
 type LoginPromptProps = {
+    illustration?: React.ReactNode
     mode?: 'login' | 'bind'
     onLogin?: (token: string) => void
     onBind?: (token: string) => Promise<void>
@@ -116,13 +117,14 @@ export function LoginPrompt(props: LoginPromptProps) {
     const submitLabel = isBindMode ? t('login.bind.submit') : t('login.submit')
 
     return (
-        <div className="relative h-full flex items-center justify-center px-5 py-4">
+        <div className="relative flex h-full items-center justify-center overflow-y-auto px-5 py-4">
             {/* Language switcher */}
             <div className="absolute top-4 right-4">
                 <LanguageSwitcher />
             </div>
 
-            <div className="w-full max-w-sm space-y-6">
+            <div className="my-auto w-full max-w-sm space-y-6">
+                {props.illustration}
                 {/* Header */}
                 <div className="text-center space-y-2">
                     <div className="text-title font-normal text-[var(--social-fg)]">{title}</div>

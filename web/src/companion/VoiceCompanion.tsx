@@ -12,6 +12,7 @@ import { useTranslation } from '@/lib/use-translation'
 import { AudioError, capture, HOTWORDS, speak } from './audio'
 import { converse, FRESH_MS, keyFor, normalizeSpeech, type Topic, type Scope, type Turn } from './dialogue'
 import { readWork } from './haqi'
+import { H01, H01Icon, type H01Mode } from './H01'
 
 type Props = { api: ApiClient | null; scope: Scope; compact?: boolean; title?: string }
 type Stage = 'idle' | 'starting' | 'listening' | 'transcribing' | 'checking' | 'speaking'
@@ -26,7 +27,8 @@ export function VoiceCompanion(props: Props) {
             <DialogTrigger asChild>
                 {props.scope.kind !== 'session' ? (
                     <Button variant="secondary" size="sm" aria-label={label}>
-                        <MicWaveIcon className="h-5 w-5" />{props.scope.kind === 'overview' ? t('companion.name') : label}
+                        <span className="h-6 w-6"><H01Icon /></span>
+                        {props.scope.kind === 'overview' ? t('companion.name') : label}
                     </Button>
                 ) : (
                     <IconButton label={label} size={props.compact ? 'sm' : 'default'}>
@@ -41,8 +43,8 @@ export function VoiceCompanion(props: Props) {
 }
 
 type VoicePort = Pick<ApiClient, 'getTasks' | 'getSessions' | 'getTask' | 'getSession' | 'transcribeAudio' | 'getDictationStatus'>
-export function VoiceRoom({ api, scope, title, close }: {
-    api: VoicePort; scope: Scope; title?: string; close: () => void
+export function VoiceRoom({ api, scope, title, close, standalone }: {
+    api: VoicePort; scope: Scope; title?: string; close: () => void; standalone?: boolean
 }) {
     const { t } = useTranslation()
     const [stage, setStage] = useState<Stage>('idle')
@@ -53,6 +55,7 @@ export function VoiceRoom({ api, scope, title, close }: {
     const [expanded, setExpanded] = useState(false)
     const [loop, setLoop] = useState(false)
     const [readAloud, setReadAloud] = useState(true)
+    const [voicing, setVoicing] = useState(false)
     const [level, setLevel] = useState(0)
     const active = useRef<AbortController | null>(null)
     const finish = useRef<(() => void) | null>(null)
@@ -65,6 +68,7 @@ export function VoiceRoom({ api, scope, title, close }: {
         active.current = null
         finish.current = null
         setLevel(0)
+        setVoicing(false)
         setStage('idle')
         setTranscript('')
     }
@@ -164,7 +168,7 @@ export function VoiceRoom({ api, scope, title, close }: {
             }
             if (replay || (typed === undefined && sound.current)) {
                 setStage('speaking')
-                await speak(result.answer.text, signal, () => setStage('speaking'))
+                await speak(result.answer.text, signal, () => setVoicing(true))
                 again = !replay && continuous.current && !!result.checked && !document.hidden
             }
         } catch (error) {
@@ -181,6 +185,8 @@ export function VoiceRoom({ api, scope, title, close }: {
     const listening = stage === 'listening'
     const speaking = stage === 'speaking'
     const busy = stage !== 'idle'
+    const mode: H01Mode = listening ? 'listening' : speaking && voicing ? 'speaking'
+        : busy ? 'thinking' : issue ? 'unavailable' : 'idle'
     const subject = turn?.subject || title || t('companion.' + scope.kind)
     const currentScope = memory.current?.scope.kind ?? scope.kind
     const prompts = turn?.answer.focus === 'clarify'
@@ -192,23 +198,23 @@ export function VoiceRoom({ api, scope, title, close }: {
     }
     const question = turn?.question || transcript
 
-    return (
-        <DialogContent className="flex max-h-[90dvh] max-w-md flex-col gap-4 overflow-y-auto p-5"
-            onOpenAutoFocus={e => e.preventDefault()} onKeyDown={e => e.stopPropagation()}>
+    const Title = standalone ? 'h1' : DialogTitle
+    const Description = standalone ? 'p' : DialogDescription
+    const content = (
+        <>
             <div className="flex items-center justify-between gap-2">
-                <DialogTitle className="min-w-0 truncate text-headline">{t('companion.name')} · {subject}</DialogTitle>
+                <Title className="min-w-0 truncate text-headline">{t('companion.name')} · {subject}</Title>
                 <IconButton label={t('companion.close')} onClick={close}><CloseIcon className="h-5 w-5" /></IconButton>
             </div>
-            <DialogDescription className="sr-only">{t('companion.privacy')}</DialogDescription>
-            <div className="flex flex-col items-center gap-3">
-                <div aria-hidden className="flex h-24 w-24 shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--social-muted)]">
-                    {[.3,.55,.85,1,.7,.45,.25].map((n, i) => (
-                        <span key={i} className={'w-1 rounded-full bg-[var(--social-fg)] motion-safe:transition-[height] ' +
-                            (speaking ? 'motion-safe:animate-pulse' : '')}
-                            style={{ height: 6 + n * (listening ? 10 + 48 * level : speaking ? 42 : 20), animationDelay: i * 90 + 'ms' }} />
-                    ))}
+            <Description className="sr-only">{t('companion.privacy')}</Description>
+            <div className="flex shrink-0 grow flex-col items-center justify-center gap-1">
+                <H01 mode={mode} level={level} large={standalone} />
+                <div role="status" className="text-footnote text-[var(--social-fg-muted)]">
+                    {t(speaking && !voicing ? 'companion.preparing' : 'companion.' + stage)}
                 </div>
-                <div role="status" className="text-footnote text-[var(--social-fg-muted)]">{t('companion.' + stage)}</div>
+                {standalone && !turn && !issue && !busy ? (
+                    <span className="text-caption text-[var(--social-fg-muted)]">{t('companion.face.tip')}</span>
+                ) : null}
             </div>
             {question ? <div className="break-words text-right text-body text-[var(--social-fg-muted)]">{question}</div> : null}
             {turn ? (
@@ -222,14 +228,14 @@ export function VoiceRoom({ api, scope, title, close }: {
             ) : null}
             {issue ? <StatusText tone="caution" className="text-footnote">{issue}</StatusText> : null}
             <div className="flex shrink-0 gap-2">
-                <Button className="flex-1" variant={busy ? 'default' : 'secondary'}
+                <Button className="flex-1" variant="default"
                     onClick={() => listening ? finish.current?.() : busy && !speaking ? stop() : void run()}>
                     {listening || (busy && !speaking) ? <StopSquareIcon className="h-5 w-5" /> : <MicIcon className="h-5 w-5" />}
                     {t(listening ? 'companion.finish' : speaking ? 'companion.interrupt' : busy ? 'companion.cancel' : 'companion.start')}
                 </Button>
                 {listening ? <Button variant="ghost" onClick={stop}>{t('companion.cancel')}</Button> : null}
             </div>
-            <div className="flex items-center justify-around gap-3 text-footnote">
+            <div className="flex shrink-0 flex-wrap items-center justify-around gap-x-3 gap-y-1 text-footnote">
                 <div className="flex items-center gap-2">{t('companion.speak')}
                     <Switch ariaLabel={t('companion.speak')} checked={readAloud} onCheckedChange={v => {
                         sound.current = v
@@ -277,6 +283,21 @@ export function VoiceRoom({ api, scope, title, close }: {
                     </ol> : null}
                 </div>
             ) : null}
+        </>
+    )
+    if (standalone) {
+        return (
+            <main className="flex h-full flex-col overflow-y-auto bg-[var(--social-canvas)] sm:p-6">
+                <div className="mx-auto flex w-full max-w-md shrink-0 flex-col gap-4 bg-[var(--social-surface)] px-5 pt-[max(16px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] max-sm:min-h-full sm:my-auto sm:rounded-container sm:shadow-[var(--shadow-card)]">
+                    {content}
+                </div>
+            </main>
+        )
+    }
+    return (
+        <DialogContent className="flex max-h-[90dvh] max-w-md flex-col gap-3 overflow-y-auto p-5"
+            onOpenAutoFocus={e => e.preventDefault()} onKeyDown={e => e.stopPropagation()}>
+            {content}
         </DialogContent>
     )
 }

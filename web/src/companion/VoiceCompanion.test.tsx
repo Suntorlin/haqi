@@ -11,7 +11,7 @@ vi.mock('./audio', async (importOriginal) => ({
     speak: vi.fn()
 }))
 
-function setup() {
+function setup(standalone = false) {
     const api = {
         getTasks: vi.fn(async () => ({ tasks: [] })),
         getSessions: vi.fn(async () => ({ sessions: [] })),
@@ -20,7 +20,8 @@ function setup() {
         getDictationStatus: vi.fn(async () => ({ available: true })),
         transcribeAudio: vi.fn(async () => ({ text: '现在有多少个会话在工作？' }))
     }
-    const view = render(<I18nProvider><Dialog open><VoiceRoom api={api} scope={{ kind: 'overview' }} close={vi.fn()} /></Dialog></I18nProvider>)
+    const room = <VoiceRoom api={api} scope={{ kind: 'overview' }} standalone={standalone} close={vi.fn()} />
+    const view = render(<I18nProvider>{standalone ? room : <Dialog open>{room}</Dialog>}</I18nProvider>)
     return { api, view }
 }
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
@@ -36,6 +37,49 @@ afterEach(() => {
 })
 
 describe('voice interaction', () => {
+    it('shows the same H01 without WebGL on the standalone page; touching its face never starts a query or a recording', () => {
+        const { api } = setup(true)
+        expect(screen.getByRole('main')).toBeVisible()
+        const face = screen.getByRole('button', { name: '查看小哈的语音状态' })
+        expect(face).toHaveAttribute('data-renderer', '2d')
+        fireEvent.click(face)
+        expect(face).toHaveAttribute('aria-pressed', 'true')
+        expect(face).toHaveTextContent('等你开口')
+        click('显示小哈的表情')
+        expect(face).toHaveAttribute('aria-pressed', 'false')
+        expect(capture).not.toHaveBeenCalled()
+        expect(api.getSessions).not.toHaveBeenCalled()
+        expect(api.getDictationStatus).not.toHaveBeenCalled()
+    })
+    it('changes face on mic readiness and actual speech start, then rests on interruption', async () => {
+        let finish!: () => void
+        let start!: () => void
+        let end!: () => void
+        vi.mocked(capture).mockImplementationOnce(async (_signal, ready, meter) => {
+            return new Promise<Blob>(resolve => {
+                finish = () => resolve(new Blob(['voice']))
+                ready(finish)
+                meter(0.8)
+            })
+        })
+        vi.mocked(speak).mockImplementationOnce(async (_text, _signal, onStart) => {
+            start = onStart
+            await new Promise<void>(resolve => { end = resolve })
+        })
+        setup()
+        const face = screen.getByRole('button', { name: '查看小哈的语音状态' })
+        click('开始说话')
+        await waitFor(() => expect(face).toHaveAttribute('data-h01', 'listening'))
+        click('说完了')
+        await waitFor(() => expect(speak).toHaveBeenCalledOnce())
+        expect(face).toHaveAttribute('data-h01', 'thinking')
+        act(() => start())
+        expect(face).toHaveAttribute('data-h01', 'speaking')
+        click('停止朗读')
+        expect(face).toHaveAttribute('data-h01', 'idle')
+        await act(async () => end())
+        expect(face).toHaveAttribute('data-h01', 'idle')
+    })
     it('never records on open; a spoken query fetches current state and speaks once', async () => {
         const { api } = setup()
         expect(capture).not.toHaveBeenCalled()

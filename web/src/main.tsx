@@ -137,10 +137,13 @@ async function bootstrap() {
     }
 
     // Hydrate cached snapshots synchronously so frame 0 renders real content without a loading spinner.
-    const bootBaseUrl = resolveBootBaseUrl()
-    hydratePersistedQueries(queryClient, bootBaseUrl)
-    installQueryPersistence(queryClient, resolveBootBaseUrl)
-    kickOffBootPrefetch(bootBaseUrl)
+    const companionOnly = window.location.pathname.replace(/\/$/, '') === '/companion'
+    if (!companionOnly) {
+        const bootBaseUrl = resolveBootBaseUrl()
+        hydratePersistedQueries(queryClient, bootBaseUrl)
+        installQueryPersistence(queryClient, resolveBootBaseUrl)
+        kickOffBootPrefetch(bootBaseUrl)
+    }
 
     // Only load Telegram SDK in Telegram environment (with 3s timeout)
     const isTelegram = isTelegramEnvironment()
@@ -148,10 +151,10 @@ async function bootstrap() {
         await loadTelegramSdk()
     }
 
-    if (isSafariEngine()) {
+    if (!companionOnly && isSafariEngine()) {
         // Hard disable SW on Safari/WebKit in background so it never blocks first render.
         void disableServiceWorkerForSafari()
-    } else {
+    } else if (!companionOnly) {
         const updateSW = registerSW({
             onNeedRefresh() {
                 // Auto-apply updates to avoid users being stuck on stale hashed bundles.
@@ -199,6 +202,8 @@ async function bootstrap() {
             </I18nProvider>
         </React.StrictMode>
     )
+
+    if (companionOnly) return
 
     // Warm primary lazy route chunks right after first paint so clicking any tab or session never suspends.
     setTimeout(() => {
