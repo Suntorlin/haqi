@@ -163,6 +163,10 @@ export class CompanionSession {
                 this.set({ stage: 'listening', issue: undefined })
             },
             speaking: () => this.state.voicing,
+            caption: transcript => {
+                // A tentative caption must not consume the last receipt or cursor.
+                if (current() && this.state.stage === 'listening') this.set({ transcript })
+            },
             question: async words => {
                 if (current()) await this.run(undefined, undefined, undefined, words)
             },

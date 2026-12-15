@@ -64,6 +64,15 @@ describe('bounded intent discovery', () => {
         expect(prompts[1].menu).not.toContain('create')
         expect(JSON.stringify(prompts)).not.toMatch(/小青|阿远|\/api\/|Bearer/)
     })
+    it('skips generation for unambiguous spoken counts only', async () => {
+        const { workspace } = lab()
+        const fast = async () => { throw Error('Count does not need a model') }
+        for (const q of ['现在一共有多少位数字员工？', '我现在有多少项定时任务？', '我有几个群聊？']) {
+            expect(await decide(q, undefined, workspace.policy, fast)).toMatchObject({ via: 'shortcut', intent: { action: 'list' } })
+        }
+        const changed = await decide('我有几个员工，先暂停一个', undefined, workspace.policy, async () => '{"action":"clarify"}')
+        expect(changed).not.toMatchObject({ via: 'shortcut', intent: { action: 'list' } })
+    })
     it('cannot grow a command out of unregistered tools, raw IDs or malformed output', async () => {
         const { workspace, calls } = lab()
         for (const output of ['{"action":"pause","id":"b"}', '{"action":"create"}', '{"action":"shell"}', '操作成功']) {

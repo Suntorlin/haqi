@@ -1,5 +1,7 @@
 import { join } from 'node:path'
-import { createPreview, macSpeech, previewHub, previewLogin, readVoiceTrial } from '../../hub/src/companion/preview'
+import { createPreview, previewHub, previewLogin, readVoiceTrial } from '../../hub/src/companion/preview'
+import { macSpeaker } from './speech'
+import { primeVoiceModel } from '../../hub/src/web/routes/companionChat'
 
 /** Private sidecar. No identity, API keys or hostnames are built into the site. */
 function need(key: string) {
@@ -23,10 +25,11 @@ const site = need('VOICE_SITE')
 if (!await Bun.file(join(site, 'companion.html')).exists()) throw Error('Missing companion build')
 if (test && process.env.VOICE_GEMINI_TRIAL_FILE) throw Error('Trial requires owner-only access')
 
+const socket = need('HAQI_COMPANION_SOCKET')
 const proxy = createPreview({
     origin, site,
     mateSharesHub: process.env.VOICE_MATE_SAME_HUB === '1',
-    socket: need('HAQI_COMPANION_SOCKET'),
+    socket,
     login: previewLogin(need('VOICE_ACCESS_ISSUER'), need('VOICE_ACCESS_AUDIENCE'), need('VOICE_OWNER'), test),
     personal: previewHub(personal, async () => {
         const settings = await Bun.file(credential).json()
@@ -34,8 +37,10 @@ const proxy = createPreview({
         return settings.cliApiToken
     }),
     practice: lab ? previewHub(lab, async () => (await Bun.file(need('VOICE_LAB_SECRET')).text()).trim()) : undefined,
-    speak: process.platform === 'darwin' ? macSpeech : undefined,
+    speak: process.platform === 'darwin' ? macSpeaker(process.env.VOICE_SPEECH_HELPER) : undefined,
     trial: await readVoiceTrial(process.env.VOICE_GEMINI_TRIAL_FILE)
 })
 Bun.serve({ hostname: '127.0.0.1', port, maxRequestBodySize: 8 * 1024 * 1024, idleTimeout: 35, fetch: proxy })
 console.log('Voice preview ready')
+// A cold or missing model must never block a local workbench lookup.
+void primeVoiceModel(socket).catch(() => {})

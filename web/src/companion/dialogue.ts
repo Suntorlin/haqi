@@ -209,7 +209,8 @@ export function present(question: string, result: CompanionReply, now = Date.now
         question, receipt, checked: now, subject: receipt.source === 'Mate' ? 'Mate · ' + receipt.title : receipt.title,
         answer: { text, focus: 'progress', evidence, expand: receipt.operation === 'latest' ||
             (evidence.length > 0 && (receipt.outcome === 'clarify' || wantsDetails(question) ||
-                receipt.area === 'attention' && /哪|第|先看|下[一件项]|这份|怎么处理|什么草案|什么任务/.test(question))) }
+                receipt.area === 'attention' && (receipt.operation === 'inspect' ||
+                    /哪|第|先看|下[一件项]|这份|怎么处理|什么草案|什么任务/.test(question)))) }
     }
 }
 

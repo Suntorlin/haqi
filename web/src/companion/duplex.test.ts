@@ -5,18 +5,49 @@ function setup() {
     const began = vi.fn()
     const failed = vi.fn()
     const commit = vi.fn()
+    const caption = vi.fn()
     const input: { accept: (s: string) => void; signal: AbortSignal; size: number }[] = []
     const gate = new SentenceGate({
-        began, failed, commit,
+        began, failed, commit, caption,
         transcribe: (blob, signal) => new Promise<string>(accept => input.push({ signal, accept, size: blob.size }))
     })
     function feed(frames: number, loud = false, playing = false) {
         for (let i = 0; i < frames; i++) gate.push(new Int16Array(320).fill(loud ? 3200 : 0), playing)
     }
-    return { began, failed, commit, input, gate, feed }
+    return { began, failed, commit, input, gate, feed, caption }
 }
 
 describe('duplex voice boundary', () => {
+    it('transcribes on a short pause and releases complete read-only questions when ready', async () => {
+        const { feed, input, commit } = setup()
+        feed(20, true)
+        feed(16)
+        expect(input).toHaveLength(1)
+        input[0].accept('我现在有什么要处理的事情吗？')
+        await Promise.resolve()
+        feed(13)
+        expect(commit).not.toHaveBeenCalled()
+        feed(1)
+        expect(commit).toHaveBeenCalledExactlyOnceWith('我现在有什么要处理的事情吗？')
+    })
+
+    it.each(['我想知道的是，', '先帮我', '把第二个员工暂停一下。', '创建任务，整理文档。', '确认。'])(
+        'only captions an unfinished or actionable phrase: %s', async words => {
+            const { feed, input, commit, caption } = setup()
+            feed(20, true)
+            feed(50)
+            input[0].accept(words)
+            await Promise.resolve()
+            expect(caption).toHaveBeenLastCalledWith(words)
+            feed(49)
+            expect(commit).not.toHaveBeenCalled()
+            feed(6, true)
+            expect(caption).toHaveBeenLastCalledWith('')
+            feed(100)
+            input[1].accept(words + '先别动。')
+            await Promise.resolve()
+            expect(commit).toHaveBeenCalledExactlyOnceWith(words + '先别动。')
+        })
     it('withholds the audio until local recognition has cleared the full utterance', async () => {
         const commit = vi.fn(), submit = vi.fn()
         let accept!: (value: string) => void
@@ -30,7 +61,8 @@ describe('duplex voice boundary', () => {
         await Promise.resolve()
         expect(commit).not.toHaveBeenCalled()
         expect(submit).toHaveBeenCalledExactlyOnceWith('天气', expect.any(Array))
-        expect(submit.mock.calls[0][1]).toHaveLength(46)
+        // Only the exact frames passed to local recognition can leave.
+        expect(submit.mock.calls[0][1]).toHaveLength(6 + 16)
         gate.close()
     })
     it('never falls through to the trial if dictation fails or a work request is recognized', async () => {

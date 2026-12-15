@@ -177,7 +177,16 @@ export async function connectGemini(
             const drain = () => {
                 if (closed) return
                 if (Date.now() >= until) return failure()
-                while (!closed && index < frames.length && socket.bufferedAmount < 64_000) input(frames[index++])
+                while (!closed && index < frames.length && socket.bufferedAmount < 64_000) {
+                    // The recording is already complete. Batch 100 ms instead of
+                    // wrapping every 20 ms frame in a separate JSON message.
+                    const part = frames.slice(index, index + 5)
+                    const joined = new Int16Array(part.reduce((n, f) => n + f.length, 0))
+                    let offset = 0
+                    for (const frame of part) { joined.set(frame, offset); offset += frame.length }
+                    input(joined)
+                    index += part.length
+                }
                 if (closed) return
                 if (index < frames.length) upload = setTimeout(drain, 10)
                 else {

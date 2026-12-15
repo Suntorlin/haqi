@@ -4,7 +4,7 @@ import type { CompanionArea, CompanionContext, CompanionDecision, CompanionOutco
 import { describeSpec } from '@hapi/protocol/schedules'
 import { decide, isActive, nativeOnly, titles, type Completion, type Selection } from './planner'
 import { labelOf, scheduleFor, Work, WorkspaceError, type Change, type Row, type Workspace } from './workspace'
-import { answerAttention, type QueuePosition } from './attention'
+import { answerAttention, detailReference, explainDraft, explainNeed, type QueuePosition } from './attention'
 
 type ScheduleDraft = { text: string; time: string; weekday: boolean; timezone: string }
 type Frame = {
@@ -203,7 +203,25 @@ export async function workTurn(
         if (area === 'attention') {
             if (intent.action !== 'list') return say('blocked', '只能查待办，不能替你确认。')
             const queue = prior?.queue ? { ...prior.queue, rows: prior.rows } : undefined
-            const result = answerAttention(question, await work.needs(), queue)
+            const ref = queue && detailReference(question, queue)
+            const topic = queue ? ref?.section ?? selection.topic : undefined
+            const result = answerAttention(question, await work.needs(), queue, topic, Boolean(ref))
+            const row = result.selected
+            if (row && topic) {
+                if (row.kind === 'draft' && topic !== 'impact' && topic !== 'urgency') {
+                    if (workspace.source === 'Mate') return say('blocked', '我只能看到草案还在等你确认。具体内容请到工作台看。')
+                    const draft = await work.draftOutline(row)
+                    const answer = explainDraft(draft, topic, ref?.index)
+                    result.position.section = topic === 'criteria' ? 'criteria'
+                        : draft.questions.length && topic !== 'scope' ? 'options' : undefined
+                    signal.throwIfAborted()
+                    const inspected = response({ ...selection, intent: { action: 'inspect' } }, workspace.source)
+                    return inspected('read', answer.text, answer.view,
+                        remember(workspace.owner, area, result.order, { queue: result.position }))
+                } else {
+                    result.text = explainNeed(row, topic, result.text)
+                }
+            }
             signal.throwIfAborted()
             return say(result.changed ? 'clarify' : 'read', result.text, result.view,
                 remember(workspace.owner, area, result.order, { queue: result.position }))
@@ -289,6 +307,9 @@ export async function workTurn(
     } catch (error) {
         signal.throwIfAborted()
         if (error instanceof WorkspaceError && [401, 403].includes(error.status)) return say('blocked', '当前登录没有这项读取权限。我没有拿到结果。')
+        if (area === 'attention' && error instanceof WorkspaceError && [404, 409].includes(error.status)) {
+            return say('clarify', '刚才那份草案可能变了，请重新查一次待办。')
+        }
         if (area === 'attention') return say('failed', '没能查全工作台，暂时无法确认有哪些事等你处理。')
         return say('failed', '没有拿到可核对的数据。请稍后重查。')
     }

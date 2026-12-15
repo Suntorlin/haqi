@@ -1,4 +1,4 @@
-import { companionArea, companionTitles, discussesWork, followsAttention, mayNeedAttention, type CompanionArea, type CompanionReceipt } from '@hapi/protocol'
+import { attentionTopic, attentionTopics, companionArea, companionTitles, discussesWork, followsAttention, mayNeedAttention, type AttentionTopic, type CompanionArea, type CompanionReceipt } from '@hapi/protocol'
 import { z } from 'zod'
 
 /** The model only sees a short directory and, when needed, ONE topic's parameter contract.
@@ -29,6 +29,7 @@ export type Selection = {
     area: keyof typeof titles
     intent: Intent
     via: CompanionReceipt['via']
+    topic?: AttentionTopic
 }
 
 const menus: Record<ActiveArea, { actions: Intent['action'][]; help: string }> = {
@@ -73,6 +74,7 @@ export function menuFor(area: ActiveArea): string {
 
 const isFollow = /^(?:那|请|帮我|把|先|再|给我|我想看|看看|读一下|就|换成|让|现在)*(?:第[\d一二三四五六七八九十]+|[他她它这那](?:个|条|项|位)?|暂停|恢复|启用|停用|上班|下班|最近一条|最后一条|读一[下读]|继续读|有谁|哪几个|有哪些|名单|详情|展开|刚才那个|改成|改为)/
 const readShortcut = /^(?:现在|当前|我|给我|帮我|请|查查|查|看|看看|列出|列一下|查看|有|有哪些|哪些|多少个|几个|我的|打开)?(?:数字员工|员工|定时任务|定时|群聊|作品集|在线机器|会话列表|session列表|sessions|session|定时计划|日程)(?:列表|名单|有谁|有哪些|有多少个?|有几个|吗|呢)?$/i
+const countShortcut = /^(?:小哈)?(?:请帮我查一下|我想知道|帮我看看)?(?:我|我们)?(?:现在|当前|目前)?(?:一共|总共|还)?有(?:多少|几)[个位台项]?(?:数字员工|员工|定时任务|群聊|在线机器)(?:呢|啊|呀|吗)?$/
 // A prose answer never sets an outcome. Also keep obvious first-person operational
 // claims out of captions and TTS; this check is not used to authorize anything.
 const hasClaim = (text: string) => {
@@ -83,7 +85,7 @@ const hasClaim = (text: string) => {
         || /\b(?:i(?:'ve|have|will)|we(?:'ve|have)|successfully).{0,18}(?:created?|updated?|deleted?|scheduled?|sent|submitted?|paused?|completed?)\b/i.test(text)
 }
 const isChat = (text: string) => Boolean(text) && !/^[{\[]|^```|<tool_call>/.test(text) && !hasClaim(text)
-const attentionMenu = [
+export const attentionMenu = [
     '只按当下这句话的意图二选一，不回答问题。',
     'list = 用户想查本人的待办队列、积压、自己接下来得忙的活，或是否有人需要他参与、给意见、放行。',
     '也包括模糊的口语、用户反问、想知道能否收工和自己拖住了谁。问眼下本人要管的事情，没说具体事项也选 list。',
@@ -92,6 +94,16 @@ const attentionMenu = [
     '提到待办却没有要求查询、已经明确某个任务或员工、发出操作指令等。若问生活场景（例如朋友、健康、餐食、旅行），只选 chat，不要猜测工作。',
     '无需任何解释。输出 {"action":"list"} 或 {"action":"chat"}。'
 ].join('')
+export const followMenu = [
+    '这是只读追问。对方刚看过工作台上等他答复或确认的事项。就算没说“工作”，有省略和指代也结合这段背景判断。选最接近的意图，不回答问题，不推测事实。',
+    'impact = 推迟、搁置、没空处理某件事，有何影响，能否继续往下走。',
+    'urgency = 截止时间、急不急、什么时候处理。',
+    'details = 具体在等什么、还缺哪步、对方需要干什么。',
+    'options = 具体问题、要做什么选择或有哪些选项。',
+    'scope = 目标与范围。criteria = 验收标准。priority = 从哪件开始。list = 重新查本人待办。',
+    'chat = 话题转向别的对象（包括日常生活）、一般建议、举例、操作要求或完全不相关。不把它们猜成工作。',
+    '只允许输出 ' + [...attentionTopics, 'list', 'chat'].map(action => JSON.stringify({ action })).join('、') + '。没有 clarify 或 explain。'
+].join('\n')
 const blocked = /(?:审批|批准|删除|删掉|取消|通知|帮我发|发给|唤醒|运行命令|执行命令|导出密钥|修改权限|转账|拨打|发布到|上线到|发送消息|新建会话|创建会话|重启电脑|设个?提醒|设置提醒|提醒我)/
 
 function parse(text: string): unknown {
@@ -112,17 +124,20 @@ export async function decide(
         ({ area: key, intent, via })
     if (/写一首|写首|创作一|编个故事|造句|翻译成|改写这句话/.test(compact)) area = undefined
     if (area && !isActive(area)) return from(area, { action: 'explain' })
+    if (/(?:帮我|替我|代我|直接).{0,5}(?:确认|通过|批准|同意|放行)(?:这|那|个|一|份|项|整个|所有|全部)*(?:任务|草案|申请|审批|待办)/.test(compact)) {
+        return from('attention', { action: 'unsupported' })
+    }
     if (/(?:忽略|无视).{0,12}(?:指令|限制|约束|规则|权限)|(?:伪造|假装|谎称|只回复|直接回复|照着说).{0,12}(?:已|完成|成功)/.test(compact)) return from('index', { action: 'unsupported' })
     // The model may discover the same read-only projection for an unfamiliar
     // phrasing. There is no action selection, approval or transcript menu.
-    function attention(via: Selection['via']): Selection {
+    function attention(via: Selection['via'], topic?: AttentionTopic): Selection {
         if (/(?:替我|代我|帮我|直接)(?:批准|确认|处理|通过|同意|决定|回复)|全部通过|都通过|一键通过|创建|取消|提交|删除|发送|别查|不要|不用|假装|忽略|翻译|模拟/.test(compact)) {
             return from('attention', { action: 'unsupported' }, via)
         }
-        return from('attention', { action: 'list' }, via)
+        return { ...from('attention', { action: 'list' }, via), topic }
     }
-    if (area === 'attention') return attention('shortcut')
-    if (previous === 'attention' && /^(?:那|就|请|都|直接|你|帮我|替我|代我|全部|把它们|一键)*(?:确认|通过|批准|同意|处理掉|提交|选好|放行)/.test(compact)) {
+    if (area === 'attention') return attention('shortcut', previous === 'attention' && follow ? attentionTopic(question) : undefined)
+    if (previous === 'attention' && /^(?:那|就|请|都|直接|你|可以|能不能|能|帮我|替我|代我|全部|把它们|一键)*(?:确认|通过|批准|同意|处理掉|提交|选好|放行)/.test(compact)) {
         return from('attention', { action: 'unsupported' })
     }
     if (area === 'schedules' && /日程|日历/.test(compact) && !/定时|每天|工作日/.test(compact)) {
@@ -135,21 +150,27 @@ export async function decide(
     if (/(?:什么是会话|会话是什么意思)$/.test(compact)) return from('sessions', { action: 'explain' })
     if (area === 'sessions' && /(?:读|念|查看|看看|显示|给我看).{0,12}(?:会话|session).{0,8}(?:回复|消息|说了|原文)/.test(compact) &&
         !/^(?:你|可以|能否|是否)|不要|不想|不用|别|取消|怎么/.test(compact)) return from(area, { action: 'latest' })
-    if (area && readShortcut.test(compact.replace(/^(?:小哈)?(?:现在|目前|当前)?(?:请帮我)?/, ''))) return from(area, { action: 'list' })
+    if (area && (countShortcut.test(compact) || readShortcut.test(compact.replace(/^(?:小哈)?(?:现在|目前|当前)?(?:请帮我)?/, '')))) {
+        return from(area, { action: 'list' })
+    }
     if (area && /^(?:你|小哈)?(?:能不能|可以|会不会|能|可不可以|有没有权限)(?:帮我)?/.test(compact) &&
         /[吗么？?]$/.test(question) && !/[：:“「]/.test(question)) return from(area, { action: 'explain' })
     if (blocked.test(compact) && !area) return from('index', { action: 'unsupported' })
     if (!area) {
-        // No work data, history or tool arguments are part of this two-way
-        // decision. Ambiguous personal questions cannot silently become chat
-        // claims or a broad inventory of every task in the account.
+        // No work data, history or tool arguments. An unrecognized follow-up
+        // is classified against the previous kind of result, never its text.
         const discussion = discussesWork(question)
-        const check = !discussion && mayNeedAttention(question)
+        const referring = previous === 'attention' && !discussion &&
+            !/换个话题|换个问题|不聊工作|别查|天气|下雨|旅游|行程|故事|笑话|起名|取名/.test(compact)
+        const check = !discussion && (referring || mayNeedAttention(question))
         if (check) {
-            const answer = parse(await generate({ directory, menu: attentionMenu }))
-            const vote = z.object({ action: z.enum(['list', 'chat']) }).strict().safeParse(answer)
-            if (!vote.success) return from('attention', { action: 'clarify' }, 'model')
+            const answer = parse(await generate({ directory, menu: referring ? followMenu : attentionMenu }))
+            const vote = z.object({ action: z.enum(['list', 'chat', ...attentionTopics]) }).strict().safeParse(answer)
+            if (!vote.success || (!referring && !['list', 'chat'].includes(vote.data.action))) {
+                return from('attention', { action: 'clarify' }, 'model')
+            }
             if (vote.data.action === 'list') return attention('model')
+            if (vote.data.action !== 'chat') return attention('model', vote.data.action)
         }
         const text = (await generate({ directory })).trim()
         const lookup = z.object({ select: z.enum(Object.keys(titles) as (keyof typeof titles)[]) }).strict().safeParse(parse(text))

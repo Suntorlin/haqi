@@ -13,6 +13,7 @@ export type CallEvents = {
     listening: () => void
     level: (value: number) => void
     began: () => void
+    caption?: (partial: string) => void
     question: (question: string) => Promise<void>
     heard: (text: string) => void
     answered: (question: string, answer: string, finished: boolean) => void
@@ -99,6 +100,7 @@ export class VoiceCall {
                 else this.cloud?.start(frames)
             },
             audio: trial ? undefined : frame => this.cloud?.input(frame),
+            caption: this.events.caption,
             trial: trial ? {
                 eligible: words => !this.localOnly && !keepOnDevice(words),
                 submit: (words, frames) => void this.trialReply(words, frames)

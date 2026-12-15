@@ -159,6 +159,7 @@ export function volume(samples: Int16Array) {
 type ListenActions = {
     began: (onset: readonly Int16Array[]) => void
     audio?: (frame: Int16Array) => void
+    caption?: (partial: string) => void
     transcribe: (data: Blob, signal: AbortSignal) => Promise<string>
     trial?: {
         eligible: (words: string) => boolean
@@ -166,6 +167,22 @@ type ListenActions = {
     }
     commit: (words: string) => void
     failed: (long: boolean) => void
+}
+
+// 20 ms per frame. Skip short word gaps without waiting for the full pause.
+const recognizeAt = 16
+// ASR can start before we know the speaker is finished.
+// Punctuation alone is unreliable: recognizers also punctuate half sentences.
+function pauseFrames(words: string): number {
+    const q = words.replace(/[\s，。！？、,?!：:…\.]/g, '')
+    if (!q || /(?:想知道的是|想问的是|说的是|我想|我说|我问|我现在|那个|那个啥|就是|而且|但是|还有个|然后|因为|如果|比如|关于|以及|能不能|可不可以|帮我|给我|先把|等一下|不对|等等|还是|除了|或者|要|把|和|跟|让|嗯|呃)$/.test(q)) return 100
+    // Leave the full correction window for actions, approvals, times and
+    // ordinals, even if the transcript sounds like a complete question.
+    if (/暂停|恢复|启用|停用|上班|下班|创建|新建|建立|起草|发起|加个|建个|安排|分配|委派|派.{0,4}活|提醒|修改|改成|改为|删除|取消|发送|提交|批准|通过|同意|执行|重启|打开|关闭|替我|代我|不要动|别动|第[一二三四五六七八九十\d]|[一二三四五六七八九十\d](?:点|时|分|号|$)/.test(q)) return 100
+    if (/确认/.test(q) && !/什么|啥|哪些|几[件份条个]|谁在等/.test(q)) return 100
+    if (/(?:吗|呢|么|谁|什么|多少|怎么样|哪里|哪一?[件项份个条]|几个|怎么办|什么影响|怎么做|为啥|为什么|有哪些|还有没|你好|谢谢)$/.test(q)
+        || /^(?:为什么|为啥|怎么|查[一查下看]|看看|说说|讲[个一]|给.{0,4}(?:想|编|写))/.test(q)) return 30
+    return 55
 }
 
 /** Start ASR on a pause, but never hand a partial sentence to a tool. Continuing
@@ -177,6 +194,9 @@ export class SentenceGate {
     private quiet = 0
     private draft?: AbortController
     private ready?: string
+    private wait = 100
+    private recognizedFrames = 0
+    private candidateAt = recognizeAt
     private error = false
     private closed = false
     private ambient = .003
@@ -193,6 +213,7 @@ export class SentenceGate {
     private reset() {
         this.invalidate()
         this.sentence = undefined
+        this.candidateAt = recognizeAt
         this.streak = this.quiet = 0
         this.roll = []
     }
@@ -223,18 +244,26 @@ export class SentenceGate {
             return
         }
         if (voiced) {
-            if (this.draft) this.invalidate()
+            if (this.draft) {
+                if (this.ready) this.actions.caption?.('')
+                // A speaker who pauses between clauses needs fewer retries.
+                this.candidateAt = Math.min(25, this.candidateAt + 4)
+                this.invalidate()
+            }
             this.quiet = 0
             return
         }
         this.quiet++
-        if (this.quiet === 25) {
+        if (this.quiet === this.candidateAt) {
             const controller = new AbortController()
             this.draft = controller
+            this.recognizedFrames = this.sentence.length
             const blob = wav(this.sentence)
             void this.actions.transcribe(blob, controller.signal).then(text => {
                 if (controller.signal.aborted) return
-                this.ready = text
+                this.ready = text.trim()
+                this.wait = pauseFrames(this.ready)
+                if (this.ready && this.quiet < this.wait) this.actions.caption?.(this.ready)
                 this.check()
             }).catch(() => {
                 if (controller.signal.aborted) return
@@ -246,18 +275,19 @@ export class SentenceGate {
     }
 
     private check() {
-        if (this.quiet < 35 || (this.ready === undefined && !this.error)) return
-        const words = this.ready?.trim()
+        if (this.quiet < 30 || (this.ready === undefined && !this.error)) return
+        const words = this.ready
         const trial = this.actions.trial
         const frames = this.sentence
         // Only an eligible, locally recognized utterance can leave the device.
-        // Give work requests the full two-second window to correct or retract.
         if (trial && frames && words && trial.eligible(words)) {
+            if (this.quiet < (this.wait === 100 ? 100 : 35)) return
             this.reset()
-            trial.submit(words, frames)
+            // The low-volume tail recorded during ASR was not checked.
+            trial.submit(words, frames.slice(0, this.recognizedFrames))
             return
         }
-        if (this.quiet < 100) return
+        if (this.quiet < (words ? this.wait : 100)) return
         this.reset()
         if (!words) this.actions.failed(false)
         else this.actions.commit(words)

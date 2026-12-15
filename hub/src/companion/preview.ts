@@ -149,13 +149,17 @@ export function filterPreviewRead(path: string, value: unknown) {
     throw Error('Unexpected route')
 }
 
+export function speechText(text: string) {
+    return text.replace(/[\[\]\p{Cc}\u2028\u2029]/gu, ' ').replace(/\bHAQI\b/g, '哈气')
+}
+
 export async function macSpeech(text: string, signal: AbortSignal) {
     const dir = await mkdtemp(join(tmpdir(), 'voice-'))
     const path = join(dir, 'reply.wav')
     try {
         signal.throwIfAborted()
         const child = Bun.spawn(['/usr/bin/say', '-v', 'Tingting', '-r', '210', '-o', path, '--file-format=WAVE', '--data-format=LEI16@24000'], {
-            stdin: new Blob([text.replace(/[\[\]\p{Cc}]/gu, ' ').replace(/\bHAQI\b/g, '哈气')]),
+            stdin: new Blob([speechText(text)]),
             stdout: 'ignore', stderr: 'ignore'
         })
         const stop = () => child.kill()
@@ -170,7 +174,7 @@ export async function macSpeech(text: string, signal: AbortSignal) {
     } finally { await rm(dir, { recursive: true, force: true }) }
 }
 
-const reads = /^\/api\/(?:employees|groups|schedules|machines|tasks\?view=summary|sessions(?:\/[A-Za-z0-9_-]{1,128})?)$/
+const reads = /^\/api\/(?:employees|groups|schedules|machines|tasks\?view=summary|sessions|(?:sessions|tasks)\/[A-Za-z0-9_-]{1,128})$/
 const views = /^\/api\/(?:tasks|sessions)(?:\/[A-Za-z0-9_-]{1,128})?$/
 const speech = z.object({ text: z.string().trim().min(1).max(680) }).strict()
 

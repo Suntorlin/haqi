@@ -2,6 +2,7 @@ import { createConnection } from 'node:net'
 import { z } from 'zod'
 import { resolveDecision, workTurn } from '../../companion/turn'
 import { idSchema, type Workspace } from '../../companion/workspace'
+import { attentionMenu, directoryFor, followMenu } from '../../companion/planner'
 
 const question = z.string().trim().min(1).max(500)
 const reply = z.string().trim().min(1).max(600)
@@ -53,6 +54,18 @@ function askLocal(path: string, body: string, signal: AbortSignal): Promise<stri
             } catch { stop() }
         })
     })
+}
+
+/** Optional private voice preview startup. No session, work data, authentication
+ * or user history. Fill the same public prompt prefixes used during calls. */
+export async function primeVoiceModel(path: string) {
+    const directory = directoryFor({ write: false, transcript: false })
+    for (const menu of [undefined, attentionMenu, followMenu]) {
+        if (active) return
+        await askLocal(path, JSON.stringify({
+            question: '你好', audio: 'voice', history: [], directory, menu
+        }), AbortSignal.timeout(9000))
+    }
 }
 
 function replyWith(result: unknown) {
