@@ -16,9 +16,9 @@ function filterFor(q: string): Filter | undefined {
     if (/全部|所有|总共|一共|回到清单|还有别的/.test(q)) return 'all'
     if (/草[案稿]/.test(q)) return 'draft'
     if (/验收|交付报告/.test(q)) return 'verdict'
-    if (/拍板|决策|决定|拿主意|做主/.test(q)) return 'decision'
+    if (/拍个?板|决策|决定|拿个?主意|做主/.test(q)) return 'decision'
     if (/权限|审批|批准|授权/.test(q)) return 'approvals'
-    if (/等我回[答复]|等着我回[答复]|待回答|有谁等我答/.test(q)) return 'questions'
+    if (/答复|等着?我(?:的)?(?:回[答复音]|答)|待回答/.test(q)) return 'questions'
     if (/会话|session/.test(q)) return 'request'
     return undefined
 }

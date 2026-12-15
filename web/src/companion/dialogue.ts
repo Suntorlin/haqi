@@ -1,4 +1,4 @@
-import { asksForAttention, asksWorkspaceAccess, companionArea, followsAttention, type CompanionReceipt, type CompanionReply } from '@hapi/protocol'
+import { asksForAttention, asksWorkspaceAccess, companionArea, discussesWork, followsAttention, mayNeedAttention, type CompanionReceipt, type CompanionReply } from '@hapi/protocol'
 import { calculate, type Calculation } from './arithmetic'
 
 /** The dialogue layer has no network, microphone, employee tools or approval port. */
@@ -247,10 +247,13 @@ export function explainSource(question: string, previous?: Turn, now = Date.now(
 /** Only deterministic work questions and references to an actual list may touch HAQI.
  * In particular, "哪个" and "运行" in an open question are not workspace requests. */
 export function wantsWork(question: string, topic: Topic | null, now: number): boolean {
+    if (discussesWork(question)) return false
     if (asksForAttention(question)) return true
     const q = normalizeSpeech(question).replace(/[，。？！,?!\s]/g, '')
     if (/^(现在|目前|最近)?(怎么样了?|情况如何|进度如何|进展如何|什么情况|进度|验收结果|汇报进度|有什么进展|待办|待处理|整个会话进度|回到会话列表|任务列表|会话概览)(吗|呢)?$/.test(q)) return true
-    if (/待确认|待处理|待回答|需要我|要我(做|处理|决定)|等我(回答|决定|确认|处理)|我(现在|接下来)?(要|该|需要)(做什么|干什么|处理|决定)|还有什么要[我你]做/.test(q)) return true
+    // Personal, unscoped questions go through the workbench reader or its
+    // semantic selector. A session-only count can miss a task waiting on us.
+    if (topic && /需要我|要我(做|处理|决定)|等我(回答|决定|确认|处理)/.test(q)) return true
     if (/(会话|任务|验收项|待办|工单|复核).*(有多少|几个|哪些|工作|在线|思考|运行|状态|进度|进展|要我|验收|怎么样|清单|列表|通过|完成|结束|失败|做什么|待办|到哪|如何)/.test(q)) return true
     if (/(哪些|几个|多少|所有|查看|看看|全部|正在进行的|我问的是|我说的是|进行中的|列出).{0,6}(会话|任务|待办|验收项|复核结果)/.test(q)) return true
     if (ordinal(q) && (topic || /^第.{1,2}(个|条|项|位)(呢|怎么样|情况|进度)?$/.test(q))) return true
@@ -266,7 +269,7 @@ export function isWorkspace(words: string) {
 /** Additional guard for opt-in, non-sensitive voice tests. This is a routing
  * rule, not a guarantee that arbitrary speech contains no private information. */
 export function keepOnDevice(words: string) {
-    if (!words.trim() || isWorkspace(words) || wantsWork(words, null, Date.now())) return true
+    if (!words.trim() || mayNeedAttention(words) || isWorkspace(words) || wantsWork(words, null, Date.now())) return true
     const q = words.replace(/\s/g, '')
     const work = /工作|工程|项目|数据|公司|内部|同事|客户|权限|日程|开会|会议|报告|记录|提交|工单|消息|文件|服务器|本机|本地|团队|进度|创建|部署|上线|发给|帮我查|代我|待处理|代码|大脑|切换|迈特|haqi|haiq|workspace|employee|schedule|project|task/i
     const personal = /账号|账户|个人|隐私|密码|口令|密钥|令牌|验证码|手机|号码|电话|地址|住址|邮箱|邮件|身份证|银行卡|https?:|@|\d{6}|[一二三四五六七八九零〇]{7}|account|password|secret|token|api[-_]?key|private|e-?mail|phone/i

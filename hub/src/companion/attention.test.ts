@@ -103,11 +103,25 @@ describe('workbench attention', () => {
         const result = await workTurn(workspace, '我这边还有积压吗？', {}, async prompt => {
             expect(prompt.directory).toContain('attention=')
             expect(JSON.stringify(prompt)).not.toContain('首页')
-            expect(prompt.menu).toBeUndefined()
-            return '{"select":"attention"}'
+            expect(prompt.menu).toContain('list')
+            expect(prompt.menu).not.toMatch(/create|pause|approve/)
+            return '{"action":"list"}'
         }, signal)
         expect(result.receipt).toMatchObject({ via: 'model', area: 'attention', outcome: 'read' })
         sessions[0].pendingQuestionsCount = 4
         expect((await ask(spoken)).receipt?.outcome).toBe('failed')
+    })
+
+    it('uses only the semantic vote, not a model-supplied target, claim or action', async () => {
+        const { workspace, calls } = queue()
+        for (const answer of ['{"action":"list","id":"s"}', '{"action":"create"}', '没你的事，已经处理了。']) {
+            const result = await workTurn(workspace, '手头还有什么积压吗？', {}, async () => answer, signal)
+            expect(result.receipt?.outcome).toBe('clarify')
+            expect(result.receipt?.confirmation).toBeUndefined()
+        }
+        const advice = await workTurn(workspace, '我该怎么决定去哪里旅游？', {},
+            async () => '{"select":"attention"}', signal)
+        expect(advice.receipt?.outcome).not.toBe('read')
+        expect(calls).toEqual([])
     })
 })
