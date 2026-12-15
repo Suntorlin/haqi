@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateKeyPair, SignJWT } from 'jose'
-import { createPreview, filterPreviewRead, previewLogin } from './preview'
+import { type companionLiveGrant, companionTrialSetup } from '@hapi/protocol'
+import { createPreview, filterPreviewRead, previewLogin, readVoiceTrial } from './preview'
 
 const origin = 'https://haqi.example.com'
 const example = '/api/voice/room'
@@ -33,7 +34,7 @@ describe('companion preview boundary', () => {
             await Bun.write(join(site, 'companion.html'), '<title>Voice</title>')
             const serve = createPreview({ origin, site, socket: '', login: async () => undefined,
                 personal: async () => { throw Error('No calls expected') } })
-            for (const path of ['/share/voice', '/share/voice/lab', '/share/voice/lab/', '/companion', '/companion/lab']) {
+            for (const path of ['/share/voice', '/share/voice/live', '/share/voice/lab', '/share/voice/lab/', '/companion', '/companion/lab']) {
                 const page = await serve(request(path))
                 expect(await page.text()).toBe('<title>Voice</title>')
                 expect(page.headers.get('cache-control')).toContain('no-store')
@@ -78,16 +79,73 @@ describe('companion preview boundary', () => {
         }
         expect(hits).toHaveLength(0)
     })
-    it('keeps the practice room local even with a managed cloud provider', async () => {
+    it('requires a private trial file, expires across restarts and rejects an unbounded window', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'voice-trial-'))
+        const file = join(dir, 'trial.json')
+        const config = { key: 'example', expires: Date.now() + 360000 }
+        try {
+            await Bun.write(file, JSON.stringify(config))
+            await chmod(file, 0o644)
+            await expect(readVoiceTrial(file)).rejects.toThrow('private file')
+            await chmod(file, 0o600)
+            expect(await readVoiceTrial(file)).toEqual(config)
+            await symlink(file, file + '-link')
+            await expect(readVoiceTrial(file + '-link')).rejects.toThrow('private file')
+            await Bun.write(file, JSON.stringify({ ...config, expires: Date.now() - 1 }))
+            expect(await readVoiceTrial(file)).toBeUndefined()
+            await Bun.write(file, JSON.stringify({ ...config, expires: Date.now() + 100_000_000 }))
+            await expect(readVoiceTrial(file)).rejects.toThrow('unbounded')
+        } finally { await rm(dir, { recursive: true, force: true }) }
+    })
+    it('keeps credentials out of normal rooms and blocks all workspace APIs in a voice trial', async () => {
+        let hits = 0
+        const unused = async () => { hits++; throw new Error('Unexpected dispatch') }
+        const trial = { key: 'private-example', expires: Date.now() + 180_000 }
+        const serve = createPreview({ origin, site: '.', socket: '', personal: unused, trial,
+            practice: async () => unused(), login: async r => r.headers.has('denied') ? undefined : 'user' })
+        const path = '/api/voice/live-token'
+        const header = { 'x-companion-room': 'trial' }
+        expect(await (await serve(request(example, undefined, {}, 'lab'))).json()).toMatchObject({ trial: false })
+        for (const mode of ['personal', 'lab']) {
+            expect((await serve(request(path, {}, header, mode))).status).toBe(403)
+        }
+        expect((await serve(request(path, {}, { ...header, denied: 'yes' }, 'trial'))).status).toBe(401)
+        expect((await serve(request(path, {}, {}, 'trial'))).status).toBe(403)
+        expect((await serve(request(path, {}, { ...header, origin: 'https://other.example.com' }, 'trial'))).status).toBe(403)
+        for (const route of ['/api/sessions', '/api/tasks', '/api/voice/dictation', '/api/voice/companion', '/api/voice/transcribe', '/api/voice/speech']) {
+            expect((await serve(request(route, undefined, {}, 'trial'))).status).toBe(403)
+            expect((await serve(request(route, {}, {}, 'trial'))).status).toBe(403)
+        }
+        expect(hits).toBe(0)
+        expect(await (await serve(request(example, undefined, {}, 'trial'))).json()).toEqual({ trial: true, practice: false })
+        trial.expires = Date.now() - 1
+        expect((await serve(request(path, {}, header, 'trial'))).status).toBe(410)
+        expect((await serve(request(example, undefined, {}, 'trial'))).status).toBe(410)
+        expect((await serve(request(example))).status).toBe(200)
+    })
+    it('issues only a one-use, bounded grant with the full trial setup; limits rapid retries', async () => {
         const unused = async () => { throw new Error('Unexpected dispatch') }
-        const serve = createPreview({
-            origin, site: '.', socket: '', personal: unused, practice: async () => unused(),
-            login: async () => 'verified', geminiKey: 'test'
-        })
-        const result = await serve(request(example, undefined, {}, 'lab'))
-        expect(await result.json()).toMatchObject({ managed: false })
-        const grant = await serve(request('/api/voice/live-token', {}, { 'x-companion-room': 'preview' }, 'lab'))
-        expect(grant.status).toBe(403)
+        const trial = { key: 'private-example', expires: Date.now() + 180_000 }
+        const serve = createPreview({ origin, site: '.', socket: '', personal: unused, login: async () => 'user', trial })
+        const issue = () => serve(request('/api/voice/live-token', {}, { 'x-companion-room': 'trial' }, 'trial'))
+        const saved = globalThis.fetch
+        const calls: Request[] = []
+        try {
+            globalThis.fetch = (async (url: string, init: RequestInit) => {
+                calls.push(new Request(url, init))
+                return Response.json({ name: 'auth_tokens/example', secret: trial.key })
+            }) as typeof fetch
+            for (let i = 0; i < 3; i++) expect(await (await issue()).json()).toEqual({ name: 'auth_tokens/example' })
+            expect((await issue()).status).toBe(429)
+            expect(calls).toHaveLength(3)
+            expect(calls[0].url).toBe('https://generativelanguage.googleapis.com/v1beta/auth_tokens')
+            expect(calls[0].headers.get('x-goog-api-key')).toBe(trial.key)
+            const grant = await calls[0].json() as ReturnType<typeof companionLiveGrant>
+            expect(grant.uses).toBe(1)
+            expect(grant.bidiGenerateContentSetup).toEqual(companionTrialSetup)
+            expect(Date.parse(grant.expireTime)).toBe(trial.expires)
+            expect(Date.parse(grant.newSessionExpireTime)).toBeLessThanOrEqual(Date.now() + 60000)
+        } finally { globalThis.fetch = saved }
     })
     it('keeps the personal hub read-only and never forwards a decision made in another workspace', async () => {
         const { serve, hits } = rig()

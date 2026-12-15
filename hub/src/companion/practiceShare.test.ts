@@ -51,7 +51,7 @@ describe('temporary voice practice link', () => {
         expect(response.headers.get('set-cookie')).toContain('HttpOnly; Secure; Path=/; SameSite=Strict')
         expect(cookie).not.toContain(invite)
         expect((await request(room, { cookie: '__Host-voice-practice=' + invite })).status).toBe(401)
-        expect(await (await request(room, { cookie })).json()).toEqual({ practice: false, managed: false })
+        expect(await (await request(room, { cookie })).json()).toEqual({ practice: false, trial: false })
         expect((await request(entry, { cookie, 'x-voice-invite': invite }, 'POST')).headers.has('set-cookie')).toBe(false)
         advance(110000)
         expect((await request(room, { cookie })).status).toBe(410)

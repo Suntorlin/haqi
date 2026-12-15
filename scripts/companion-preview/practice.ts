@@ -13,7 +13,7 @@ const labPort = Number(need('VOICE_LAB_PORT'))
 const site = need('VOICE_SITE')
 const keyFile = need('VOICE_LAB_SECRET')
 if (!Number.isInteger(port) || port < 1 || port > 65535 || port === labPort ||
-    process.env.VOICE_HUB_SETTINGS || process.env.VOICE_HUB_PORT || process.env.VOICE_GEMINI_KEY_FILE ||
+    process.env.VOICE_HUB_SETTINGS || process.env.VOICE_HUB_PORT || process.env.VOICE_GEMINI_TRIAL_FILE ||
     !await Bun.file(join(site, 'companion.html')).exists()) throw Error('Invalid isolated practice configuration')
 const { invite, expires } = await Bun.file(need('VOICE_INVITATION')).json()
 const practice = previewHub(labPort, async () => (await Bun.file(keyFile).text()).trim())

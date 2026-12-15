@@ -83,7 +83,7 @@ export function createPracticeShare(config: PracticeShare, now: () => number = D
         requests.push(time)
         if (path === '/api/voice/room' && request.method === 'GET') {
             // No switch to a different room on a guest origin.
-            return Response.json({ practice: false, managed: false }, { headers })
+            return Response.json({ practice: false, trial: false }, { headers })
         }
         return lab(request)
     }

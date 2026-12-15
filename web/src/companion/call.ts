@@ -2,12 +2,9 @@ import { AudioError, HOTWORDS, type AudioProblem } from './audio'
 import { openChannel, SentenceGate, volume, type CallChannel } from './duplex'
 import { normalizeSpeech } from './dialogue'
 import type { VoicePort } from './session'
-import type { GeminiConnection } from './gemini'
+import type { GeminiAccess, GeminiConnection } from './gemini'
 
-export type CallOptions = {
-    engine: 'local' | 'gemini'
-    // A user-supplied key is transient. It must not enter HAQI, local storage, logs or URLs.
-    key?: string
+export type CallOptions = ({ engine: 'local' } | GeminiAccess) & {
     speech: (text: string, signal: AbortSignal) => Promise<ArrayBuffer>
 }
 
@@ -43,12 +40,13 @@ export class VoiceCall {
         const channel = this.channel = await openChannel(signal)
         signal.throwIfAborted()
         const level = (value: number) => this.events.level(value)
-        if (!(await this.api.getDictationStatus()).available) throw new AudioError('unsupported')
+        const trial = this.options.engine === 'trial'
+        if (!trial && !(await this.api.getDictationStatus()).available) throw new AudioError('unsupported')
         signal.throwIfAborted()
-        if (this.options.engine === 'gemini') {
+        if (this.options.engine !== 'local') {
             const { connectGemini } = await import('./gemini')
             signal.throwIfAborted()
-            this.cloud = await connectGemini(channel, this.events, signal, this.options.key)
+            this.cloud = await connectGemini(channel, this.events, signal, this.options)
         }
         signal.throwIfAborted()
         const gate = this.gate = new SentenceGate({
@@ -58,7 +56,7 @@ export class VoiceCall {
                 this.cloud?.start(frames)
             },
             audio: frame => this.cloud?.input(frame),
-            transcribe: async (blob, cancel) => {
+            transcribe: trial ? undefined : async (blob, cancel) => {
                 const timed = AbortSignal.any([signal, cancel, AbortSignal.timeout(18000)])
                 const result = await this.api.transcribeAudio(blob, { hotwords: HOTWORDS, signal: timed })
                 return normalizeSpeech(result.text)

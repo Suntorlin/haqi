@@ -159,7 +159,8 @@ export function volume(samples: Int16Array) {
 type ListenActions = {
     began: (onset: readonly Int16Array[]) => void
     audio?: (frame: Int16Array) => void
-    transcribe: (data: Blob, signal: AbortSignal) => Promise<string>
+    // Only an isolated voice trial without tools may skip local recognition.
+    transcribe?: (data: Blob, signal: AbortSignal) => Promise<string>
     commit: (words: string) => void
     failed: (long: boolean) => void
 }
@@ -224,6 +225,14 @@ export class SentenceGate {
             return
         }
         this.quiet++
+        if (!this.actions.transcribe) {
+            // 700 ms. No action can run here; a later correction is a new turn.
+            if (this.quiet === 35) {
+                this.reset()
+                this.actions.commit('')
+            }
+            return
+        }
         if (this.quiet === 25) {
             const controller = new AbortController()
             this.draft = controller

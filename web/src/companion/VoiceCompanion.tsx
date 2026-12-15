@@ -58,6 +58,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     const field = useRef<HTMLInputElement>(null)
     const stop = room.interrupt
     const continuous = preview && !preview.turnByTurn
+    const trial = preview?.options.engine === 'trial'
     const run = (typed?: string, replay?: Turn) => room.run(typed, replay)
 
     useEffect(() => {
@@ -106,13 +107,13 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     const content = (
         <>
             <div className="flex shrink-0 items-center justify-between gap-2">
-                <IconButton label={t(preview ? 'companion.clear' : 'companion.close')} onClick={() => {
+                <IconButton label={t(trial ? 'companion.backLocal' : preview ? 'companion.clear' : 'companion.close')} onClick={() => {
                     room.reset()
                     close()
                 }}><CloseIcon className="h-5 w-5" /></IconButton>
                 <Title className="text-center text-headline font-medium">
                     {settings ? t('companion.settings') : t('companion.name')}
-                    {!settings && preview ? ' · ' + t(preview.lab ? 'companion.lab' :
+                    {!settings && preview ? ' · ' + t(trial ? 'companion.trial' : preview.lab ? 'companion.lab' :
                         !typing && preview.options.engine === 'gemini' ? 'companion.gemini' : 'companion.local') : null}
                     {!settings && scope.kind !== 'overview' ? ' · ' + t('companion.' + scope.kind) : null}
                 </Title>
@@ -167,7 +168,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                                             <ChevronDownIcon className={expanded ? 'h-4 w-4 rotate-180' : 'h-4 w-4'} />
                                         </Button>
                                     ) : null}
-                                    {(!proposing || speaking) && !calling ? (
+                                    {(!proposing || speaking) && !calling && !trial ? (
                                         <IconButton label={speaking ? t('companion.stop') : t('companion.play')}
                                             onClick={() => speaking ? stop() : void run(undefined, result)}>
                                             {speaking ? <StopSquareIcon className="h-5 w-5" /> : <SpeakerIcon className="h-5 w-5" />}
@@ -196,7 +197,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                                 <StopSquareIcon className="h-5 w-5" />{t('companion.hangup')}
                             </Button>
                             {speaking || pending ? <Button variant="ghost" onClick={room.quiet}>{t('companion.quiet')}</Button>
-                                : <Button variant="ghost" onClick={() => { room.endCall(); setTyping(true) }}>
+                                : trial ? null : <Button variant="ghost" onClick={() => { room.endCall(); setTyping(true) }}>
                                     <ChatBubbleIcon className="h-4 w-4" />{t('companion.keyboard')}
                                 </Button>}
                         </div>
@@ -219,13 +220,17 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                         </form>
                     ) : (
                         <div className="flex min-h-24 shrink-0 flex-col items-center gap-1">
+                            {trial ? <p className="max-w-sm px-3 pb-2 text-center text-footnote text-[var(--social-fg-muted)]">
+                                {t('companion.trialConsent')}
+                            </p> : null}
                             <Button size="lg" className="min-w-44" disabled={submitting}
                                 onClick={() => listening ? room.finishSpeaking() : busy && !speaking ? stop() :
                                     continuous && preview ? void room.startCall(preview.options) : void run()}>
                                 {busy && !speaking ? <StopSquareIcon className="h-5 w-5" /> : <MicIcon className="h-5 w-5" />}
-                                {t(continuous && !busy ? 'companion.call' : 'companion.' + action)}
+                                {t(trial ? 'companion.startTrial' : continuous && !busy ? 'companion.call' : 'companion.' + action)}
                             </Button>
-                            {listening ? <Button variant="ghost" onClick={stop}>{t('companion.cancel')}</Button>
+                            {trial ? <Button variant="ghost" onClick={close}>{t('companion.backLocal')}</Button>
+                                : listening ? <Button variant="ghost" onClick={stop}>{t('companion.cancel')}</Button>
                                 : !busy || speaking ? <Button variant="ghost" onClick={() => { stop(); setTyping(true) }}>
                                     <ChatBubbleIcon className="h-4 w-4" />{t('companion.keyboard')}
                                 </Button> : null}
