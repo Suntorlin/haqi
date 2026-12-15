@@ -1,0 +1,182 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { companionBrainSetup } from '@hapi/protocol'
+import { connectCerebellum, type BrainClient, type ConsultView } from './cerebellum'
+import type { CallEvents } from './call'
+import type { CallChannel } from './duplex'
+
+class Wire {
+    static OPEN = 1
+    readyState = Wire.OPEN
+    bufferedAmount = 0
+    sent: Record<string, any>[] = []
+    onopen?: () => void
+    onclose?: (e: { code: number }) => void
+    onerror?: () => void
+    onmessage?: (m: { data: string }) => void
+    binaryType = ''
+    send(data: string) { this.sent.push(JSON.parse(data)) }
+    packet(content: object) { this.onmessage?.({ data: JSON.stringify(content) }) }
+    close() { this.readyState = 3 }
+    responses() { return this.sent.flatMap(m => m.toolResponse?.functionResponses ?? []) }
+    texts() { return this.sent.map(m => m.realtimeInput?.text).filter(Boolean) }
+}
+
+const audio = { parts: [{ inlineData: { data: 'AQACAA==', mimeType: 'audio/pcm;rate=24000' } }] }
+
+/** A brain whose answers the test releases by hand. */
+function fakeBrain() {
+    const views = new Map<string, ConsultView>()
+    const waiting = new Map<string, (v: ConsultView) => void>()
+    let n = 0
+    const asked: { question: string; tail: unknown[] }[] = []
+    const ended: string[] = []
+    const brain: BrainClient = {
+        ask: async input => {
+            asked.push(input)
+            const view: ConsultView = { id: `c${++n}`, status: 'pending', version: 1, steps: 0 }
+            views.set(view.id, view)
+            return view
+        },
+        wait: (id, _since, signal) => new Promise((resolve, reject) => {
+            waiting.set(id, resolve)
+            signal.addEventListener('abort', () => reject(Error('aborted')), { once: true })
+        }),
+        cancel: vi.fn(),
+        end: callId => { ended.push(callId) }
+    }
+    function release(id: string, patch: Partial<ConsultView>) {
+        const view = { ...views.get(id)!, ...patch }
+        view.version++
+        views.set(id, view)
+        const resolve = waiting.get(id)
+        waiting.delete(id)
+        resolve?.(view)
+    }
+    return { brain, asked, ended, release, waiting }
+}
+
+async function open(now = { t: 0 }) {
+    const wire = new Wire()
+    const events = {
+        began: vi.fn(), level: vi.fn(), speaking: () => false, heard: vi.fn(), listening: vi.fn(),
+        answered: vi.fn(), question: vi.fn(async () => {}), fault: vi.fn(), brain: vi.fn(), mark: vi.fn()
+    } satisfies CallEvents
+    let remaining = 0
+    const channel: CallChannel = {
+        enqueue: vi.fn(), play: vi.fn(), silence: vi.fn(() => { remaining = 0 }), listen: vi.fn(), remaining: () => remaining, close: vi.fn()
+    }
+    const b = fakeBrain()
+    const controller = new AbortController()
+    const pending = connectCerebellum(channel, events, controller.signal, b.brain, {
+        ticket: async () => 'auth_tokens/example', now: () => now.t, socket: () => wire as unknown as WebSocket
+    })
+    await vi.waitFor(() => expect(wire.onopen).toBeDefined())
+    wire.onopen!()
+    wire.packet({ setupComplete: {} })
+    const connection = await pending
+    return { wire, events, channel, connection, controller, now, setRemaining: (v: number) => { remaining = v }, ...b }
+}
+
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+describe('cerebellum: Gemini Live as the fast layer, HAQI as the brain', () => {
+    it('uses the MINIMAL setup with one ask_haqi tool and user transcription', async () => {
+        const { wire, connection } = await open()
+        expect(wire.sent[0]).toEqual({ setup: companionBrainSetup })
+        expect(companionBrainSetup.generationConfig.thinkingConfig.thinkingLevel).toBe('MINIMAL')
+        expect(companionBrainSetup.tools[0].functionDeclarations.map(f => f.name)).toEqual(['ask_haqi'])
+        connection.close()
+    })
+
+    it('hands the question to the brain, keeps listening, then answers WHEN_IDLE', async () => {
+        const { wire, connection, asked, release, waiting, events, now } = await open()
+        connection.start([])
+        wire.packet({ serverContent: { inputTranscription: { text: '现在有什么等我处理' } } })
+        connection.commit('')
+        wire.packet({ serverContent: { modelTurn: audio, outputTranscription: { text: '我问一下 HAQI。' } } })
+        wire.packet({ toolCall: { functionCalls: [{ id: 'f1', name: 'ask_haqi', args: { question: '现在有什么等我处理？' } }] } })
+        await vi.waitFor(() => expect(waiting.has('c1')).toBe(true))
+        expect(asked[0].question).toBe('现在有什么等我处理？')
+        expect(events.brain).toHaveBeenLastCalledWith([expect.objectContaining({ question: '现在有什么等我处理？' })])
+        // The microphone is still open: a new utterance does not cancel the consult.
+        connection.start([])
+        connection.commit('')
+        // Progress after six seconds goes in SILENT with willContinue.
+        now.t = 7000
+        release('c1', { status: 'delivered', steps: 3 })
+        await vi.waitFor(() => expect(wire.responses()).toHaveLength(1))
+        expect(wire.responses()[0]).toEqual({
+            id: 'f1', name: 'ask_haqi', response: { status: 'working', steps: 3 }, willContinue: true, scheduling: 'SILENT'
+        })
+        await vi.waitFor(() => expect(waiting.has('c1')).toBe(true))
+        release('c1', { status: 'answered', instruction: '有 1 份草案等你确认。' })
+        await vi.waitFor(() => expect(wire.responses()).toHaveLength(2))
+        expect(wire.responses()[1]).toEqual({
+            id: 'f1', name: 'ask_haqi', response: { status: 'answered', instruction: '有 1 份草案等你确认。' },
+            willContinue: false, scheduling: 'WHEN_IDLE'
+        })
+        expect(events.brain).toHaveBeenLastCalledWith([])
+        connection.close()
+    })
+
+    it('a cancelled tool call still gets its late answer through the mailbox, once both sides are quiet', async () => {
+        vi.useFakeTimers()
+        const { wire, connection, release, waiting, setRemaining } = await open()
+        wire.packet({ toolCall: { functionCalls: [{ id: 'f1', name: 'ask_haqi', args: { question: '任务进度' } }] } })
+        await vi.waitFor(() => expect(waiting.has('c1')).toBe(true))
+        wire.packet({ toolCallCancellation: { ids: ['f1'] } })
+        connection.start([])
+        release('c1', { status: 'answered', instruction: '3 个任务都在跑。' })
+        await vi.advanceTimersByTimeAsync(1000)
+        // The user is still talking: nothing is injected.
+        expect(wire.texts()).toEqual([])
+        expect(wire.responses()).toEqual([])
+        connection.commit('')
+        setRemaining(1)
+        await vi.advanceTimersByTimeAsync(500)
+        expect(wire.texts()).toEqual([])
+        setRemaining(0)
+        await vi.advanceTimersByTimeAsync(500)
+        expect(wire.texts()).toEqual(['【HAQI 回复】刚才问的「任务进度」：3 个任务都在跑。'])
+        connection.close()
+    })
+
+    it('brain failures and bad tool calls answer with fixed lines, never silence', async () => {
+        const { wire, connection, brain } = await open()
+        wire.packet({ toolCall: { functionCalls: [{ id: 'f0', name: 'ask_haqi', args: {} }] } })
+        expect(wire.responses()[0].response.status).toBe('failed')
+        brain.ask = async () => { throw Error('busy') }
+        wire.packet({ toolCall: { functionCalls: [{ id: 'f1', name: 'ask_haqi', args: { question: 'q' } }] } })
+        await vi.waitFor(() => expect(wire.responses()).toHaveLength(2))
+        expect(wire.responses()[1].response.instruction).toContain('两件事')
+        brain.ask = async () => { throw Error('unavailable') }
+        wire.packet({ toolCall: { functionCalls: [{ id: 'f2', name: 'ask_haqi', args: { question: 'q' } }] } })
+        await vi.waitFor(() => expect(wire.responses()).toHaveLength(3))
+        expect(wire.responses()[2].response.instruction).toContain('连不上')
+        connection.close()
+    })
+
+    it('hanging up stops every wait and tells the brain desk', async () => {
+        const { wire, connection, waiting, ended } = await open()
+        wire.packet({ toolCall: { functionCalls: [{ id: 'f1', name: 'ask_haqi', args: { question: 'q' } }] } })
+        await vi.waitFor(() => expect(waiting.has('c1')).toBe(true))
+        connection.close()
+        expect(ended).toHaveLength(1)
+        expect(wire.readyState).toBe(3)
+    })
+
+    it('records user turns and replies as the six-turn tail for the next question', async () => {
+        vi.useFakeTimers()
+        const { wire, connection, asked, waiting } = await open()
+        connection.start([])
+        wire.packet({ serverContent: { inputTranscription: { text: '你好' } } })
+        connection.commit('')
+        wire.packet({ serverContent: { modelTurn: audio, outputTranscription: { text: '你好呀。' } } })
+        wire.packet({ serverContent: { turnComplete: true } })
+        await vi.advanceTimersByTimeAsync(200)
+        wire.packet({ toolCall: { functionCalls: [{ id: 'f1', name: 'ask_haqi', args: { question: 'q' } }] } })
+        await vi.waitFor(() => expect(waiting.has('c1')).toBe(true))
+        expect(asked[0].tail).toEqual([{ q: '你好', a: '你好呀。' }])
+        connection.close()
+    })
+})

@@ -9,6 +9,7 @@ import { initializeTheme } from '@/hooks/useTheme'
 import { I18nProvider } from '@/lib/i18n-context'
 import { useTranslation } from '@/lib/use-translation'
 import { VoiceRoom } from './VoiceCompanion'
+import { previewBrain } from './cerebellum'
 import '@/index.css'
 
 const lab = /\/lab\/?$/.test(location.pathname)
@@ -16,6 +17,8 @@ const trialEntry = /\/share\/voice\/live\/?$/.test(location.pathname)
 const params = new URLSearchParams(location.search)
 const preconnect = trialEntry && params.get('connect') === 'early'
 const realtime = trialEntry && params.get('mode') === 'realtime'
+// 大脑房间：Gemini 当小脑，HAQI 的小哈会话当大脑。要用本人个人区的身份。
+const brainMode = trialEntry && params.get('mode') === 'brain'
 // A routing marker, NOT a login credential. The server authenticates each request
 // independently and maps it to a restricted read port or a separate practice hub.
 const marker = realtime ? 'voice-trial' : lab ? 'voice-lab' : 'voice-personal'
@@ -32,7 +35,7 @@ async function speech(text: string, signal: AbortSignal) {
     return response.arrayBuffer()
 }
 
-type Info = { trial: boolean; practice: boolean }
+type Info = { trial: boolean; practice: boolean; brain?: boolean }
 
 async function openRoom(signal: AbortSignal): Promise<Response> {
     // On an isolated lab the invitation is a fragment, never a request path.
@@ -75,7 +78,7 @@ function Preview() {
                 }
                 if (!res.ok) throw Error()
                 const result = await res.json() as Info
-                if (trialEntry && result.trial !== true) { setProblem('trialExpired'); return }
+                if (trialEntry && (brainMode ? result.brain !== true : result.trial !== true)) { setProblem('trialExpired'); return }
                 if (!cancel.signal.aborted) setInfo(result)
             }).catch(() => { if (!cancel.signal.aborted) setProblem('notReady') })
             .finally(() => clearTimeout(timeout))
@@ -90,6 +93,12 @@ function Preview() {
                     : <Button onClick={() => location.reload()}>{t('companion.retry')}</Button>}
             </> : <p>{t('loading')}</p>}
         </main>
+    )
+    if (brainMode) return (
+        <VoiceRoom api={api} scope={scope} standalone close={() => location.replace('/share/voice')} preview={{
+            lab: false, turnByTurn: false, options: { engine: 'brain', brain: previewBrain(), speech },
+            settings: <p>{t('companion.brainConsent')}</p>
+        }} />
     )
     if (realtime) return (
         <VoiceRoom api={api} scope={scope} standalone close={() => location.replace('/share/voice')} preview={{
@@ -126,6 +135,8 @@ function Preview() {
         <p className={muted}>{t('companion.previewPrivacy')} {t('companion.localNote')}</p>
         {!lab && info.trial ? <Button className="w-full" variant="secondary"
             onClick={() => location.assign('/share/voice/live')}>{t('companion.openTrial')}</Button> : null}
+        {!lab && info.brain ? <Button className="w-full" variant="secondary"
+            onClick={() => location.assign('/share/voice/live?mode=brain')}>{t('companion.openBrain')}</Button> : null}
         {!lab && continuous ? <div className="space-y-3 rounded-tile bg-[var(--social-muted)] p-4">
             <div className="flex min-h-12 items-center justify-between gap-3">
                 {t('companion.cloudSwitch')}

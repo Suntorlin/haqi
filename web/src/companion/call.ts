@@ -3,8 +3,9 @@ import { openChannel, SentenceGate, volume, type CallChannel } from './duplex'
 import { keepOnDevice, normalizeSpeech } from './dialogue'
 import type { VoicePort } from './session'
 import type { GeminiAccess, GeminiConnection } from './gemini'
+import type { BrainClient, BrainProgress, Mark } from './cerebellum'
 
-export type CallOptions = ({ engine: 'local' } | GeminiAccess) & {
+export type CallOptions = ({ engine: 'local' } | GeminiAccess | { engine: 'brain'; brain: BrainClient }) & {
     speech: (text: string, signal: AbortSignal) => Promise<ArrayBuffer>
     onWorkspace?: () => void
 }
@@ -19,6 +20,10 @@ export type CallEvents = {
     answered: (question: string, answer: string, finished: boolean) => void
     fault: (problem: AudioProblem, fatal: boolean) => void
     speaking: () => boolean
+    /** 只有大脑房间会报：还在等 HAQI 的问题和它走了几步。 */
+    brain?: (progress: BrainProgress[]) => void
+    /** 只有大脑房间会报：每轮的延迟打点，单位毫秒（performance.now）。 */
+    mark?: (mark: Mark, at: number) => void
 }
 
 export class VoiceCall {
@@ -35,9 +40,11 @@ export class VoiceCall {
     constructor(private api: Pick<VoicePort, 'getDictationStatus' | 'transcribeAudio'>,
         readonly options: CallOptions, private events: CallEvents) {}
 
+    private thinking = 0
     private kicked = () => {
         clearTimeout(this.idle)
-        this.idle = setTimeout(() => this.events.fault('silent', true), 90_000)
+        // 大脑还在想的时候不算冷场，不挂断。
+        this.idle = setTimeout(() => this.thinking ? this.kicked() : this.events.fault('silent', true), 90_000)
     }
 
     /** One-way for a call, including follow-ups without a workspace keyword.
@@ -107,10 +114,20 @@ export class VoiceCall {
         signal.throwIfAborted()
         const level = (value: number) => this.events.level(value)
         const trial = this.options.engine === 'trial'
-        const realtime = this.options.engine === 'realtime'
+        const realtime = this.options.engine === 'realtime' || this.options.engine === 'brain'
         if (!realtime && !(await this.api.getDictationStatus()).available) throw new AudioError('unsupported')
         signal.throwIfAborted()
-        if (this.options.engine === 'gemini' || this.options.engine === 'realtime') {
+        if (this.options.engine === 'brain') {
+            const { connectCerebellum } = await import('./cerebellum')
+            signal.throwIfAborted()
+            this.cloud = await connectCerebellum(channel, {
+                ...this.events,
+                brain: progress => {
+                    this.thinking = progress.length
+                    this.events.brain?.(progress)
+                }
+            }, signal, this.options.brain)
+        } else if (this.options.engine === 'gemini' || this.options.engine === 'realtime') {
             const { connectGemini } = await import('./gemini')
             signal.throwIfAborted()
             this.cloud = await connectGemini(channel, this.events, signal, this.options)

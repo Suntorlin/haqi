@@ -10,6 +10,26 @@
 工作源      当前登录的工作区。每个后端使用自己的身份和读取边界。
 ```
 
+## 三层结构：小脑、大脑、身体
+
+```text
+身体（硬件层）  网页 H01、将来的玩偶或舵机      ← 状态帧、动作请求；回执只做审计
+小脑（语音层）  Gemini Live，MINIMAL 档         ← 听、接话、垫话、转述
+大脑（工作层）  HAQI 里常驻的「小哈」员工会话    ← 读全部工作数据、问别的会话、写结论
+```
+
+- **小脑** 是 `cerebellum.ts`。它只有一个工具 `ask_haqi`，异步调用（NON_BLOCKING）。调用时 Gemini 先说一句垫话，麦克风不关。
+- **大脑桥** 是 Hub 的 `hub/src/companion/brain.ts`。每次派活记一条请求：pending → delivered → answered、timed_out、failed 或 cancelled。它用员工的 wake 接口把问题发进小哈主会话，再按 rid 读这一轮的回复。内层超时 150 秒。超时、离线、出错都回一句固定兜底话。
+- 大脑回复的最后一行写「小哈说：……」。只有这一行回到小脑，会经过云端语音。程序会再去掉链接、长标识、路径和疑似口令。
+- 大脑每多走几步，小脑用 `willContinue` + `SILENT` 把进度写进上下文，不出声。结论用 `WHEN_IDLE` 交回，等用户说完再转述。Gemini 4 只有 MINIMAL 档支持这两个字段。
+- 用户插话会让 Gemini 撤销这次工具调用。大脑照常做完，结论进信箱。双方都不说话时，以「【HAQI 回复】」开头补进对话。
+- 大脑还在等时，通话不会因 90 秒无声挂断。界面显示「HAQI 在查」和已走的步数。设备帧的 `waiting` 给出同样的数。
+- 每轮打点：userEnd、firstAudio、toolCall、brainDelivered、brainAnswered、resultSent、resultAudio、mailbox。测试页预先放好 `window.__xiaohaMarks` 才记录，只记事件名和时间。
+
+这些做法来自 Fish Voice Agent 和 Fish Line：后台工具（background）、工具前垫话（pre_tool_speech）、请求只带最近 6 轮、内层超时短于外层、固定兜底句（llm_error）、被打断后只记已播部分。
+
+**硬件层** 的协议在 `shared/src/companionDevice.ts`。它和传输方式无关，WebSocket、蓝牙、串口或另一个标签页都发同样的 JSON。设备先报 hello 和能力表。主机只发能力表里的动作。动作不等完成，回执只做审计。`device.ts` 的 `pairDevice` 负责配对，`broadcastTransport` 用另一个标签页当虚拟设备，`fanout` 同时驱动屏幕形象和实体设备。实体按键只能开始、停止或静音，不能确认操作。
+
 ## 界面和回答
 
 - 打开时显示小哈和「开始说话」。点「打字」切到文字输入，切回语音不会自动开麦。右上角的「…」里可以设置朗读、连续对话和语音插话。

@@ -1,5 +1,4 @@
 import { Hono } from 'hono'
-import { createHash } from 'node:crypto'
 import type { Workspace } from '../../companion/workspace'
 import { companionResponse } from './companionChat'
 import { z } from 'zod'
@@ -241,7 +240,9 @@ export function createVoiceRoutes(internal?: Workspace['dispatch']): Hono<WebApp
         const authorization = c.req.header('authorization')
         if (!authorization) return c.json({ error: 'Sign in first' }, 401)
         return companionResponse(c.req.raw, undefined, {
-            owner: createHash('sha256').update(authorization).digest('hex'),
+            // Bind cursors and confirmations to the signed-in user, not to one JWT:
+            // the web app refreshes its token about every 14 minutes and retries 401s.
+            owner: `user:${c.get('namespace')}:${c.get('userId')}`,
             practiceSession: process.env.HAQI_COMPANION_PRACTICE_SESSION || undefined,
             policy: {
                 write: process.env.HAQI_COMPANION_WRITES === '1',

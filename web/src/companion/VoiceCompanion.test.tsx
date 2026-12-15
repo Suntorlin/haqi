@@ -407,3 +407,17 @@ describe('voice plus tools', () => {
         expect(screen.queryByRole('button', { name: '确认提交' })).toBeNull()
     })
 })
+
+describe('token refresh', () => {
+    it('keeps the same room and its answer when the web app swaps its API client', async () => {
+        const first = setup()
+        await submit('你在什么环境上运行？')
+        await screen.findByText('自然对话回答')
+        const fresh = { ...first.api, askCompanion: vi.fn(async () => ({ text: '新客户端回答' })) }
+        first.view.rerender(<I18nProvider><Dialog open><VoiceRoom api={fresh} scope={{ kind: 'overview' }} close={vi.fn()} /></Dialog></I18nProvider>)
+        expect(screen.getByText('自然对话回答')).toBeTruthy()
+        await submit('再说一次你在哪里运行？')
+        await screen.findByText('新客户端回答')
+        expect(first.api.askCompanion).toHaveBeenCalledOnce()
+    })
+})

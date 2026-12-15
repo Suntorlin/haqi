@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { CallOptions } from './call'
+import type { BrainProgress } from './cerebellum'
 import type { ApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -48,8 +49,15 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     preview?: { options: CallOptions; settings: ReactNode; lab: boolean; turnByTurn: boolean }
 }) {
     const { t } = useTranslation()
-    const room = useMemo(() => new CompanionSession(api, scope), [api, keyFor(scope)])
-    const { stage, mode, turn, transcript, issue, loop, barge, armed, readAloud, level, calling } =
+    // The web app swaps its ApiClient when the token refreshes (about every 14 minutes).
+    // Keep one room per scope and look up the latest client on each call.
+    const latest = useRef(api)
+    latest.current = api
+    const port = useMemo(() => new Proxy({} as VoicePort, {
+        get: (_, key) => (...args: unknown[]) => (latest.current as unknown as Record<PropertyKey, (...a: unknown[]) => unknown>)[key](...args)
+    }), [])
+    const room = useMemo(() => new CompanionSession(port, scope), [port, keyFor(scope)])
+    const { stage, mode, turn, transcript, issue, loop, barge, armed, readAloud, level, calling, brain } =
         useSyncExternalStore(room.subscribe, room.snapshot)
     const [draft, setDraft] = useState('')
     const [typing, setTyping] = useState(false)
@@ -58,9 +66,11 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     const field = useRef<HTMLInputElement>(null)
     const stop = room.interrupt
     const continuous = preview && !preview.turnByTurn
-    const realtime = preview?.options.engine === 'realtime'
+    const brainRoom = preview?.options.engine === 'brain'
+    // The brain room behaves like the direct room: consent first, one way back to local.
+    const realtime = preview?.options.engine === 'realtime' || brainRoom
     const trial = realtime || preview?.options.engine === 'trial'
-    const consent = realtime ? 'companion.realtimeConsent' :
+    const consent = brainRoom ? 'companion.brainConsent' : realtime ? 'companion.realtimeConsent' :
         preview?.options.engine === 'trial' && preview.options.input === 'text' ? 'companion.trialEarlyConsent' : 'companion.trialConsent'
     const run = (typed?: string, replay?: Turn) => room.run(typed, replay)
 
@@ -117,7 +127,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                 }}><CloseIcon className="h-5 w-5" /></IconButton>
                 <Title className="text-center text-headline font-medium">
                     {settings ? t('companion.settings') : t('companion.name')}
-                    {!settings && preview ? ' · ' + t(realtime ? 'companion.realtime' : trial ? 'companion.trial' : preview.lab ? 'companion.lab' :
+                    {!settings && preview ? ' · ' + t(brainRoom ? 'companion.brain' : realtime ? 'companion.realtime' : trial ? 'companion.trial' : preview.lab ? 'companion.lab' :
                         !typing && preview.options.engine === 'gemini' ? 'companion.gemini' : 'companion.local') : null}
                     {!settings && scope.kind !== 'overview' ? ' · ' + t('companion.' + scope.kind) : null}
                 </Title>
@@ -192,6 +202,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                             </>
                         ) : (pending || calling && listening) && transcript ? <p className="w-full break-words text-center text-body">{transcript}</p> : null}
                         {issue ? <StatusText tone="caution" className="text-center text-body">{t('companion.' + issue)}</StatusText> : null}
+                        {brain?.map(item => <BrainLine key={item.startedAt} item={item} />)}
                     </div>
                     {proposing ? (
                         <div className="shrink-0 space-y-3">
@@ -319,6 +330,23 @@ function Details({ turn, title, select }: { turn: Turn; title?: string; select: 
                     ))}
                 </ol>
             ) : null}
+        </div>
+    )
+}
+
+/** 一件还在等 HAQI 的事。秒数每秒刷新，步数来自大脑会话里的工具调用次数。 */
+function BrainLine({ item }: { item: BrainProgress }) {
+    const { t } = useTranslation()
+    const [, tick] = useState(0)
+    useEffect(() => {
+        const timer = setInterval(() => tick(v => v + 1), 1000)
+        return () => clearInterval(timer)
+    }, [])
+    const seconds = Math.max(0, Math.round((performance.now() - item.startedAt) / 1000))
+    return (
+        <div className="w-full rounded-tile bg-[var(--social-muted)] px-4 py-2 text-center text-footnote text-[var(--social-fg-muted)]" role="status">
+            <p className="break-words">{t('companion.brainWaiting', { question: item.question })}</p>
+            <p>{t('companion.brainSteps', { steps: String(item.steps), seconds: String(seconds) })}</p>
         </div>
     )
 }
