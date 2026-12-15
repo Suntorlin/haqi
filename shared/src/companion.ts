@@ -33,6 +33,7 @@ export type CompanionDecision = { confirmation: string; decision: 'apply' | 'can
  * validates the model's selection and resolves the object using the authenticated workspace. */
 export function companionArea(text: string): CompanionArea | 'index' | undefined {
     const q = text.replace(/[\s，。！、？,?!：:]/g, '').toLowerCase()
+    if (/^(?:小哈)?(?:你)?(?:现在)?(?:有什么能力|有哪些能力|有什么功能|会干什么|能做什么|能干什么)(?:呀|呢|啊)?$/.test(q)) return 'index'
     if (/你(都|现在|到底|究竟)?(可以|会|能|能帮我|能帮忙)做(些|点)?什么|你(都|现在)?(有什么|有哪些)(能力|功能|权限)|能力(目录|清单|列表)|你会什么|你能干(什么|啥)|让你干活|你能(帮我)?干嘛|能接管|能管理哪些|有什么权限|你能操作什么|你的(能力|权限)|^帮助$/.test(q)) return 'index'
     if (/^(?:你|小哈|能否|可以|你现在).{0,8}(?:能|可以|会|有权限)/.test(q) &&
         [/会话|session/, /任务/, /员工/, /定时/].filter(hint => hint.test(q)).length >= 2 && !/定时任务/.test(q)) return 'index'

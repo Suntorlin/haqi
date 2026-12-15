@@ -20,7 +20,9 @@ describe('companion audio boundary', () => {
         turn.sample(1800, .09)
         turn.sample(1900, .07)
         expect(turn.sample(2500, 0)).toBe('listen')
-        expect(turn.sample(3000, 0)).toBe('finish')
+        expect(turn.sample(3500, 0)).toBe('listen')
+        expect(turn.sample(3600, .09)).toBe('listen')
+        expect(turn.sample(5600, 0)).toBe('finish')
         expect(new EndOfTurn().sample(9000, 0)).toBe('silent')
     })
     it('stops the mic if permission arrives after closing', async () => {

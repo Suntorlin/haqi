@@ -7,20 +7,23 @@ import select
 import socket
 import socketserver
 import stat
+from functools import lru_cache
 from pathlib import Path
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 from mlx_lm import load, stream_generate
+from mlx_lm.models.cache import make_prompt_cache, KVCache
+import mlx.core as mx
 
 SOCKET = Path(os.environ["HAQI_COMPANION_SOCKET"]).resolve()
 MODEL = Path(os.environ["HAQI_COMPANION_MODEL"]).resolve()
 HOST = "Mac（macOS）" if platform.system() == "Darwin" else platform.system()
 SYSTEM = f"""你的名字叫小哈，是 HAQI 的语音伙伴。像当面交谈一样，用口语接着聊。只回答对方刚问的内容，不复述问题，不讲背景，不主动追问或加结尾，不用 Markdown。
 以下是真实的运行资料。只在有关时使用：
-- 思考和生成答案的位置始终是同一台{HOST}电脑。本地模型 Qwen3-8B，推理框架 MLX。
-- 用户可以用任何一部联网手机或电脑与我对话。网页只负责收音、显示和朗读。说话时，用户设备的麦克风录音，网页把录音发给{HOST}电脑。这台{HOST}先把声音转成文字，再由模型生成回答，最后由用户设备朗读。不能说全程在用户设备上处理。切换设备只会换遥控器，模型仍在原来的{HOST}上。新设备要重新登录，没有之前的聊天记录。远程设备必须联网才能连接这台电脑，不能说手机可以离线对话。
+- 思考和生成答案的位置始终是同一台{HOST}电脑。本机模式用 Qwen3-8B，推理框架 MLX。不要自称是 Gemini。
+- 用户可以用任何一部联网手机或电脑与我对话。网页负责收音、显示和播放。说话时，用户设备的麦克风录音，网页把录音发给{HOST}电脑。这台{HOST}先把声音转成文字，再由模型生成回答，连续对话时由这台电脑合成语音给网页播放，单句模式用用户设备朗读。不能说全程在用户设备上处理。切换设备只会换遥控器，模型仍在原来的{HOST}上。新设备要重新登录，没有之前的聊天记录。远程设备必须联网才能连接这台电脑，不能说手机可以离线对话。
 - 我只能接收对方输入的文字和语音转写。我不知道用户用的是手机还是电脑。不能读屏、看摄像头、访问文件或控制设备。开麦和开关朗读都要用户亲自点，我不能替他开关。
 - 工作要交给 HAQI 的工具层处理。你不能亲自执行或宣称做过任何操作，也不能猜工作数据。不能审批、发消息或操控真实硬件。"""
 
@@ -63,9 +66,11 @@ def prompt_for(data):
             style = "\n按要求给细节或作品。解释时用两三个短句，只说确定的信息。"
         else:
             style = "\n直接回答时只说一个短句，尽量不超过二十字。问哪一点就只答那一点，问两件事要答全。"
+        if re.search(r"(?:你|小哈|本机|底层).{0,12}(?:什么|哪个|哪款|啥).{0,4}模型|你的模型(?:是|叫)", data["question"]):
+            style += "\n问当前对话使用的模型时，用运行资料里的准确型号 Qwen3-8B 回答。小哈是助手名字，不是型号。"
         if re.search(r"听到|听见|收音|麦克风|录音|声音|朗读|转写|说话的|谁在说", data["question"]):
             style += (f"\n谈及语音链路时，明确区分：麦克风只录音；{HOST}电脑负责转写和推理；"
-                      "用户设备的系统语音合成负责生成声音并朗读，HAQI 不生成音色。远程设备需要联网。")
+                      "连续语音由这台电脑合成声音，手机或电脑的浏览器播放。单句模式在浏览器朗读。远程设备需要联网。")
     messages = [{"role": "system", "content": instructions(data) +
                  "\n本轮界面状态（只在问到相关问题时说明）：" + audio + style}]
     history = [] if data.get("menu") else data["history"]
@@ -75,9 +80,40 @@ def prompt_for(data):
         messages.append({"role": "user", "content": as_text(pair["question"], 500)})
         messages.append({"role": "assistant", "content": as_text(pair["reply"], 600)})
     messages.append({"role": "user", "content": as_text(data["question"], 500)})
-    return tokenizer.apply_chat_template(
+    prompt = tokenizer.apply_chat_template(
         messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
     )
+    # The only reusable prefix ends BEFORE the first user message. Never cache
+    # conversation history, a user-provided name, the original question or its answer.
+    system, boundary, _ = prompt.partition("<|im_start|>user")
+    if not boundary or os.getenv("HAQI_COMPANION_CACHE_DISABLED") == "1":
+        return prompt, None
+    special = tokenizer.bos_token is None or not prompt.startswith(tokenizer.bos_token)
+    ids = tokenizer.encode(prompt, add_special_tokens=special)
+    prefix = tokenizer.encode(system, add_special_tokens=special)
+    if not prefix or len(ids) <= len(prefix) or ids[:len(prefix)] != prefix:
+        return prompt, None
+    cache = make_prompt_cache(model)
+    if not all(isinstance(layer, KVCache) for layer in cache):
+        return prompt, None
+    for layer, state in zip(cache, prepared(tuple(prefix)), strict=True):
+        # The state is sliced to the exact prefix length. Appending allocates
+        # a new buffer, so generations cannot mutate a later turn's prefix.
+        layer.state = state
+    return ids[len(prefix):], cache
+
+
+@lru_cache(maxsize=4)
+def prepared(prefix):
+    cache = make_prompt_cache(model)
+    model(mx.array([list(prefix)]), cache=cache)
+    states = tuple(layer.state for layer in cache)
+    mx.eval([tensor for pair in states for tensor in pair])
+    return states
+
+
+def disconnected(conn):
+    return bool(select.select([conn], [], [], 0)[0]) and not conn.recv(1, socket.MSG_PEEK)
 
 
 class Chat(socketserver.StreamRequestHandler):
@@ -85,13 +121,17 @@ class Chat(socketserver.StreamRequestHandler):
         self.connection.settimeout(4)
         try:
             question = json.loads(self.rfile.readline(24576))
-            prompt = prompt_for(question)
+            if disconnected(self.connection):
+                return
+            prompt, cache = prompt_for(question)
+            if disconnected(self.connection):
+                return
             pieces = []
-            for part in stream_generate(model, tokenizer, prompt=prompt, max_tokens=235 if question.get("menu") else 160):
+            for part in stream_generate(model, tokenizer, prompt=prompt, prompt_cache=cache,
+                                        max_tokens=235 if question.get("menu") else 160):
                 # A new turn or closing the room cancels the previous generation.
-                if select.select([self.connection], [], [], 0)[0]:
-                    if not self.connection.recv(1, socket.MSG_PEEK):
-                        return
+                if disconnected(self.connection):
+                    return
                 pieces.append(part.text)
             text = "".join(pieces).strip()
             if part.finish_reason == "length":

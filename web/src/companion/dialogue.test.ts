@@ -143,6 +143,7 @@ describe('evidence follow-up', () => {
         expect(view?.checked).toBe(prior.checked)
         expect(explainSource('依据呢？', view, 1000 + FRESH_MS)).toBeUndefined()
         expect(explainSource('真的提交了吗？', present('你好', { text: '早' }))?.answer.text).toContain('没有查询')
+        expect(explainSource('依据呢？', { ...present('你好', { text: '早' }), cloud: true })?.answer.text).toContain('Gemini Live')
         expect(explainSource('为什么？', present('你好', { text: '早' }))).toBeUndefined()
     })
 })

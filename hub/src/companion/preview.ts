@@ -1,0 +1,258 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
+import { z } from 'zod'
+import { companionResponse } from '../web/routes/companionChat'
+import { idSchema, labelOf } from './workspace'
+
+type Login = (request: Request) => Promise<string | undefined>
+type Hub = (path: string, init: RequestInit) => Promise<Response>
+type Config = {
+    login: Login
+    personal: Hub
+    practice?: Hub
+    site: string
+    socket: string
+    origin: string
+    geminiKey?: string
+    speak?: (text: string, signal: AbortSignal) => Promise<Uint8Array>
+}
+
+const digest = (value: string) => createHash('sha256').update(value).digest()
+
+/** Pin the team, the application audience and the individual account. Edge access
+ * by itself (including a service token) never grants access to work records. */
+export function previewLogin(
+    issuer: string, audience: string, owner: string,
+    test?: { identity: string; proof: string; expires: number },
+    verify?: JWTVerifyGetKey
+): Login {
+    if (!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer) ||
+        !audience || !owner.includes('@') || (test && (!test.identity || test.proof.length < 40))) {
+        throw new Error('Invalid preview access policy')
+    }
+    const key = verify ?? createRemoteJWKSet(new URL(issuer + '/cdn-cgi/access/certs'), { timeoutDuration: 5000 })
+    return async req => {
+        const token = req.headers.get('cf-access-jwt-assertion')
+        if (!token) return
+        try {
+            const { payload } = await jwtVerify(token, key, { issuer, audience, algorithms: ['RS256'], requiredClaims: ['exp', 'iat'] })
+            if (payload.type !== 'app') return
+            if (payload.sub && typeof payload.email === 'string' &&
+                payload.email.toLowerCase() === owner.toLowerCase() && !payload.common_name) {
+                return digest('user:' + payload.sub).toString('hex')
+            }
+            if (test && Date.now() < test.expires && payload.common_name === test.identity &&
+                timingSafeEqual(digest(req.headers.get('x-preview-test') ?? ''), digest(test.proof))) {
+                return digest('test:' + test.identity).toString('hex')
+            }
+        } catch { return }
+        return undefined
+    }
+}
+
+/** Only talk to a fixed loopback Hub. Neither auth credential is ever sent to a browser. */
+export function previewHub(port: number, loadCredential: () => Promise<string>): Hub {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid port')
+    const base = 'http://127.0.0.1:' + port
+    let token: Promise<string> | undefined
+    let expires = 0
+    async function login() {
+        const response = await fetch(base + '/api/auth', {
+            redirect: 'error', method: 'POST', signal: AbortSignal.timeout(5000),
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ accessToken: await loadCredential() })
+        })
+        if (!response.ok) throw Error('Login unavailable')
+        return z.object({ token: z.string().min(1) }).parse(await response.json()).token
+    }
+    return async (path, init) => {
+        if (!path.startsWith('/api/') || path.includes('..') || path.includes('\\')) throw Error('Bad route')
+        if (!token || Date.now() >= expires) {
+            expires = Date.now() + 12 * 60_000
+            token = login().catch(error => { token = undefined; throw error })
+        }
+        const headers = new Headers(init.headers)
+        headers.set('authorization', 'Bearer ' + await token)
+        const result = await fetch(base + path, { ...init, headers, redirect: 'error' })
+        if (result.status === 401) token = undefined // Never retry a submission.
+        return result
+    }
+}
+
+const permissions = {
+    'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    'Permissions-Policy': 'microphone=(self), camera=(), geolocation=()',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+}
+const json = (data: unknown) => Response.json(data, { headers: permissions })
+const fail = (status = 404) => new Response(null, { status, headers: permissions })
+const timeout = (request: Request, ms: number) => AbortSignal.any([request.signal, AbortSignal.timeout(ms)])
+
+const name = z.string().transform(s => labelOf(s, 120))
+const meta = z.object({ name: name.nullish() }).nullish()
+const session = z.object({ id: idSchema, active: z.boolean(), thinking: z.boolean(), metadata: meta })
+const summary = session.extend({
+    pendingRequestsCount: z.number().int().nonnegative(),
+    pendingQuestionsCount: z.number().int().nonnegative().optional()
+})
+const detail = session.extend({
+    agentState: z.object({ requests: z.record(z.string(), z.object({ tool: z.string().optional() })).nullish() }).nullish(),
+    todos: z.array(z.object({ id: z.string(), status: z.string(), content: name })).nullish()
+})
+const phase = z.object({ phase: z.string() })
+const task = z.object({
+    id: idSchema, name, status: z.string(), guide: z.object({ state: z.string() }), run: phase.nullish()
+})
+const taskDetail = task.extend({
+    acceptance: z.array(z.object({ id: z.string(), text: name })),
+    run: phase.extend({
+        decisions: z.array(z.object({ answer: z.unknown().transform(v => v === null ? null : true), asked: z.boolean().optional(), id: z.string(), question: name })),
+        signals: z.array(z.object({ type: z.string().optional(), kind: z.string(), key: z.string() })),
+        review: z.object({ round: z.number(), results: z.array(z.object({
+            criterionId: z.string(), status: z.string(), evidence: name
+        })) }).nullish()
+    }).nullish()
+})
+
+// Project the tiny read model needed by the avatar. No raw session, references
+// to files, agent variables, API tokens, user profile or transcript cross this port.
+export function filterPreviewRead(path: string, value: unknown) {
+    if (path === '/api/sessions') {
+        const { sessions } = z.object({ sessions: z.array(summary) }).parse(value)
+        return { sessions: sessions.filter(s => s.active) }
+    }
+    if (path === '/api/tasks') {
+        const { tasks } = z.object({ tasks: z.array(task) }).parse(value)
+        return { tasks: tasks.filter(t => ['active', 'guiding'].includes(t.status)) }
+    }
+    if (path.startsWith('/api/sessions/')) return z.object({ session: detail }).parse(value)
+    if (path.startsWith('/api/tasks/')) return z.object({ task: taskDetail }).parse(value)
+    throw Error('Unexpected route')
+}
+
+export async function macSpeech(text: string, signal: AbortSignal) {
+    const dir = await mkdtemp(join(tmpdir(), 'voice-'))
+    const path = join(dir, 'reply.wav')
+    try {
+        signal.throwIfAborted()
+        const child = Bun.spawn(['/usr/bin/say', '-v', 'Tingting', '-r', '210', '-o', path, '--file-format=WAVE', '--data-format=LEI16@24000'], {
+            stdin: new Blob([text.replace(/[\[\]\p{Cc}]/gu, ' ')]),
+            stdout: 'ignore', stderr: 'ignore'
+        })
+        const stop = () => child.kill()
+        signal.addEventListener('abort', stop, { once: true })
+        try {
+            if (await child.exited !== 0) throw Error('Speech unavailable')
+            signal.throwIfAborted()
+            return await readFile(path)
+        } finally {
+            signal.removeEventListener('abort', stop)
+        }
+    } finally { await rm(dir, { recursive: true, force: true }) }
+}
+
+const reads = /^\/api\/(?:employees|groups|schedules|machines|tasks\?view=summary|sessions(?:\/[A-Za-z0-9_-]{1,128})?)$/
+const views = /^\/api\/(?:tasks|sessions)(?:\/[A-Za-z0-9_-]{1,128})?$/
+const speech = z.object({ text: z.string().trim().min(1).max(680) }).strict()
+
+export function createPreview(config: Config) {
+    let speaking = 0
+    const grants: number[] = []
+    async function api(request: Request, path: string, query: URLSearchParams) {
+        if (request.headers.get('origin') && request.headers.get('origin') !== config.origin) return fail(403)
+        if (request.headers.get('sec-fetch-site') === 'cross-site') return fail(403)
+        const who = await config.login(request)
+        if (!who) return fail(401)
+        const marker = request.headers.get('authorization')
+        const lab = marker === 'Bearer voice-lab'
+        const post = request.method === 'POST'
+        const get = request.method === 'GET'
+        if (post && path === '/api/voice/live-token') {
+            if (marker !== 'Bearer voice-personal' || !config.geminiKey ||
+                request.headers.get('x-companion-room') !== 'preview') return fail(403)
+            while (grants.length && grants[0] < Date.now() - 60000) grants.shift()
+            if (grants.length >= 3) return fail(429)
+            grants.push(Date.now())
+            const result = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+                headers: { 'x-goog-api-key': config.geminiKey, 'content-type': 'application/json' },
+                method: 'POST', redirect: 'error', signal: timeout(request, 8000),
+                body: JSON.stringify({
+                    uses: 1, expireTime: new Date(Date.now() + 600000).toISOString(),
+                    newSessionExpireTime: new Date(Date.now() + 60000).toISOString(),
+                    bidiGenerateContentSetup: { model: 'models/gemini-4-live', generationConfig: {
+                        responseModalities: ['AUDIO'], thinkingConfig: { thinkingLevel: 'HIGH' }
+                    } }
+                })
+            })
+            if (!result.ok) return fail(result.status === 429 ? 429 : 502)
+            return json(z.object({ name: z.string().startsWith('auth_tokens/') }).parse(await result.json()))
+        }
+        if (!lab && marker !== 'Bearer voice-personal') return fail(403)
+        const work = lab ? config.practice : config.personal
+        if (!work || (lab && work === config.personal)) return fail(403)
+        if (get && path === '/api/voice/room') return json({ practice: Boolean(config.practice), managed: !lab && Boolean(config.geminiKey) })
+        if (post && path === '/api/voice/speech') {
+            if (!config.speak) return fail(404)
+            const parsed = speech.safeParse(await request.json().catch(() => null))
+            if (!parsed.success) return fail(400)
+            if (speaking >= 2) return fail(429)
+            speaking++
+            try {
+                const audio = await config.speak(parsed.data.text, timeout(request, 6500))
+                return new Response(new Uint8Array(audio), { headers: { ...permissions, 'Content-Type': 'audio/wav' } })
+            } finally { speaking-- }
+        }
+        if ((post && path === '/api/voice/transcribe') || (get && path === '/api/voice/dictation')) {
+            const params = new URLSearchParams()
+            if (post) params.set('hotwords', (query.get('hotwords') ?? '').slice(0, 500))
+            const response = await config.personal(path + (post ? '?' + params : ''), {
+                method: request.method,
+                body: post ? await request.arrayBuffer() : undefined,
+                headers: { 'Content-Type': request.headers.get('content-type') ?? 'application/octet-stream' },
+                signal: timeout(request, 21000)
+            })
+            if (!response.ok) return fail(response.status)
+            const answer = post ? z.object({ text: z.string().max(4000) }) : z.object({ available: z.boolean() })
+            return json(answer.parse(await response.json()))
+        }
+        if (post && path === '/api/voice/companion') {
+            // The practice Hub has its own DB, login and no execution machine.
+            const result = lab ? await work(path, {
+                method: 'POST', body: await request.arrayBuffer(), headers: { 'content-type': 'application/json' },
+                signal: timeout(request, 26000)
+            }) : await companionResponse(request, config.socket, {
+                owner: 'personal:' + who, policy: { write: false, transcript: false },
+                dispatch: async (route, init) => {
+                    if (init.method !== 'GET' || init.body || !reads.test(route)) return fail(403)
+                    return work(route, { method: 'GET', signal: timeout(request, 8000) })
+                }
+            })
+            return new Response(result.body, { status: result.status, headers: { ...permissions, 'Content-Type': 'application/json' } })
+        }
+        if (get && views.test(path)) {
+            const response = await work(path === '/api/tasks' ? path + '?view=summary' : path,
+                { method: 'GET', signal: timeout(request, 8000) })
+            if (!response.ok) return fail(response.status)
+            return json(filterPreviewRead(path, await response.json()))
+        }
+        return fail(403)
+    }
+    return async function serve(req: Request): Promise<Response> {
+        try {
+            const { pathname, searchParams } = new URL(req.url)
+            if (pathname.startsWith('/api/')) return await api(req, pathname, searchParams)
+            if (!['GET', 'HEAD'].includes(req.method)) return fail(405)
+            if (['/', '/companion/'].includes(pathname)) return new Response(null, { status: 302, headers: { ...permissions, location: '/companion' } })
+            const file = pathname === '/companion' || pathname === '/companion/lab' ? 'companion.html'
+                : /^\/(?:icon\.svg|assets\/[\w.-]+\.(?:js|css|woff2?|svg|png))$/.test(pathname) ? pathname.slice(1) : null
+            if (!file) return fail()
+            const asset = Bun.file(join(config.site, file))
+            if (!await asset.exists()) return fail()
+            return new Response(asset, { headers: { ...permissions, 'Content-Type': asset.type } })
+        } catch { return fail(502) }
+    }
+}

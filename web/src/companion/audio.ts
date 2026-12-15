@@ -1,6 +1,6 @@
 /** Local voice I/O only. One bounded recording per turn; no third-party voice SDK. */
 export const HOTWORDS = ['会话', '小哈', 'HAQI', '验收', '待确认', '进度', '会话列表', '数字员工', '定时任务', '工作日', '机械臂']
-export type AudioProblem = 'denied' | 'unsupported' | 'silent' | 'failed' | 'noVoice'
+export type AudioProblem = 'denied' | 'unsupported' | 'silent' | 'failed' | 'noVoice' | 'tooLong' | 'disconnected' | 'cloudFailed' | 'cloudLimit'
 export class AudioError extends Error {
     constructor(readonly issue: AudioProblem) { super(issue) }
 }
@@ -48,7 +48,7 @@ export function speak(text: string, signal: AbortSignal, onStart: () => void): P
     })
 }
 
-/** About a second of quiet after speech, 9 seconds to start, 30 seconds hard cap. */
+/** Leave room for a mid-sentence correction. The continuous path overlaps ASR with this pause. */
 export class EndOfTurn {
     private voiced: number
     private lastVoice = 0
@@ -63,7 +63,7 @@ export class EndOfTurn {
             this.lastVoice = elapsed
         }
         if (this.voiced < 3) return elapsed >= 9000 ? 'silent' : 'listen'
-        return elapsed >= 30000 || elapsed - this.lastVoice >= 1100 ? 'finish' : 'listen'
+        return elapsed >= 30000 || elapsed - this.lastVoice >= 2000 ? 'finish' : 'listen'
     }
 }
 

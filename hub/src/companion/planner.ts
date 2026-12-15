@@ -110,7 +110,7 @@ export async function decide(
     if (/(?:什么是会话|会话是什么意思)$/.test(compact)) return from('sessions', { action: 'explain' })
     if (area === 'sessions' && /(?:读|念|查看|看看|显示|给我看).{0,12}(?:会话|session).{0,8}(?:回复|消息|说了|原文)/.test(compact) &&
         !/^(?:你|可以|能否|是否)|不要|不想|不用|别|取消|怎么/.test(compact)) return from(area, { action: 'latest' })
-    if (area && readShortcut.test(compact)) return from(area, { action: 'list' })
+    if (area && readShortcut.test(compact.replace(/^(?:小哈)?(?:现在|目前|当前)?(?:请帮我)?/, ''))) return from(area, { action: 'list' })
     if (area && /^(?:你|小哈)?(?:能不能|可以|会不会|能|可不可以|有没有权限)(?:帮我)?/.test(compact) &&
         /[吗么？?]$/.test(question) && !/[：:“「]/.test(question)) return from(area, { action: 'explain' })
     if (blocked.test(compact) && !area) return from('index', { action: 'unsupported' })

@@ -273,3 +273,25 @@ describe('truthful work receipts', () => {
         expect(calls).toHaveLength(0)
     })
 })
+
+describe('spoken correction', () => {
+    it('uses only the corrected ordinal and never commits from a voice event', async () => {
+        const { ask, calls } = lab()
+        const list = await ask('现在有哪些数字员工？')
+        const result = await ask('暂停第二位员工。不对，我是说第一位。', 'pause', { cursor: list.receipt?.cursor })
+        expect(result.receipt?.outcome).toBe('confirm')
+        expect(JSON.stringify(result.receipt?.rows)).toContain('小青')
+        expect(JSON.stringify(result.receipt?.rows)).not.toContain('阿远')
+        expect(calls.every(c => c.startsWith('GET'))).toBe(true)
+    })
+    it('does not prepare an operation after a retraction', async () => {
+        const { ask, calls, prompts } = lab()
+        const list = await ask('现在有哪些数字员工？')
+        expect(list.receipt?.outcome).toBe('read')
+        const result = await ask('暂停第一位员工，不对，第二位，先别动。', 'pause', { cursor: list.receipt?.cursor })
+        expect(result.receipt?.outcome).toBe('blocked')
+        expect(result.receipt?.confirmation).toBeUndefined()
+        expect(prompts).toHaveLength(0)
+        expect(calls).toEqual(['GET /api/employees'])
+    })
+})

@@ -1,0 +1,37 @@
+# 小哈：独立语音预览
+
+在已登录的本机 Hub 旁运行。复用正式的对话、查询、凭据验证和练习区回执逻辑。预览页面不包含通用控制台、命令行或 Hub 登录凭据。
+
+## 本机准备
+
+1. 按[本机对话](../companion-mlx/README.md)启动本地模型。检查个人 Hub 的语音转写服务。Mac 需要安装 Tingting 语音。其它系统会尝试浏览器本地语音。
+2. 用独立域名和 HTTPS 接入 Cloudflare Access。只允许指定的个人账号。隧道指向预览进程，不能指向个人 Hub。服务端还会校验签名、签发方、应用、过期时间和账号。不能只凭转发的邮箱头登录。
+3. 从仓库根目录构建页面。启动前在进程环境设置下表参数。私有配置、密钥、测试库和日志都放在仓库外。
+
+```sh
+bun run --cwd web vite build -c vite.companion.config.ts
+bun --no-env-file scripts/companion-preview/serve.ts
+```
+
+| 环境变量 | 用途 |
+| --- | --- |
+| VOICE_PREVIEW_PORT、VOICE_HUB_PORT | 不同的本机端口。预览仅监听回环地址 |
+| VOICE_SITE | 仅含构建产物的绝对目录，默认构建到 web/dist/voice |
+| VOICE_ORIGIN | 页面来源，例如 https://haqi.example.com，不带末尾斜杠 |
+| VOICE_ACCESS_ISSUER、VOICE_ACCESS_AUDIENCE、VOICE_OWNER | 访问网关签发方、应用受众、唯一允许的账号邮箱 |
+| VOICE_HUB_SETTINGS | 本机 Hub 的设置文件路径。服务端获取短期登录凭据 |
+| HAQI_COMPANION_SOCKET | 运行中的本机模型套接字 |
+
+## 两个工作区
+
+- `/companion` 只查当前工作区状态。服务端只允许固定的读接口和转写。工作记录仅返回页面必要字段。即使个人 Hub 已开启写入，也不能提交或读取会话正文。
+- 可选的 `/companion/lab` 使用独立 Hub。为它准备独立的 HOME、HAPI_HOME、数据库、CLI_API_TOKEN 和监听端口。不要注册执行机器。预览端设置 VOICE_LAB_PORT 和 VOICE_LAB_SECRET（练习区凭据文件路径），不可复用个人凭据。
+- 只在独立练习 Hub 中设置 HAQI_COMPANION_PRACTICE_SESSION 为该库里已有的示例会话标识。按需开启 HAQI_COMPANION_WRITES=1 和 HAQI_COMPANION_TRANSCRIPTS=1。语音不能提交操作，必须点确认。练习新建任务只保存记录，新定时默认停用。不要把练习 Hub 接入正式服务。
+
+## 语音和验证
+
+预览默认使用本机转写和模型。仅在个人页明确开启 Gemini 时将麦克风音频传给 Google。使用个人密钥时，浏览器直接向 Google 申请一次性令牌。可选的 VOICE_GEMINI_KEY_FILE 指向管理员提供的密钥文件，不要放在静态目录。连接失败会结束本次通话，不自动改用其它模型。录音本身可能含敏感内容。
+
+日常运行不设置 VOICE_TEST_FILE。临时联调需单独配置受限的测试身份、随机第二凭证和毫秒过期时间，仍然要求有效的网关签名。结束后撤掉该配置。不要把测试凭证放入链接或静态页面。
+
+验收：未登录应看到网关。登录后刷新，点「开始对话」，问「现在有多少个会话在工作」，播放时插话。离开页面后麦克风应关闭。个人区要求创建任务应只得到草案。练习区点确认后，重新查询目标状态。见[对话和设备说明](../../web/src/companion/README.md)。
