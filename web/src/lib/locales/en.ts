@@ -20,6 +20,8 @@ export default {
   'companion.labOpen': 'Try tasks and staff changes',
   'companion.labClose': 'Back to my HAQI',
   'companion.unlock': 'Sign in with the authorized account.',
+  'companion.inviteRequired': 'Open the full practice link from the chat and allow cookies for this site.',
+  'companion.inviteExpired': 'This preview link is no longer valid. Use a new link.',
   'companion.notReady': 'Cannot reach the voice service.',
   'companion.retry': 'Reconnect',
   'companion.cloudSwitch': 'Gemini 4 Live · High',

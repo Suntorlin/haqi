@@ -20,6 +20,8 @@ export default {
   'companion.labOpen': '试试创建任务和管理员工',
   'companion.labClose': '回到我的 HAQI',
   'companion.unlock': '请用已授权的账号通过访问验证。',
+  'companion.inviteRequired': '请从聊天里点开完整的体验链接，并允许浏览器保存网站数据。',
+  'companion.inviteExpired': '体验链接已失效，请换一条新链接。',
   'companion.notReady': '暂时连不上小哈。',
   'companion.retry': '重新连接',
   'companion.cloudSwitch': 'Gemini 4 Live · High',
