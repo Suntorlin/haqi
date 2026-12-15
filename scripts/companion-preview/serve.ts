@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { createPreview, previewHub, previewLogin, readVoiceTrial } from '../../hub/src/companion/preview'
 import { macSpeaker } from './speech'
+import { localDictation } from './dictation'
 import { primeVoiceModel } from '../../hub/src/web/routes/companionChat'
 
 /** Private sidecar. No identity, API keys or hostnames are built into the site. */
@@ -38,6 +39,7 @@ const proxy = createPreview({
     }),
     practice: lab ? previewHub(lab, async () => (await Bun.file(need('VOICE_LAB_SECRET')).text()).trim()) : undefined,
     speak: process.platform === 'darwin' ? macSpeaker(process.env.VOICE_SPEECH_HELPER) : undefined,
+    dictation: process.platform === 'darwin' ? localDictation(process.env.VOICE_ASR_PYTHON, process.env.VOICE_ASR_MODEL) : undefined,
     trial: await readVoiceTrial(process.env.VOICE_GEMINI_TRIAL_FILE)
 })
 Bun.serve({ hostname: '127.0.0.1', port, maxRequestBodySize: 8 * 1024 * 1024, idleTimeout: 35, fetch: proxy })

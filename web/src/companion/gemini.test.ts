@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { companionTrialSetup } from '@hapi/protocol'
+import { companionRealtimeSetup, companionTrialSetup } from '@hapi/protocol'
 import { connectGemini, type GeminiAccess } from './gemini'
 import { isWorkspace, keepOnDevice } from './dialogue'
 import { VoiceCall, type CallEvents } from './call'
@@ -49,7 +49,7 @@ function trialCall(preconnect = true) {
     const getDictationStatus = vi.fn(async () => ({ available: true }))
     const transcribeAudio = vi.fn(async () => ({ text: '天空为什么是蓝的？' }))
     const call = new VoiceCall({ getDictationStatus, transcribeAudio }, {
-        engine: 'trial', preconnect, speech: vi.fn()
+        engine: 'trial', input: preconnect ? 'text' : 'audio', speech: vi.fn()
     }, f.events)
     async function openSocket() {
         await vi.waitFor(() => expect(Wire.current).not.toBe(previous))
@@ -113,8 +113,59 @@ describe('trial call connection timing', () => {
             socket.packet({ setupComplete: {} })
             await vi.waitFor(() => expect(socket.sent.at(-1)).toContain('activityEnd'))
             expect(socket.sent.filter(s => s.includes('activityStart'))).toHaveLength(1)
+            expect(socket.sent.slice(1).map(s => JSON.parse(s).realtimeInput)).toEqual([
+                { activityStart: {} }, { text: '为什么会下雨？' }, { activityEnd: {} }
+            ])
             expect(events.heard).toHaveBeenLastCalledWith('为什么会下雨？')
             expect(fetch).toHaveBeenCalledOnce()
+        } finally { call.close() }
+    })
+    it('streams the isolated room during speech without a dictation API or a work port', async () => {
+        const { events, channel, fetch } = fixture()
+        let input!: (samples: Int16Array) => void
+        channel.listen = accept => { input = accept }
+        vi.spyOn(duplex, 'openChannel').mockResolvedValue(channel)
+        const api = { getDictationStatus: vi.fn(), transcribeAudio: vi.fn() }
+        const call = new VoiceCall(api, { engine: 'realtime', speech: vi.fn() }, events)
+        const last = Wire.current
+        const feed = (frames: number, value: number) => {
+            for (let i = 0; i < frames; i++) input(new Int16Array(320).fill(value))
+        }
+        try {
+            const ready = call.open()
+            await vi.waitFor(() => expect(Wire.current).not.toBe(last))
+            const socket = Wire.current
+            socket.onopen?.()
+            expect(events.listening).not.toHaveBeenCalled()
+            socket.packet({ setupComplete: {} })
+            await ready
+            expect(JSON.parse(socket.sent[0]).setup).toEqual(companionRealtimeSetup)
+            expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/voice/live-token', expect.objectContaining({
+                headers: expect.objectContaining({ authorization: 'Bearer voice-trial', 'x-companion-room': 'realtime' })
+            }))
+            feed(12, 0)
+            expect(socket.sent).toHaveLength(1)
+            feed(20, 4200)
+            expect(socket.sent.at(-1)).toContain('audio/pcm')
+            feed(22, 0)
+            feed(16, 4200)
+            feed(24, 0)
+            expect(socket.sent.join('')).not.toContain('activityEnd')
+            feed(1, 0)
+            expect(socket.sent.at(-1)).toContain('activityEnd')
+            expect(socket.sent.filter(s => s.includes('activityStart'))).toHaveLength(1)
+            socket.packet({ toolCall: { functionCalls: [{ id: 'fake', name: 'ask_haqi' }] } })
+            socket.packet({ serverContent: { modelTurn: audio, outputTranscription: { text: '正常回复' }, turnComplete: true } })
+            expect(channel.enqueue).toHaveBeenCalledOnce()
+            await vi.waitFor(() => expect(events.answered).toHaveBeenLastCalledWith('', '正常回复', true))
+            expect(api.getDictationStatus).not.toHaveBeenCalled()
+            expect(api.transcribeAudio).not.toHaveBeenCalled()
+            expect(events.question).not.toHaveBeenCalled()
+            call.close()
+            const count = socket.sent.length
+            feed(50, 4200)
+            expect(socket.sent).toHaveLength(count)
+            expect(socket.readyState).toBe(3)
         } finally { call.close() }
     })
     it('cancels an in-flight setup and waiting audio on manual handoff', async () => {

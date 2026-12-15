@@ -65,6 +65,40 @@ describe('duplex voice boundary', () => {
         expect(submit.mock.calls[0][1]).toHaveLength(6 + 16)
         gate.close()
     })
+    it('starts an early local guess but cancels it on continuing speech and backs off', async () => {
+        const { feed, input, commit, gate } = setup()
+        feed(90, true)
+        feed(12)
+        expect(input).toHaveLength(1)
+        feed(24, true)
+        expect(input[0].signal.aborted).toBe(true)
+        input[0].accept('前半句')
+        feed(15)
+        expect(input).toHaveLength(1)
+        feed(1)
+        expect(input).toHaveLength(2)
+        expect(input[1].size).toBeGreaterThan(input[0].size)
+        input[1].accept('说完了吗？')
+        await Promise.resolve()
+        feed(14)
+        expect(commit).toHaveBeenCalledExactlyOnceWith('说完了吗？')
+        gate.close()
+    })
+    it('releases a complete time question but holds a time or a requested reminder', async () => {
+        for (const [words, wait] of [
+            ['过二十分钟是几点几分？', 30], ['明天下午三点', 100], ['提醒我下午三点开会还要多久？', 100]
+        ] as const) {
+            const { feed, input, commit, gate } = setup()
+            feed(20, true)
+            feed(wait - 1)
+            input[0].accept(words)
+            await Promise.resolve()
+            expect(commit).not.toHaveBeenCalled()
+            feed(1)
+            expect(commit).toHaveBeenCalledExactlyOnceWith(words)
+            gate.close()
+        }
+    })
     it('never falls through to the trial if dictation fails or a work request is recognized', async () => {
         const commit = vi.fn(), submit = vi.fn(), failed = vi.fn()
         const gate = new SentenceGate({ began: vi.fn(), failed, commit,

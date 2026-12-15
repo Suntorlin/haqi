@@ -107,17 +107,34 @@ export class VoiceCall {
         signal.throwIfAborted()
         const level = (value: number) => this.events.level(value)
         const trial = this.options.engine === 'trial'
-        if (!(await this.api.getDictationStatus()).available) throw new AudioError('unsupported')
+        const realtime = this.options.engine === 'realtime'
+        if (!realtime && !(await this.api.getDictationStatus()).available) throw new AudioError('unsupported')
         signal.throwIfAborted()
-        if (this.options.engine === 'gemini') {
+        if (this.options.engine === 'gemini' || this.options.engine === 'realtime') {
             const { connectGemini } = await import('./gemini')
             signal.throwIfAborted()
             this.cloud = await connectGemini(channel, this.events, signal, this.options)
-        } else if (this.options.engine === 'trial' && this.options.preconnect && !this.localOnly) {
+        } else if (this.options.engine === 'trial' && this.options.input === 'text' && !this.localOnly) {
             this.prepareTrial(channel, this.options)
         }
         signal.throwIfAborted()
-        const gate = this.gate = new SentenceGate({
+        const gate = this.gate = new SentenceGate(realtime ? {
+            streamOnly: true,
+            began: frames => {
+                this.kicked()
+                this.events.began()
+                this.cloud?.start(frames)
+            },
+            audio: frame => this.cloud?.input(frame),
+            commit: () => {
+                this.kicked()
+                this.cloud?.commit('')
+            },
+            failed: long => {
+                this.cloud?.discard()
+                this.events.fault(long ? 'tooLong' : 'silent', false)
+            }
+        } : {
             began: frames => {
                 this.kicked()
                 this.events.began()
@@ -127,6 +144,7 @@ export class VoiceCall {
             audio: trial ? undefined : frame => this.cloud?.input(frame),
             caption: this.events.caption,
             trial: trial ? {
+                textOnly: this.options.engine === 'trial' && this.options.input === 'text',
                 eligible: words => !this.localOnly && !keepOnDevice(words),
                 submit: (words, frames) => void this.trialReply(words, frames)
             } : undefined,
@@ -180,7 +198,7 @@ export class VoiceCall {
 
     mute() {
         this.turn++
-        if (!this.cloud && this.options.engine === 'trial' && !this.options.preconnect) {
+        if (!this.cloud && this.options.engine === 'trial' && this.options.input !== 'text') {
             this.trial?.dial.abort()
             this.trial = undefined
         }

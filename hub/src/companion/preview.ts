@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
 import { z } from 'zod'
-import { companionLiveGrant, companionTrialSetup } from '@hapi/protocol'
+import { companionLiveGrant, companionRealtimeSetup, companionTrialSetup } from '@hapi/protocol'
 import { companionResponse } from '../web/routes/companionChat'
 import { idSchema, labelOf } from './workspace'
 
@@ -20,6 +20,10 @@ type Config = {
     origin: string
     trial?: { key: string; expires: number }
     speak?: (text: string, signal: AbortSignal) => Promise<Uint8Array>
+    dictation?: {
+        warm: () => void
+        hear: (wav: ArrayBuffer, hotwords: string[], signal: AbortSignal) => Promise<string | undefined>
+    }
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
@@ -206,12 +210,12 @@ export function createPreview(config: Config) {
             // this before selecting a Hub so the scope cannot grow by accident.
             if (!trial) return fail(410)
             if (get && path === '/api/voice/room') return json({ trial: true, practice: false })
-            if (!post || path !== '/api/voice/live-token' ||
-                request.headers.get('x-companion-room') !== 'trial') return fail(403)
+            const room = request.headers.get('x-companion-room')
+            if (!post || path !== '/api/voice/live-token' || (room !== 'trial' && room !== 'realtime')) return fail(403)
             while (grants.length && grants[0] < now - 60000) grants.shift()
             if (grants.length >= 3) return fail(429)
             grants.push(now)
-            const grant = companionLiveGrant(companionTrialSetup, now)
+            const grant = companionLiveGrant(room === 'realtime' ? companionRealtimeSetup : companionTrialSetup, now)
             grant.expireTime = new Date(Math.min(trial.expires, now + 600_000)).toISOString()
             const result = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
                 headers: { 'x-goog-api-key': trial.key, 'content-type': 'application/json' },
@@ -238,10 +242,19 @@ export function createPreview(config: Config) {
         }
         if ((post && path === '/api/voice/transcribe') || (get && path === '/api/voice/dictation')) {
             const params = new URLSearchParams()
-            if (post) params.set('hotwords', (query.get('hotwords') ?? '').slice(0, 500))
+            const hotwords = (query.get('hotwords') ?? '').slice(0, 500)
+            if (post) params.set('hotwords', hotwords)
+            const body = post ? await request.arrayBuffer() : undefined
+            const dictation = lab ? undefined : config.dictation
+            if (get) dictation?.warm()
+            if (body && dictation && request.headers.get('content-type') === 'audio/wav') {
+                const text = await dictation.hear(body, hotwords.split(',').filter(Boolean), request.signal)
+                request.signal.throwIfAborted()
+                if (text !== undefined) return json({ text })
+            }
             const response = await config.personal(path + (post ? '?' + params : ''), {
                 method: request.method,
-                body: post ? await request.arrayBuffer() : undefined,
+                body,
                 headers: { 'Content-Type': request.headers.get('content-type') ?? 'application/octet-stream' },
                 signal: timeout(request, 21000)
             })
