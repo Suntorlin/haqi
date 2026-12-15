@@ -117,7 +117,7 @@ export async function workTurn(
         const say = response({ area: 'schedules', intent: { action: 'create' }, via: 'shortcut' }, workspace.source)
         const draft = previous?.draft
         if (!draft || (!edit[1] && !edit[2]) || draft.timezone !== context.timezone) {
-            return say('clarify', '没有可接着改的定时草案。请重新说明时间和内容。没有更改现有定时。')
+            return say('clarify', '未改定时，请重说时间和内容。')
         }
         const spec = scheduleFor((edit[1] || (draft.weekday ? '工作日' : '每天')) + (edit[2] || draft.time), draft.timezone)
         if (!spec || (spec.kind !== 'daily' && spec.kind !== 'weekdays')) {
@@ -133,18 +133,18 @@ export async function workTurn(
     const { area, intent } = selection
     const say = response(selection, workspace.source)
     const description = describe(workspace)
-    if (intent.action === 'unsupported') return say('blocked', '这项操作没有开放给小哈。没有执行。')
-    if (intent.action === 'clarify') return say('clarify', '我没能确定要处理哪一项。请说出要做的事和对象。没有执行。')
+    if (intent.action === 'unsupported') return say('blocked', '没有权限，未执行。')
+    if (intent.action === 'clarify') return say('clarify', '没有执行。要对哪一项做什么？')
     if (area === 'index') {
-        return say('catalog', '我能查会话和任务，也能查数字员工与定时。' + description.index + '。',
+        return say('catalog', '能查会话、任务、员工和定时，' + (workspace.policy.write ? '变更需确认。' : '当前只读。'),
             Object.entries(description).map(([key, detail]) => tag(titles[key as keyof typeof titles], detail)))
     }
     if (!isActive(area)) return say('blocked', description[area])
     if (intent.action === 'explain' && area === 'schedules' && /日程|日历/.test(question)) {
-        return say('catalog', '这里能查定时任务，未连接个人日历。我没有查询你的日程。')
+        return say('catalog', '未连接个人日历，只能查定时任务。')
     }
     if (intent.action === 'explain' && area === 'sessions' && /什么是会话|会话是什么意思/.test(question)) {
-        return say('catalog', '一个会话就是你和一位助手围绕一件事持续交流、执行和保留记录的地方。没有创建任务。')
+        return say('catalog', '会话记录你和助手的对话与工作进度。')
     }
     if (intent.action === 'explain') return say('catalog', description[area] + '。' + description.index + '。')
     const prior = previous?.area === area ? previous : undefined
@@ -157,9 +157,9 @@ export async function workTurn(
         return say('clarify', '一次只处理一个明确的变更。没有提交任何修改。')
     }
     function propose(change: Change, rows: CompanionReceipt['rows']): CompanionReply {
-        if (!workspace.policy.write) return say('draft', '已整理好草案。当前入口只读，没有提交。', rows)
+        if (!workspace.policy.write) return say('draft', '当前只读，草案没有提交。', rows)
         const key = remember(workspace.owner, change.area, [], { change, preview: rows })
-        return say('confirm', '请核对屏幕上的内容。点确认才会提交，口头答应不会执行。', rows, key)
+        return say('confirm', '核对后，点「确认提交」才会执行。', rows, key)
     }
     try {
         if (intent.action === 'create') {
@@ -182,14 +182,14 @@ export async function workTurn(
                 const spec = scheduleFor(question, context.timezone)
                 if (!spec || !context.timezone || (spec.kind !== 'daily' && spec.kind !== 'weekdays') ||
                     content === question.trim().replace(/[。！!]+$/, '')) {
-                    return say('clarify', '请指定每天或工作日、一个具体时间和要做的事，例如「工作日 09:30 整理日报」。没有设置定时。')
+                    return say('clarify', '未设定时，请说清时间和内容，如「工作日 09:30 整理日报」。')
                 }
                 const draft = { text: content, time: spec.time, weekday: spec.kind === 'weekdays', timezone: context.timezone }
                 const rows = scheduleRows(draft)
                 if (!workspace.policy.write || !context.sessionId) {
                     const message = workspace.policy.write
-                        ? '已整理时间和内容，还没设置。请在目标会话中提出，才能确定运行目录。'
-                        : '已整理定时草案。当前入口只读，没有保存或运行。'
+                        ? '定时未设置，请在目标会话中创建。'
+                        : '当前只读，定时没有保存或运行。'
                     return say('draft', message, rows, remember(workspace.owner, area, [], { draft }))
                 }
                 await work.selectedSession(context.sessionId)
@@ -197,14 +197,14 @@ export async function workTurn(
             }
         }
         if (area === 'sessions' && intent.action === 'latest' && !workspace.policy.transcript) {
-            return say('blocked', '这个入口只能看会话状态，未开放正文。我没有读取消息。')
+            return say('blocked', '这里只能看状态，没有读取正文。')
         }
         const list = area === 'sessions' && context.sessionId
             ? { summary: '已核对当前会话。', rows: [await work.selectedSession(context.sessionId)] }
             : await work.list(area)
         const visible = list.rows.slice(0, 20)
         const asList = (text: string, outcome: CompanionOutcome) => say(outcome,
-            text + (list.rows.length > visible.length ? '屏幕列出前 20 项。' : ''), visible,
+            text + (list.rows.length > visible.length ? '仅显示前 20 项。' : ''), visible,
             visible.length ? remember(workspace.owner, area, visible) : undefined)
         if (intent.action === 'list') {
             const summary = area === 'people' && /在做什么|在忙什么|具体工作|在干什么|工作内容/.test(question)
@@ -214,11 +214,11 @@ export async function workTurn(
         const row = area === 'sessions' && context.sessionId ? list.rows[0]
             : findTarget(question, list.rows, prior)
         if (!row) return asList(!list.rows.length ? list.summary :
-            '没能唯一确定对象。请按屏幕上的新顺序再说一次，比如「第二个」。', 'clarify')
+            '没确定是哪一项，请按新顺序说序号。', 'clarify')
         if (area === 'sessions' && intent.action === 'latest') {
             const last = await work.latest(row.id)
             if (!last?.preview) return say('read', '最近一轮还没有可显示的回复摘要。', [row])
-            return say('read', '最近一轮的回复摘要已放在屏幕上，不会自动念出正文。', [row,
+            return say('read', '最新摘要只显示在屏幕上。', [row,
                 tag(last.closed ? '最近一轮 · 节选' : '未标记结束 · 节选', last.preview)])
         }
         if (intent.action === 'inspect') return say('read', '这一项的状态是：' + row.detail + '。', [row], remember(workspace.owner, area, [row]))
@@ -228,7 +228,7 @@ export async function workTurn(
             }
             const enabled = intent.action === 'resume'
             if (row.enabled === undefined || row.revision === undefined) return say('blocked', '这个对象不支持切换状态。没有执行。')
-            if (row.enabled === enabled) return say('read', '当前已经是这个状态，不需要修改。', [row])
+            if (row.enabled === enabled) return say('read', '状态相同，无需修改。', [row])
             if (enabled ? !/恢复|启用|重新开始|上班|复工|回来工作/.test(question) : !/暂停|停用|休息|停一下|下班|歇|放假/.test(question)) {
                 return say('clarify', '要暂停还是恢复？没有修改状态。', [row])
             }
@@ -265,7 +265,7 @@ export async function resolveDecision(workspace: Workspace, input: CompanionDeci
             return say('blocked', '确认前这条记录已改变。未修改，请重新查询。')
         }
         return submitted
-            ? say('unknown', '提交后没有核对到结果。请先查原记录，不要重复提交。')
+            ? say('unknown', '提交结果未知，请查原记录，勿重复提交。')
             : say('blocked', '权限或目标状态可能已变。没有提交，请重新查询。')
     }
 }

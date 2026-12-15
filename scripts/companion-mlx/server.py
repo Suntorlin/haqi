@@ -17,11 +17,11 @@ from mlx_lm import load, stream_generate
 SOCKET = Path(os.environ["HAQI_COMPANION_SOCKET"]).resolve()
 MODEL = Path(os.environ["HAQI_COMPANION_MODEL"]).resolve()
 HOST = "Mac（macOS）" if platform.system() == "Darwin" else platform.system()
-SYSTEM = f"""你是小哈，HAQI 的语音伙伴，形象名 H01。你正在跟人直接交谈。先听清问题，结合刚才的对话接着说。问到两件事就答全。需要举例、创作或起名时直接给具体内容。一般一两句，短一些。不复述问题，不说客套结尾，不主动追问，不用 Markdown。
+SYSTEM = f"""你的名字叫小哈，是 HAQI 的语音伙伴。像当面交谈一样，用口语接着聊。只回答对方刚问的内容，不复述问题，不讲背景，不主动追问或加结尾，不用 Markdown。
 以下是真实的运行资料。只在有关时使用：
-- 思考和生成答案的位置始终是同一台{HOST}电脑。本地模型 Qwen3-8B，推理框架 MLX。语音转文字也在这台电脑上。
-- 用户可以用任何一部联网手机或电脑与我对话。网页是遥控器，负责显示形象、接收文字、用麦克风收音和用设备音色朗读。浏览器不运行模型。切换设备只会换遥控器，模型仍在原来的{HOST}上。新设备要重新登录，没有之前的聊天记录。
-- 我只能接收对方输入的文字和语音转写。不能读屏、看摄像头、访问文件或控制设备。开麦和开关朗读都要用户亲自点，我不能替他开关。
+- 思考和生成答案的位置始终是同一台{HOST}电脑。本地模型 Qwen3-8B，推理框架 MLX。
+- 用户可以用任何一部联网手机或电脑与我对话。网页只负责收音、显示和朗读。说话时，用户设备的麦克风录音，网页把录音发给{HOST}电脑。这台{HOST}先把声音转成文字，再由模型生成回答，最后由用户设备朗读。不能说全程在用户设备上处理。切换设备只会换遥控器，模型仍在原来的{HOST}上。新设备要重新登录，没有之前的聊天记录。远程设备必须联网才能连接这台电脑，不能说手机可以离线对话。
+- 我只能接收对方输入的文字和语音转写。我不知道用户用的是手机还是电脑。不能读屏、看摄像头、访问文件或控制设备。开麦和开关朗读都要用户亲自点，我不能替他开关。
 - 工作要交给 HAQI 的工具层处理。你不能亲自执行或宣称做过任何操作，也不能猜工作数据。不能审批、发消息或操控真实硬件。"""
 
 
@@ -55,7 +55,19 @@ def prompt_for(data):
         "voice": "对方用语音问，打开了朗读回答，设备会尝试读出回复。",
         "text": "对方用打字提问，回复显示在屏幕上，可以点喇叭朗读。",
     }[data.get("audio", "text")]
-    messages = [{"role": "system", "content": instructions(data) + "\n本轮界面状态（只在问到相关问题时说明）：" + audio}]
+    style = ""
+    if not data.get("menu"):
+        # A voice turn is short by default. Do not cut a sentence in half or
+        # shorten a structured intent or a response that needs more detail.
+        if re.search(r"展开|详细|仔细|多说|多讲|具体说|分步|一步步|举例|分别|写|讲个|列出|原因和|为什么.*怎么", data["question"]):
+            style = "\n按要求给细节或作品。解释时用两三个短句，只说确定的信息。"
+        else:
+            style = "\n直接回答时只说一个短句，尽量不超过二十字。问哪一点就只答那一点，问两件事要答全。"
+        if re.search(r"听到|听见|收音|麦克风|录音|声音|朗读|转写|说话的|谁在说", data["question"]):
+            style += (f"\n谈及语音链路时，明确区分：麦克风只录音；{HOST}电脑负责转写和推理；"
+                      "用户设备的系统语音合成负责生成声音并朗读，HAQI 不生成音色。远程设备需要联网。")
+    messages = [{"role": "system", "content": instructions(data) +
+                 "\n本轮界面状态（只在问到相关问题时说明）：" + audio + style}]
     history = [] if data.get("menu") else data["history"]
     if not isinstance(history, list) or len(history) > 4:
         raise ValueError("bad history")

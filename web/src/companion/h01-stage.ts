@@ -216,7 +216,13 @@ export function mountH01(host: HTMLSpanElement, frame: () => H01Frame, onLost: (
         camera.left = (-y * w) / h
         camera.right = -camera.left
         camera.updateProjectionMatrix()
+        // Resizing clears the WebGL surface. Repaint before the next browser
+        // composite instead of leaving the face blank until the next 16 fps tick.
         renderer.setSize(w, h, false)
+        if (!document.hidden) {
+            prev = performance.now()
+            paint(prev)
+        }
         refresh()
     }
     const observer = new ResizeObserver(resize)

@@ -222,7 +222,7 @@ export class CompanionSession {
                     this.monitoring = undefined
                     this.finish = finish
                     output.abort()
-                    this.set({ voicing: false, armed: false })
+                    this.set({ voicing: false, armed: false, transcript: '' })
                     this.guard(signal, 'listening', 33_000)
                 }, level => { if (interrupted && !input.aborted) this.set({ level }) }, {
                     armed: () => { if (!input.aborted) this.set({ armed: true }) }
@@ -241,6 +241,12 @@ export class CompanionSession {
             monitor.abort()
             if (this.monitoring === monitor) this.monitoring = undefined
         }
+    }
+
+    private remember(turn: Turn) {
+        if (!turn.chat || turn !== this.state.turn) return
+        this.history = [...this.history, { question: turn.question, reply: turn.answer.text }].slice(-4)
+        this.lastChat = Date.now()
     }
 
     async run(typed?: string, replay?: Turn, captured?: Blob) {
@@ -280,12 +286,10 @@ export class CompanionSession {
                 this.topic = topic
                 if (!turn) return
                 result = turn
-                if (turn.chat) {
-                    this.history = [...this.history, { question, reply: turn.answer.text }].slice(-4)
-                    this.lastChat = Date.now()
-                } else this.history = []
+                if (!turn.chat) this.history = []
                 this.spokenProposal = typed === undefined && Boolean(turn.receipt?.confirmation)
                 this.show(turn)
+                if (typed !== undefined || !this.state.readAloud) this.remember(turn)
             }
             clearTimeout(this.deadline)
             if (result.checked !== undefined && Date.now() >= result.checked + FRESH_MS) {
@@ -297,6 +301,9 @@ export class CompanionSession {
                     (!result.receipt || ['read', 'catalog', 'clarify'].includes(result.receipt.outcome)))
                 interruption = await this.play(result.answer.text, signal, interactive)
                 signal.throwIfAborted()
+                // The browser cannot reliably tell us how many words were heard.
+                // Never teach the next turn that an interrupted answer was played in full.
+                if (!replay && !interruption) this.remember(result)
                 again = interactive && this.state.loop && this.media.visible()
             }
         } catch (error) {
