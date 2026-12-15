@@ -13,10 +13,12 @@ import '@/index.css'
 
 const lab = /\/lab\/?$/.test(location.pathname)
 const trialEntry = /\/share\/voice\/live\/?$/.test(location.pathname)
-const preconnect = trialEntry && new URLSearchParams(location.search).get('connect') === 'early'
+const params = new URLSearchParams(location.search)
+const preconnect = trialEntry && params.get('connect') === 'early'
+const realtime = trialEntry && params.get('mode') === 'realtime'
 // A routing marker, NOT a login credential. The server authenticates each request
 // independently and maps it to a restricted read port or a separate practice hub.
-const marker = lab ? 'voice-lab' : 'voice-personal'
+const marker = realtime ? 'voice-trial' : lab ? 'voice-lab' : 'voice-personal'
 const headers = { authorization: 'Bearer ' + marker }
 const scope = { kind: 'overview' } as const
 const personal = () => location.assign('/share/voice')
@@ -89,9 +91,15 @@ function Preview() {
             </> : <p>{t('loading')}</p>}
         </main>
     )
+    if (realtime) return (
+        <VoiceRoom api={api} scope={scope} standalone close={() => location.replace('/share/voice')} preview={{
+            lab: false, turnByTurn: false, options: { engine: 'realtime', speech },
+            settings: <p>{t('companion.realtimeConsent')}</p>
+        }} />
+    )
     if (trialEntry && !workspace) return (
         <VoiceRoom key={revision} api={api} scope={scope} standalone close={personal} preview={{
-            lab: false, turnByTurn: false, options: { engine: 'trial', preconnect, speech, onWorkspace: () => {
+            lab: false, turnByTurn: false, options: { engine: 'trial', input: preconnect ? 'text' : 'audio', speech, onWorkspace: () => {
                 // Preserve the same microphone and session. A reload must not
                 // silently resume cloud audio after a private follow-up.
                 setWorkspace(true)

@@ -30,17 +30,29 @@ export const companionTrialSetup = {
     },
     systemInstruction: { parts: [{ text:
         '你是小哈。用自然的普通话接着聊，先直接回答。能用一句说清就说一句，问原因或后果时，接着上个话题解释清楚。' +
-        '听到改口以最后一句为准。对方不满意就换个思路。不用客套话代替回答，不念思考过程。' +
+        '听到改口以最后一句为准。只问结果就说结果，不讲推导。对方不满意就换个思路。不用客套话代替回答，不念思考过程。' +
         '工作查询由本机的 HAQI 处理。遇到工作问题只提示切到 HAQI，不猜测记录、权限或执行结果。'
     }] },
     outputAudioTranscription: {},
     realtimeInputConfig: companionLiveSetup.realtimeInputConfig
 } as const
 
+// Explicitly isolated live audio has no tools, no local recognizer and no
+// background reasoning. The checked room keeps its normal reasoning level.
+export const companionRealtimeSetup = {
+    ...companionTrialSetup,
+    generationConfig: {
+        ...companionTrialSetup.generationConfig,
+        thinkingConfig: { thinkingLevel: 'MINIMAL' }
+    }
+} as const
+
 /** A constrained Live connection must use the same setup at token issuance
  * and on the socket. A partial grant can leave automatic voice detection
  * enabled, so a response can arrive before the local turn is committed. */
-export function companionLiveGrant(setup: typeof companionLiveSetup | typeof companionTrialSetup, now = Date.now()) {
+export function companionLiveGrant(
+    setup: typeof companionLiveSetup | typeof companionTrialSetup | typeof companionRealtimeSetup, now = Date.now()
+) {
     return {
         uses: 1,
         expireTime: new Date(now + 600_000).toISOString(),

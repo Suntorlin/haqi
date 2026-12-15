@@ -1,4 +1,4 @@
-import { companionLiveGrant, companionLiveSetup, companionTrialSetup } from '@hapi/protocol'
+import { companionLiveGrant, companionLiveSetup, companionRealtimeSetup, companionTrialSetup } from '@hapi/protocol'
 import { AudioError } from './audio'
 import type { CallEvents } from './call'
 import type { CallChannel } from './duplex'
@@ -30,7 +30,10 @@ export type GeminiConnection = {
 }
 
 const google = 'generativelanguage.googleapis.com'
-export type GeminiAccess = { engine: 'gemini'; key: string } | { engine: 'trial'; preconnect?: boolean }
+export type GeminiAccess =
+    | { engine: 'gemini'; key: string }
+    | { engine: 'trial'; input?: 'audio' | 'text' }
+    | { engine: 'realtime' }
 
 async function ticket(access: GeminiAccess, signal: AbortSignal) {
     // BYOK goes directly to Google in an HTTP header; the long-lived key is not
@@ -40,7 +43,7 @@ async function ticket(access: GeminiAccess, signal: AbortSignal) {
     const response = await fetch(key ? 'https://' + google + '/v1beta/auth_tokens' : '/api/voice/live-token', {
         method: 'POST', signal, redirect: 'error', credentials: key ? 'omit' : 'same-origin',
         headers: key ? { 'content-type': 'application/json', 'x-goog-api-key': key }
-            : { 'content-type': 'application/json', 'x-companion-room': 'trial', authorization: 'Bearer voice-trial' },
+            : { 'content-type': 'application/json', 'x-companion-room': access.engine, authorization: 'Bearer voice-trial' },
         body: JSON.stringify(key ? companionLiveGrant(companionLiveSetup) : {})
     })
     if (!key && response.status === 410) throw new AudioError('trialExpired')
@@ -64,8 +67,10 @@ function pcmData(data: string) {
 export async function connectGemini(
     channel: CallChannel, events: CallEvents, signal: AbortSignal, access: GeminiAccess
 ): Promise<GeminiConnection> {
-    const trial = access.engine === 'trial'
-    const setup = trial ? companionTrialSetup : companionLiveSetup
+    // Both managed rooms use a constrained, tool-free grant. Only the
+    // separate bring-your-own-key mode can ever request a local handoff.
+    const trial = access.engine !== 'gemini'
+    const setup = access.engine === 'realtime' ? companionRealtimeSetup : trial ? companionTrialSetup : companionLiveSetup
     const name = await ticket(access, signal)
     signal.throwIfAborted()
     const url = 'wss://' + google + '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
@@ -168,7 +173,15 @@ export async function connectGemini(
             }
         }
         function submitTrial(words: string, frames: readonly Int16Array[]) {
-            if (!trial || closed || !frames.length || keepOnDevice(words)) return
+            if (access.engine !== 'trial' || closed || !frames.length || keepOnDevice(words)) return
+            if (access.input === 'text') {
+                // The fast room explicitly opts into sending the checked text.
+                // Use realtime input, never a system message or a tool result.
+                start([])
+                send({ realtimeInput: { text: words } })
+                commit(words)
+                return
+            }
             start([])
             // The microphone is not attached to this socket. Only a locally
             // cleared recording can be drained. Do not overrun a mobile socket.
@@ -242,9 +255,10 @@ export async function connectGemini(
                     clearTimeout(replyTimer)
                     replyTimer = setTimeout(timeout, 24000)
                 }
-                // Both configurations use thinking. A finished spoken update
-                // does not mean the user's request is complete. Only IDLE does.
-                if (content.interactionStatus === 'IDLE') idle = true
+                // Only the MINIMAL room can finish without an explicit IDLE.
+                // A spoken progress update is not the final answer.
+                if (content.interactionStatus === 'IDLE' ||
+                    (access.engine === 'realtime' && !content.interactionStatus && content.turnComplete)) idle = true
                 if (idle && hasAudio) {
                     clearTimers()
                     replyTimer = setTimeout(() => {

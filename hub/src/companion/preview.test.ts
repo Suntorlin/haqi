@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateKeyPair, SignJWT } from 'jose'
-import { type companionLiveGrant, companionTrialSetup } from '@hapi/protocol'
+import { type companionLiveGrant, companionRealtimeSetup, companionTrialSetup } from '@hapi/protocol'
 import { createPreview, filterPreviewRead, previewLogin, readVoiceTrial } from './preview'
 
 const origin = 'https://haqi.example.com'
@@ -28,6 +28,47 @@ function rig() {
 }
 
 describe('companion preview boundary', () => {
+    it('accelerates only authenticated personal WAV and retains the original local fallback', async () => {
+        const calls: string[] = []
+        const personal = async (path: string, init: RequestInit) => {
+            calls.push('hub')
+            if (init.method === 'GET') return Response.json({ available: true })
+            expect(path).toEqual('/api/voice/transcribe?hotwords=test')
+            expect(new Uint8Array(init.body as ArrayBuffer)).toEqual(Uint8Array.of(1, 2))
+            return Response.json({ text: 'fallback' })
+        }
+        let available = true
+        const serve = createPreview({
+            origin, site: '.', socket: '', personal, practice: async () => Response.json({}), login: async req =>
+                req.headers.has('denied') ? undefined : 'verified',
+            trial: { key: 'private-example', expires: Date.now() + 180_000 },
+            dictation: {
+                warm() { calls.push('warm') },
+                async hear(wav, words) {
+                    expect(new Uint8Array(wav)).toEqual(Uint8Array.of(1, 2))
+                    expect(words).toEqual(['test'])
+                    calls.push('hear')
+                    return available ? 'quick' : undefined
+                }
+            }
+        })
+        function ask(mode: string, extra: Record<string, string> = {}) {
+            return serve(new Request(origin + '/api/voice/transcribe?hotwords=test', {
+                method: 'POST', headers: { origin, authorization: 'Bearer voice-' + mode, 'content-type': 'audio/wav', ...extra },
+                body: Uint8Array.of(1, 2)
+            }))
+        }
+        expect((await ask('trial')).status).toBe(403)
+        expect((await ask('personal', { denied: 'yes' })).status).toBe(401)
+        expect(calls).toEqual([])
+        expect((await serve(request('/api/voice/dictation'))).status).toBe(200)
+        expect(await (await ask('personal')).json()).toEqual({ text: 'quick' })
+        expect(await (await ask('lab')).json()).toEqual({ text: 'fallback' })
+        expect(await (await ask('personal', { 'content-type': 'audio/webm' })).json()).toEqual({ text: 'fallback' })
+        available = false
+        expect(await (await ask('personal')).json()).toEqual({ text: 'fallback' })
+        expect(calls).toEqual(['warm', 'hub', 'hear', 'hub', 'hub', 'hear', 'hub'])
+    })
     it('serves the fresh voice entry on network-only URLs without opening a public workspace', async () => {
         const site = await mkdtemp(join(tmpdir(), 'voice-test-'))
         try {
@@ -127,7 +168,7 @@ describe('companion preview boundary', () => {
         const unused = async () => { throw new Error('Unexpected dispatch') }
         const trial = { key: 'private-example', expires: Date.now() + 180_000 }
         const serve = createPreview({ origin, site: '.', socket: '', personal: unused, login: async () => 'user', trial })
-        const issue = () => serve(request('/api/voice/live-token', {}, { 'x-companion-room': 'trial' }, 'trial'))
+        const issue = (room = 'trial') => serve(request('/api/voice/live-token', {}, { 'x-companion-room': room }, 'trial'))
         const saved = globalThis.fetch
         const calls: Request[] = []
         try {
@@ -135,14 +176,22 @@ describe('companion preview boundary', () => {
                 calls.push(new Request(url, init))
                 return Response.json({ name: 'auth_tokens/example', secret: trial.key })
             }) as typeof fetch
-            for (let i = 0; i < 3; i++) expect(await (await issue()).json()).toEqual({ name: 'auth_tokens/example' })
+            expect((await issue('custom')).status).toBe(403)
+            for (const room of ['trial', 'realtime', 'trial']) {
+                expect(await (await issue(room)).json()).toEqual({ name: 'auth_tokens/example' })
+            }
             expect((await issue()).status).toBe(429)
+            expect((await issue('realtime')).status).toBe(429)
             expect(calls).toHaveLength(3)
             expect(calls[0].url).toBe('https://generativelanguage.googleapis.com/v1beta/auth_tokens')
             expect(calls[0].headers.get('x-goog-api-key')).toBe(trial.key)
             const grant = await calls[0].json() as ReturnType<typeof companionLiveGrant>
             expect(grant.uses).toBe(1)
             expect(grant.bidiGenerateContentSetup).toEqual(companionTrialSetup)
+            const direct = await calls[1].json() as ReturnType<typeof companionLiveGrant>
+            expect(direct.uses).toBe(1)
+            expect(direct.bidiGenerateContentSetup).toEqual(companionRealtimeSetup)
+            expect(direct.bidiGenerateContentSetup).not.toHaveProperty('tools')
             expect(Date.parse(grant.expireTime)).toBe(trial.expires)
             expect(Date.parse(grant.newSessionExpireTime)).toBeLessThanOrEqual(Date.now() + 60000)
         } finally { globalThis.fetch = saved }
