@@ -13,6 +13,7 @@ import '@/index.css'
 
 const lab = /\/lab\/?$/.test(location.pathname)
 const trialEntry = /\/share\/voice\/live\/?$/.test(location.pathname)
+const preconnect = trialEntry && new URLSearchParams(location.search).get('connect') === 'early'
 // A routing marker, NOT a login credential. The server authenticates each request
 // independently and maps it to a restricted read port or a separate practice hub.
 const marker = lab ? 'voice-lab' : 'voice-personal'
@@ -90,7 +91,7 @@ function Preview() {
     )
     if (trialEntry && !workspace) return (
         <VoiceRoom key={revision} api={api} scope={scope} standalone close={personal} preview={{
-            lab: false, turnByTurn: false, options: { engine: 'trial', speech, onWorkspace: () => {
+            lab: false, turnByTurn: false, options: { engine: 'trial', preconnect, speech, onWorkspace: () => {
                 // Preserve the same microphone and session. A reload must not
                 // silently resume cloud audio after a private follow-up.
                 setWorkspace(true)

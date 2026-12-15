@@ -10,6 +10,7 @@ export default {
   'companion.trial': 'Gemini 4 trial',
   'companion.openTrial': 'Try Gemini 4 Live',
   'companion.trialConsent': 'Do not share sensitive data. Google can use your chat audio to improve its products. Work questions switch the call to local HAQI.',
+  'companion.trialEarlyConsent': 'Do not share sensitive data. Start connects to Google. Your device checks each recording before it sends chat audio. Google can use this audio to improve its products. Work questions switch the call to local HAQI.',
   'companion.trialNote': 'Local speech recognition checks each question. A work question disconnects Gemini for the rest of the call. Recognition can fail. Switch to HAQI before you discuss private information.',
   'companion.toWorkspace': 'Switch to HAQI',
   'companion.trialExpired': 'The trial has ended. You can still use local mode.',

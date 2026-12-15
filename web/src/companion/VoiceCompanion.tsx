@@ -58,7 +58,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     const field = useRef<HTMLInputElement>(null)
     const stop = room.interrupt
     const continuous = preview && !preview.turnByTurn
-    const trial = preview?.options.engine === 'trial'
+    const trial = preview?.options.engine === 'trial' ? preview.options : undefined
     const run = (typed?: string, replay?: Turn) => room.run(typed, replay)
 
     useEffect(() => {
@@ -229,7 +229,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                     ) : (
                         <div className="flex min-h-24 shrink-0 flex-col items-center gap-1">
                             {trial ? <p className="max-w-sm px-3 pb-2 text-center text-footnote text-[var(--social-fg-muted)]">
-                                {t('companion.trialConsent')}
+                                {t(trial.preconnect ? 'companion.trialEarlyConsent' : 'companion.trialConsent')}
                             </p> : null}
                             <Button size="lg" className="min-w-44" disabled={submitting}
                                 onClick={() => listening ? room.finishSpeaking() : busy && !speaking ? stop() :

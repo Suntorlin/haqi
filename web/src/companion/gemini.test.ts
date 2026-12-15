@@ -2,7 +2,8 @@ import { describe, expect, it, vi, afterEach } from 'vitest'
 import { companionTrialSetup } from '@hapi/protocol'
 import { connectGemini, type GeminiAccess } from './gemini'
 import { isWorkspace, keepOnDevice } from './dialogue'
-import type { CallEvents } from './call'
+import { VoiceCall, type CallEvents } from './call'
+import * as duplex from './duplex'
 import type { CallChannel } from './duplex'
 
 class Wire {
@@ -38,6 +39,119 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(
 const personal = { engine: 'gemini', key: 'temporary-example' } as const
 const trial = { engine: 'trial' } as const
 const audio = { parts: [{ inlineData: { data: 'AQACAA==', mimeType: 'audio/pcm;rate=24000' } }] }
+
+function trialCall(preconnect = true) {
+    const f = fixture()
+    const previous = Wire.current
+    let input: (samples: Int16Array) => void
+    f.channel.listen = accept => { input = accept }
+    vi.spyOn(duplex, 'openChannel').mockResolvedValue(f.channel)
+    const getDictationStatus = vi.fn(async () => ({ available: true }))
+    const transcribeAudio = vi.fn(async () => ({ text: '天空为什么是蓝的？' }))
+    const call = new VoiceCall({ getDictationStatus, transcribeAudio }, {
+        engine: 'trial', preconnect, speech: vi.fn()
+    }, f.events)
+    async function openSocket() {
+        await vi.waitFor(() => expect(Wire.current).not.toBe(previous))
+        const socket = Wire.current
+        socket.onopen?.()
+        return socket
+    }
+    function say(words: string) {
+        transcribeAudio.mockResolvedValueOnce({ text: words })
+        for (let i = 0; i < 120; i++) input(new Int16Array(320).fill(i < 20 ? 3200 : 0))
+    }
+    return { ...f, call, say, openSocket, getDictationStatus }
+}
+
+describe('trial call connection timing', () => {
+    it('never asks for a grant for work in the default trial, including follow-ups', async () => {
+        const { call, events, fetch, say } = trialCall(false)
+        try {
+            await call.open()
+            say('现在有多少会话？')
+            await vi.waitFor(() => expect(events.question).toHaveBeenCalledOnce())
+            say('天空为什么是蓝的？')
+            await vi.waitFor(() => expect(events.question).toHaveBeenCalledTimes(2))
+            expect(fetch).not.toHaveBeenCalled()
+        } finally { call.close() }
+    })
+    it('does not connect if local dictation is unavailable', async () => {
+        const { call, fetch, getDictationStatus } = trialCall()
+        getDictationStatus.mockResolvedValue({ available: false })
+        try {
+            await expect(call.open()).rejects.toMatchObject({ issue: 'unsupported' })
+            expect(fetch).not.toHaveBeenCalled()
+        } finally { call.close() }
+    })
+    it('sends only setup until local clearance and closes on work without sending a turn', async () => {
+        const { call, channel, events, fetch, say, openSocket } = trialCall()
+        try {
+            expect(fetch).not.toHaveBeenCalled()
+            await call.open()
+            const socket = await openSocket()
+            socket.packet({ setupComplete: {} })
+            socket.packet({ serverContent: { modelTurn: audio } })
+            say('现在有多少会话？')
+            await vi.waitFor(() => expect(events.question).toHaveBeenCalledOnce())
+            expect(socket.readyState).toBe(3)
+            expect(socket.sent.map(s => JSON.parse(s))).toEqual([{ setup: companionTrialSetup }])
+            expect(channel.enqueue).not.toHaveBeenCalled()
+            expect(events.fault).not.toHaveBeenCalled()
+        } finally { call.close() }
+    })
+    it('shares one pending handshake but never uploads an interrupted question', async () => {
+        const { call, events, fetch, say, openSocket } = trialCall()
+        try {
+            await call.open()
+            const socket = await openSocket()
+            say('天空为什么是蓝的？')
+            await vi.waitFor(() => expect(events.heard).toHaveBeenCalledOnce())
+            say('为什么会下雨？')
+            await vi.waitFor(() => expect(events.heard).toHaveBeenCalledTimes(2))
+            expect(socket.sent).toHaveLength(1)
+            socket.packet({ setupComplete: {} })
+            await vi.waitFor(() => expect(socket.sent.at(-1)).toContain('activityEnd'))
+            expect(socket.sent.filter(s => s.includes('activityStart'))).toHaveLength(1)
+            expect(events.heard).toHaveBeenLastCalledWith('为什么会下雨？')
+            expect(fetch).toHaveBeenCalledOnce()
+        } finally { call.close() }
+    })
+    it('cancels an in-flight setup and waiting audio on manual handoff', async () => {
+        const { call, events, openSocket, say } = trialCall()
+        try {
+            await call.open()
+            const socket = await openSocket()
+            say('天空为什么是蓝的？')
+            await vi.waitFor(() => expect(events.heard).toHaveBeenCalledOnce())
+            call.useWorkspace()
+            socket.packet({ setupComplete: {} })
+            say('为什么会下雨？')
+            await vi.waitFor(() => expect(events.question).toHaveBeenCalledOnce())
+            expect(socket.readyState).toBe(3)
+            expect(socket.sent).toHaveLength(1)
+            expect(events.fault).not.toHaveBeenCalled()
+        } finally { call.close() }
+    })
+    it.each([true, false])('defers a failed warm-up until needed (work: %s)', async work => {
+        const { call, events, fetch, say } = trialCall()
+        fetch.mockResolvedValueOnce(new Response(null, { status: 429 }))
+        try {
+            await call.open()
+            await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+            expect(events.fault).not.toHaveBeenCalled()
+            say(work ? '现在有多少会话？' : '为什么会下雨？')
+            if (work) {
+                await vi.waitFor(() => expect(events.question).toHaveBeenCalledOnce())
+                expect(events.fault).not.toHaveBeenCalled()
+            } else {
+                await vi.waitFor(() => expect(events.fault).toHaveBeenCalledExactlyOnceWith('cloudLimit', true))
+                expect(events.question).not.toHaveBeenCalled()
+            }
+            expect(fetch).toHaveBeenCalledOnce()
+        } finally { call.close() }
+    })
+})
 
 async function login(access: GeminiAccess = personal) {
     const f = fixture()

@@ -30,7 +30,7 @@ export type GeminiConnection = {
 }
 
 const google = 'generativelanguage.googleapis.com'
-export type GeminiAccess = { engine: 'gemini'; key: string } | { engine: 'trial' }
+export type GeminiAccess = { engine: 'gemini'; key: string } | { engine: 'trial'; preconnect?: boolean }
 
 async function ticket(access: GeminiAccess, signal: AbortSignal) {
     // BYOK goes directly to Google in an HTTP header; the long-lived key is not
