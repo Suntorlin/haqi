@@ -12,11 +12,13 @@ import { VoiceRoom } from './VoiceCompanion'
 import '@/index.css'
 
 const lab = /\/lab\/?$/.test(location.pathname)
+const trial = /\/share\/voice\/live\/?$/.test(location.pathname)
 // A routing marker, NOT a login credential. The server authenticates each request
 // independently and maps it to a restricted read port or a separate practice hub.
-const marker = lab ? 'voice-lab' : 'voice-personal'
+const marker = lab ? 'voice-lab' : trial ? 'voice-trial' : 'voice-personal'
 const headers = { authorization: 'Bearer ' + marker }
 const scope = { kind: 'overview' } as const
+const personal = () => location.assign('/share/voice')
 
 async function speech(text: string, signal: AbortSignal) {
     const response = await fetch('/api/voice/speech', {
@@ -27,7 +29,7 @@ async function speech(text: string, signal: AbortSignal) {
     return response.arrayBuffer()
 }
 
-type Info = { managed: boolean; practice: boolean }
+type Info = { trial: boolean; practice: boolean }
 
 async function openRoom(signal: AbortSignal): Promise<Response> {
     // On an isolated lab the invitation is a fragment, never a request path.
@@ -62,13 +64,14 @@ function Preview() {
         void openRoom(cancel.signal)
             .then(async res => {
                 if (cancel.signal.aborted) return
-                if (res.status === 410) { setProblem('inviteExpired'); return }
+                if (res.status === 410) { setProblem(trial ? 'trialExpired' : 'inviteExpired'); return }
                 if (res.status === 401 || res.status === 403 || res.type === 'opaqueredirect') {
                     setProblem(res.headers.get('x-voice-practice') ? 'inviteRequired' : 'unlock')
                     return
                 }
                 if (!res.ok) throw Error()
                 const result = await res.json() as Info
+                if (trial && result.trial !== true) { setProblem('trialExpired'); return }
                 if (!cancel.signal.aborted) setInfo(result)
             }).catch(() => { if (!cancel.signal.aborted) setProblem('notReady') })
             .finally(() => clearTimeout(timeout))
@@ -79,11 +82,21 @@ function Preview() {
             <h1 className="text-title">{t('companion.name')}</h1>
             {problem ? <>
                 <StatusText tone="caution">{t('companion.' + problem)}</StatusText>
-                <Button onClick={() => location.reload()}>{t('companion.retry')}</Button>
+                {problem === 'trialExpired' ? <Button onClick={personal}>{t('companion.backLocal')}</Button>
+                    : <Button onClick={() => location.reload()}>{t('companion.retry')}</Button>}
             </> : <p>{t('loading')}</p>}
         </main>
     )
-    const canUse = info.managed || key.trim().length >= 20
+    if (trial) return (
+        <VoiceRoom api={api} scope={scope} standalone close={personal} preview={{
+            lab: false, turnByTurn: false, options: { engine: 'trial', speech },
+            settings: <>
+                <p>{t('companion.trialNote')}</p>
+                <Button className="w-full" variant="secondary" onClick={personal}>{t('companion.backLocal')}</Button>
+            </>
+        }} />
+    )
+    const canUse = key.trim().length >= 20
     const live = cloud && canUse && continuous
     const muted = 'space-y-2 text-footnote text-[var(--social-fg-muted)]'
     const settings = <>
@@ -96,19 +109,19 @@ function Preview() {
             }} />
         </div>
         <p className={muted}>{t('companion.previewPrivacy')} {t('companion.localNote')}</p>
+        {!lab && info.trial ? <Button className="w-full" variant="secondary"
+            onClick={() => location.assign('/share/voice/live')}>{t('companion.openTrial')}</Button> : null}
         {!lab && continuous ? <div className="space-y-3 rounded-tile bg-[var(--social-muted)] p-4">
             <div className="flex min-h-12 items-center justify-between gap-3">
                 {t('companion.cloudSwitch')}
                 <Switch ariaLabel={t('companion.cloudSwitch')} checked={live} disabled={!canUse} onCheckedChange={setCloud} />
             </div>
             <p className={muted}>{t('companion.cloudNote')}</p>
-            {!info.managed ? <>
-                <TextField type="password" autoComplete="off" spellCheck={false} maxLength={256}
-                    aria-label={t('companion.cloudKey')} placeholder={t('companion.cloudKey')}
-                    value={key} onChange={e => { setKey(e.target.value); setCloud(false) }} />
-                <p className={muted}>{!canUse && t('companion.cloudMissing')} {t('companion.cloudKeyHint')}</p>
-                {key ? <Button variant="ghost" onClick={() => { setKey(''); setCloud(false) }}>{t('companion.cloudForget')}</Button> : null}
-            </> : null}
+            <TextField type="password" autoComplete="off" spellCheck={false} maxLength={256}
+                aria-label={t('companion.cloudKey')} placeholder={t('companion.cloudKey')}
+                value={key} onChange={e => { setKey(e.target.value); setCloud(false) }} />
+            <p className={muted}>{!canUse && t('companion.cloudMissing')} {t('companion.cloudKeyHint')}</p>
+            {key ? <Button variant="ghost" onClick={() => { setKey(''); setCloud(false) }}>{t('companion.cloudForget')}</Button> : null}
         </div> : null}
         {info.practice ? <Button className="w-full" variant="secondary" onClick={() => {
             location.assign(lab ? '/share/voice' : '/share/voice/lab')
@@ -120,7 +133,7 @@ function Preview() {
         setKey('')
     }} preview={{
         lab, settings, turnByTurn: !continuous,
-        options: { engine: live ? 'gemini' : 'local', key: live ? key.trim() || undefined : undefined, speech }
+        options: live ? { engine: 'gemini', key: key.trim(), speech } : { engine: 'local', speech }
     }} />
 }
 

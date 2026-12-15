@@ -1,9 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
 import { z } from 'zod'
+import { companionLiveGrant, companionTrialSetup } from '@hapi/protocol'
 import { companionResponse } from '../web/routes/companionChat'
 import { idSchema, labelOf } from './workspace'
 
@@ -16,11 +17,24 @@ type Config = {
     site: string
     socket: string
     origin: string
-    geminiKey?: string
+    trial?: { key: string; expires: number }
     speak?: (text: string, signal: AbortSignal) => Promise<Uint8Array>
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
+
+const trialFile = z.object({ key: z.string().trim().min(1), expires: z.number().int().positive() }).strict()
+
+/** An absolute expiry survives restarts. Reject symlinks and readable-by-others
+ * credentials, and never include the file contents in an error. */
+export async function readVoiceTrial(file?: string): Promise<Config['trial']> {
+    if (!file) return undefined
+    const stats = await lstat(file)
+    if (!stats.isFile() || (stats.mode & 0o077)) throw Error('Trial requires a private file')
+    const value = trialFile.safeParse(await Bun.file(file).json().catch(() => null))
+    if (!value.success || value.data.expires > Date.now() + 86_400_000) throw Error('Invalid or unbounded trial')
+    return value.data.expires > Date.now() ? value.data : undefined
+}
 
 /** Pin the team, the application audience and the individual account. Edge access
  * by itself (including a service token) never grants access to work records. */
@@ -166,7 +180,7 @@ const retireWorker = [
     'self.addEventListener("install", e => e.waitUntil(self.skipWaiting()))',
     'self.addEventListener("activate", e => e.waitUntil(self.clients.claim().then(() => self.registration.unregister())))'
 ].join(';\n')
-const entry = /^\/(?:share\/voice|companion)(?:\/lab)?\/?$/
+const entry = /^\/(?:share\/voice\/live|(?:share\/voice|companion)(?:\/lab)?)\/?$/
 
 export function createPreview(config: Config) {
     let speaking = 0
@@ -180,22 +194,24 @@ export function createPreview(config: Config) {
         const lab = marker === 'Bearer voice-lab'
         const post = request.method === 'POST'
         const get = request.method === 'GET'
-        if (post && path === '/api/voice/live-token') {
-            if (marker !== 'Bearer voice-personal' || !config.geminiKey ||
-                request.headers.get('x-companion-room') !== 'preview') return fail(403)
-            while (grants.length && grants[0] < Date.now() - 60000) grants.shift()
+        const now = Date.now()
+        const trial = config.trial && config.trial.expires > now + 60_000 ? config.trial : undefined
+        if (marker === 'Bearer voice-trial') {
+            // The trial does not proxy even dictation or text-to-speech. Route
+            // this before selecting a Hub so the scope cannot grow by accident.
+            if (!trial) return fail(410)
+            if (get && path === '/api/voice/room') return json({ trial: true, practice: false })
+            if (!post || path !== '/api/voice/live-token' ||
+                request.headers.get('x-companion-room') !== 'trial') return fail(403)
+            while (grants.length && grants[0] < now - 60000) grants.shift()
             if (grants.length >= 3) return fail(429)
-            grants.push(Date.now())
+            grants.push(now)
+            const grant = companionLiveGrant(companionTrialSetup, now)
+            grant.expireTime = new Date(Math.min(trial.expires, now + 600_000)).toISOString()
             const result = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
-                headers: { 'x-goog-api-key': config.geminiKey, 'content-type': 'application/json' },
+                headers: { 'x-goog-api-key': trial.key, 'content-type': 'application/json' },
                 method: 'POST', redirect: 'error', signal: timeout(request, 8000),
-                body: JSON.stringify({
-                    uses: 1, expireTime: new Date(Date.now() + 600000).toISOString(),
-                    newSessionExpireTime: new Date(Date.now() + 60000).toISOString(),
-                    bidiGenerateContentSetup: { model: 'models/gemini-4-live', generationConfig: {
-                        responseModalities: ['AUDIO'], thinkingConfig: { thinkingLevel: 'HIGH' }
-                    } }
-                })
+                body: JSON.stringify(grant)
             })
             if (!result.ok) return fail(result.status === 429 ? 429 : 502)
             return json(z.object({ name: z.string().startsWith('auth_tokens/') }).parse(await result.json()))
@@ -203,7 +219,7 @@ export function createPreview(config: Config) {
         if (!lab && marker !== 'Bearer voice-personal') return fail(403)
         const work = lab ? config.practice : config.personal
         if (!work || (lab && work === config.personal)) return fail(403)
-        if (get && path === '/api/voice/room') return json({ practice: Boolean(config.practice), managed: !lab && Boolean(config.geminiKey) })
+        if (get && path === '/api/voice/room') return json({ practice: Boolean(config.practice), trial: !lab && Boolean(trial) })
         if (post && path === '/api/voice/speech') {
             if (!config.speak) return fail(404)
             const parsed = speech.safeParse(await request.json().catch(() => null))

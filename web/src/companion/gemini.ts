@@ -1,30 +1,8 @@
-import { companionArea } from '@hapi/protocol'
+import { companionArea, companionLiveGrant, companionLiveSetup, companionTrialSetup } from '@hapi/protocol'
 import { AudioError } from './audio'
 import type { CallEvents } from './call'
 import type { CallChannel } from './duplex'
 import { localReply } from './dialogue'
-
-// No URL, record, free-form command, proposed identifier or tool arguments are exposed.
-export const setup = {
-    model: 'models/gemini-4-live',
-    generationConfig: {
-        responseModalities: ['AUDIO'],
-        thinkingConfig: { thinkingLevel: 'HIGH' },
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } }
-    },
-    systemInstruction: { parts: [{ text:
-        '你是小哈。说简洁自然的普通话，默认一句话，用户要细节再展开。听到改口以最后一句为准。' +
-        '涉及 HAQI、Mate、工作记录、会话、任务、数字员工、定时、设备或操作都调用 ask_haqi。' +
-        '只有本机工作区能显示并朗读结果。不要复述工作内容、猜测状态、代为确认或宣称成功。' +
-        '收到 handled_locally 后不要说话。闲聊和知识问题用自己的话直接回答。'
-    }] },
-    outputAudioTranscription: {},
-    realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
-    tools: [{ functionDeclarations: [{
-        name: 'ask_haqi', behavior: 'NON_BLOCKING',
-        description: 'Hand the current spoken request to the authenticated HAQI session. The device displays the result.'
-    }] }]
-}
 
 type Packet = {
     setupComplete?: object
@@ -32,6 +10,7 @@ type Packet = {
     error?: { code?: number }
     serverContent?: {
         interrupted?: boolean
+        inputTranscription?: { text?: string }
         outputTranscription?: { text?: string }
         modelTurn?: { parts?: { inlineData?: { data?: string; mimeType?: string } }[] }
         turnComplete?: boolean
@@ -51,19 +30,20 @@ export type GeminiConnection = {
 }
 
 const google = 'generativelanguage.googleapis.com'
-async function ticket(key: string | undefined, signal: AbortSignal) {
+export type GeminiAccess = { engine: 'gemini'; key: string } | { engine: 'trial' }
+
+async function ticket(access: GeminiAccess, signal: AbortSignal) {
     // BYOK goes directly to Google in an HTTP header; the long-lived key is not
     // in the WebSocket URL. Managed mode obtains a short, single-use grant.
+    const key = access.engine === 'gemini' ? access.key : undefined
+    if (access.engine === 'gemini' && !key) throw new AudioError('cloudFailed')
     const response = await fetch(key ? 'https://' + google + '/v1beta/auth_tokens' : '/api/voice/live-token', {
         method: 'POST', signal, redirect: 'error', credentials: key ? 'omit' : 'same-origin',
         headers: key ? { 'content-type': 'application/json', 'x-goog-api-key': key }
-            : { 'content-type': 'application/json', 'x-companion-room': 'preview', authorization: 'Bearer voice-personal' },
-        body: JSON.stringify(key ? {
-            uses: 1,
-            expireTime: new Date(Date.now() + 600000).toISOString(),
-            newSessionExpireTime: new Date(Date.now() + 60000).toISOString()
-        } : {})
+            : { 'content-type': 'application/json', 'x-companion-room': 'trial', authorization: 'Bearer voice-trial' },
+        body: JSON.stringify(key ? companionLiveGrant(companionLiveSetup) : {})
     })
+    if (!key && response.status === 410) throw new AudioError('trialExpired')
     if (response.status === 429) throw new AudioError('cloudLimit')
     if (!response.ok) throw new AudioError('cloudFailed')
     const { name } = await response.json()
@@ -87,9 +67,11 @@ function pcmData(data: string) {
 // Only a locally captured and completed utterance can be delegated. Treat function
 // arguments and cloud metadata as untrusted. Never send a receipt back to Google.
 export async function connectGemini(
-    channel: CallChannel, events: CallEvents, signal: AbortSignal, key?: string
+    channel: CallChannel, events: CallEvents, signal: AbortSignal, access: GeminiAccess
 ): Promise<GeminiConnection> {
-    const name = await ticket(key, signal)
+    const trial = access.engine === 'trial'
+    const setup = trial ? companionTrialSetup : companionLiveSetup
+    const name = await ticket(access, signal)
     signal.throwIfAborted()
     const url = 'wss://' + google + '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
     const socket = new WebSocket(url + '?access_token=' + encodeURIComponent(name))
@@ -100,17 +82,32 @@ export async function connectGemini(
     let response = ''
     let local = false
     let active = false
+    let hasAudio = false
+    let idle = false
     let replyTimer: ReturnType<typeof setTimeout> | undefined
+    let progressTimer: ReturnType<typeof setTimeout> | undefined
+    let pauseTimer: ReturnType<typeof setTimeout> | undefined
     const cancelIds = new Set<string>()
     const callbacks = new Set<string>()
     const decoder = new TextDecoder()
     const lifetime = setTimeout(() => events.fault('disconnected', true), 590000)
     return new Promise<GeminiConnection>((resolve, reject) => {
+        function clearTimers() {
+            clearTimeout(replyTimer)
+            clearTimeout(progressTimer)
+            clearTimeout(pauseTimer)
+            progressTimer = undefined
+        }
+        function timeout() {
+            if (closed || !active || local) return
+            events.fault('cloudTimeout', true)
+            close()
+        }
         function close() {
             if (closed) return
             closed = true
             live = false
-            clearTimeout(replyTimer)
+            clearTimers()
             clearTimeout(lifetime)
             signal.removeEventListener('abort', close)
             socket.onmessage = socket.onclose = socket.onerror = socket.onopen = null
@@ -136,15 +133,15 @@ export async function connectGemini(
             } } })
         }
         function handoff() {
-            if (!question || local || !active) return
-            clearTimeout(replyTimer)
+            if (trial || !question || local || !active) return
+            clearTimers()
             channel.silence()
             local = true
             void events.question(question)
         }
         function mute() {
             active = false
-            clearTimeout(replyTimer)
+            clearTimers()
             channel.silence()
         }
         function discard() {
@@ -152,9 +149,10 @@ export async function connectGemini(
             send({ realtimeInput: { activityEnd: {} } })
         }
         function start(frames: readonly Int16Array[]) {
-            clearTimeout(replyTimer)
+            clearTimers()
             channel.silence()
             active = false
+            idle = hasAudio = false
             local = false
             response = question = ''
             send({ realtimeInput: { activityStart: {} } })
@@ -162,11 +160,11 @@ export async function connectGemini(
         }
         function commit(words: string) {
             active = true
-            question = words
+            if (!trial) question = words
             events.heard(question)
             send({ realtimeInput: { activityEnd: {} } })
-            if (isWorkspace(words)) handoff()
-            else replyTimer = setTimeout(() => failure(), 24000)
+            if (!trial && isWorkspace(words)) handoff()
+            else replyTimer = setTimeout(timeout, 24000)
         }
         signal.addEventListener('abort', close, { once: true })
         socket.onopen = () => send({ setup })
@@ -185,14 +183,20 @@ export async function connectGemini(
                 for (const fn of packet.toolCall?.functionCalls ?? []) {
                     if (!fn.id || callbacks.has(fn.id) || cancelIds.has(fn.id)) continue
                     callbacks.add(fn.id)
-                    const allowed = fn.name === 'ask_haqi' && active && Boolean(question)
+                    const allowed = !trial && fn.name === 'ask_haqi' && active && Boolean(question)
                     if (allowed) handoff()
                     send({ toolResponse: { functionResponses: [{
                         id: fn.id, name: fn.name,
                         response: { output: allowed ? 'handled_locally' : 'unavailable' }
                     }] } })
                 }
-                if (!content || !active || local || closed) return
+                if (!content || local || closed) return
+                // In the isolated trial these are captions only, never commands.
+                if (trial && typeof content.inputTranscription?.text === 'string') {
+                    question = (question + content.inputTranscription.text).slice(0, 1600)
+                    if (active && !hasAudio) events.heard(question)
+                }
+                if (!active) return
                 if (content.interrupted) {
                     channel.silence()
                     response = ''
@@ -208,18 +212,29 @@ export async function connectGemini(
                     audio = true
                 }
                 if (text || audio) {
-                    events.answered(question, response, false)
+                    clearTimeout(pauseTimer)
+                    hasAudio ||= audio
+                    if (hasAudio) events.answered(question, response.trim(), false)
                     clearTimeout(replyTimer)
-                    replyTimer = setTimeout(() => failure(), 30000)
+                    replyTimer = setTimeout(timeout, 24000)
                 }
-                if ((content.turnComplete && content.interactionStatus !== 'IN_PROGRESS') || content.interactionStatus === 'IDLE') {
-                    clearTimeout(replyTimer)
+                // Both configurations use thinking. A finished spoken update
+                // does not mean the user's request is complete. Only IDLE does.
+                if (content.interactionStatus === 'IDLE') idle = true
+                if (idle && hasAudio) {
+                    clearTimers()
                     replyTimer = setTimeout(() => {
                         if (active && !local && !closed) {
                             active = false
-                            events.answered(question, response, true)
+                            events.answered(question, response.trim(), true)
                         }
-                    }, 80 + channel.remaining() * 1000)
+                    }, 120 + channel.remaining() * 1000)
+                } else if (content.turnComplete && !idle) {
+                    // Progress-only speech must not reset this absolute deadline.
+                    progressTimer ??= setTimeout(timeout, 24000)
+                    clearTimeout(pauseTimer)
+                    pauseTimer = setTimeout(() => events.heard(question), 100 + channel.remaining() * 1000)
+                    response = ''
                 }
             } catch { failure() }
         }

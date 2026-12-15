@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { createPreview, macSpeech, previewHub, previewLogin } from '../../hub/src/companion/preview'
+import { createPreview, macSpeech, previewHub, previewLogin, readVoiceTrial } from '../../hub/src/companion/preview'
 
 /** Private sidecar. No identity, API keys or hostnames are built into the site. */
 function need(key: string) {
@@ -21,6 +21,8 @@ if ((!/^https:\/\/[a-z0-9.-]+$/.test(origin) && origin !== 'http://127.0.0.1:' +
 
 const site = need('VOICE_SITE')
 if (!await Bun.file(join(site, 'companion.html')).exists()) throw Error('Missing companion build')
+if (test && process.env.VOICE_GEMINI_TRIAL_FILE) throw Error('Trial requires owner-only access')
+
 const proxy = createPreview({
     origin, site,
     socket: need('HAQI_COMPANION_SOCKET'),
@@ -32,8 +34,7 @@ const proxy = createPreview({
     }),
     practice: lab ? previewHub(lab, async () => (await Bun.file(need('VOICE_LAB_SECRET')).text()).trim()) : undefined,
     speak: process.platform === 'darwin' ? macSpeech : undefined,
-    geminiKey: process.env.VOICE_GEMINI_KEY_FILE
-        ? (await Bun.file(process.env.VOICE_GEMINI_KEY_FILE).text()).trim() : undefined
+    trial: await readVoiceTrial(process.env.VOICE_GEMINI_TRIAL_FILE)
 })
 Bun.serve({ hostname: '127.0.0.1', port, maxRequestBodySize: 8 * 1024 * 1024, idleTimeout: 35, fetch: proxy })
 console.log('Voice preview ready')

@@ -160,19 +160,19 @@ export class CompanionSession {
                 if (current()) await this.run(undefined, undefined, undefined, words)
             },
             heard: transcript => {
-                if (current()) this.set({ transcript, stage: 'checking', voicing: false })
+                if (current()) this.set({ transcript, stage: 'checking', voicing: false, turn: undefined })
             },
             answered: (question, text, finished) => {
                 if (!current()) return
                 this.set({ stage: finished ? 'idle' : 'speaking', voicing: !finished, transcript: '' })
-                if (text) this.show({ ...present(question, { text }), cloud: true })
+                if (text.trim()) this.show({ ...present(question, { text }), cloud: true })
             },
             fault: failed
         })
         this.call = call
         try { await call.open() }
         catch (error) {
-            failed(error instanceof AudioError ? error.issue : options.engine === 'gemini' ? 'cloudFailed' : 'failed', true)
+            failed(error instanceof AudioError ? error.issue : options.engine === 'local' ? 'failed' : 'cloudFailed', true)
         }
     }
 

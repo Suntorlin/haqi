@@ -17,6 +17,16 @@ function setup() {
 }
 
 describe('duplex voice boundary', () => {
+    it('closes the isolated trial turn after 700 ms of silence without a local transcript', () => {
+        const commit = vi.fn()
+        const gate = new SentenceGate({ began: vi.fn(), failed: vi.fn(), commit })
+        for (let i = 0; i < 6; i++) gate.push(new Int16Array(320).fill(3200), false)
+        for (let i = 0; i < 34; i++) gate.push(new Int16Array(320), false)
+        expect(commit).not.toHaveBeenCalled()
+        gate.push(new Int16Array(320), false)
+        expect(commit).toHaveBeenCalledExactlyOnceWith('')
+        gate.close()
+    })
     it.each([900, 1300, 1600])('keeps both clauses across a %d ms pause, even with fast recognition', async ms => {
         const { feed, began, input, commit } = setup()
         feed(20)
