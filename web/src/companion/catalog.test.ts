@@ -10,6 +10,7 @@ type Operations = {
 // A new Web operation must be inventoried, but is NOT callable until an explicit
 // adapter validates inputs, rechecks policy and defines its evidence contract.
 const inventory = {
+    attention: [], // Projection over sessions, tasks and groups. No new API.
     people: [
         'getEmployees', 'getEmployeesOverview', 'getEmployee', 'createEmployee', 'updateEmployee',
         'deleteEmployee', 'wakeEmployee', 'spawnEmployeeClone', 'getEmployeeSessions', 'generateEmployeeMemory',

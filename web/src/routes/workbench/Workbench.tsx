@@ -16,6 +16,7 @@ import { StatusText } from '@/components/ui/StatusText'
 import { useEmployees, useEmployeesOverview } from '@/hooks/queries/useEmployees'
 import { useSessions } from '@/hooks/queries/useSessions'
 import { useTaskActions, useTasks } from '@/hooks/queries/useTasks'
+import { visibleWorkTasks } from '@hapi/protocol'
 import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import type { Employee } from '@/types/api'
@@ -46,10 +47,7 @@ export function useWorkbenchData(api: ApiClient | null) {
     const { tasks: allTasks, isLoading: tasksLoading } = useTasks(api)
     // An archived task leaves the workbench (counts, lists, chart): /api/tasks still returns it, the group row says it is archived.
     const { groups } = useGroups(api)
-    const tasks = useMemo(() => {
-        const archived = new Set(groups.filter((item) => item.group.archivedAt).map((item) => item.group.id))
-        return archived.size ? allTasks.filter((task) => !archived.has(task.id)) : allTasks
-    }, [allTasks, groups])
+    const tasks = useMemo(() => visibleWorkTasks(allTasks, groups), [allTasks, groups])
     const [now, setNow] = useState(() => Date.now())
     useEffect(() => {
         const timer = window.setInterval(() => setNow(Date.now()), 60_000)

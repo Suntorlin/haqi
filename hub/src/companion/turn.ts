@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { asksWorkspaceAccess } from '@hapi/protocol'
+import { asksForAttention, asksWorkspaceAccess } from '@hapi/protocol'
 import type { CompanionArea, CompanionContext, CompanionDecision, CompanionOutcome, CompanionReceipt, CompanionReply } from '@hapi/protocol'
 import { describeSpec } from '@hapi/protocol/schedules'
 import { decide, isActive, nativeOnly, titles, type Completion, type Selection } from './planner'
 import { labelOf, scheduleFor, Work, WorkspaceError, type Change, type Row, type Workspace } from './workspace'
+import { answerAttention, type QueuePosition } from './attention'
 
 type ScheduleDraft = { text: string; time: string; weekday: boolean; timezone: string }
 type Frame = {
@@ -14,13 +15,14 @@ type Frame = {
     change?: Change
     preview?: CompanionReceipt['rows']
     draft?: ScheduleDraft
+    queue?: QueuePosition
 }
 const frames = new Map<string, Frame>()
 const rememberMs = 30_000
 const cap = 256
 
 /** Keep the displayed order, not fetched transcripts, tokens, model output or a live API client. */
-function remember(owner: string, area: CompanionArea, rows: Row[], extra: Pick<Frame, 'change' | 'preview' | 'draft'> = {}) {
+function remember(owner: string, area: CompanionArea, rows: Row[], extra: Pick<Frame, 'change' | 'preview' | 'draft' | 'queue'> = {}) {
     const key = randomUUID()
     const now = Date.now()
     for (const [id, entry] of frames) {
@@ -55,6 +57,7 @@ function response(selection: Selection, source: Workspace['source'] = 'HAQI') {
 }
 
 const describe = (workspace: Workspace): Record<keyof typeof titles, string> => ({
+    attention: '查工作台里等你处理的决定、草案、验收和会话请求',
     sessions: '查会话状态' + (workspace.policy.transcript ? '，选定后可查看最近一轮回复摘要' : '，本入口未开放会话正文'),
     tasks: '列出任务、核对进度和验收，拟新任务',
     people: '查员工名单和状态，拟暂停或恢复',
@@ -113,7 +116,7 @@ export async function workTurn(
 ): Promise<CompanionReply> {
     signal.throwIfAborted()
     const previous = take(workspace.owner, context.cursor)
-    if (asksWorkspaceAccess(question)) {
+    if (asksWorkspaceAccess(question) && !asksForAttention(question)) {
         const say = response({ area: 'sessions', intent: { action: 'list' }, via: 'shortcut' }, workspace.source)
         try {
             const { online, thinking } = await new Work(workspace, signal).activity()
@@ -166,10 +169,11 @@ export async function workTurn(
     const { area, intent } = selection
     const say = response(selection, workspace.source)
     const description = describe(workspace)
-    if (intent.action === 'unsupported') return say('blocked', '没有权限，未执行。')
+    if (intent.action === 'unsupported') return say('blocked', area === 'attention'
+        ? '请在工作台亲自确认。我没有替你操作。' : '没有权限，未执行。')
     if (intent.action === 'clarify') return say('clarify', '没有执行。要对哪一项做什么？')
     if (area === 'index') {
-        return say('catalog', '能查会话、任务、员工和定时，' + (workspace.policy.write ? '变更需确认。' : '当前只读。'),
+        return say('catalog', '能查待办、会话、任务、员工和定时，' + (workspace.policy.write ? '变更需确认。' : '当前只读。'),
             Object.entries(description).map(([key, detail]) => tag(titles[key as keyof typeof titles], detail)))
     }
     if (!isActive(area)) return say('blocked', description[area])
@@ -195,6 +199,14 @@ export async function workTurn(
         return say('confirm', '核对后，点「确认提交」才会执行。', rows, key)
     }
     try {
+        if (area === 'attention') {
+            if (intent.action !== 'list') return say('blocked', '只能查待办，不能替你确认。')
+            const queue = prior?.queue ? { ...prior.queue, rows: prior.rows } : undefined
+            const result = answerAttention(question, await work.needs(), queue)
+            signal.throwIfAborted()
+            return say(result.changed ? 'clarify' : 'read', result.text, result.view,
+                remember(workspace.owner, area, result.order, { queue: result.position }))
+        }
         if (intent.action === 'create') {
             const content = contentFor(question, area === 'schedules')
             if (!content || content.length > 400 || labelOf(content, 400) !== content || /^(?:一个|任务|定时|提醒|帮我|提示|安排|提醒我|新建|创建)$/.test(content)) {
@@ -276,6 +288,7 @@ export async function workTurn(
     } catch (error) {
         signal.throwIfAborted()
         if (error instanceof WorkspaceError && [401, 403].includes(error.status)) return say('blocked', '当前登录没有这项读取权限。我没有拿到结果。')
+        if (area === 'attention') return say('failed', '没能查全工作台，暂时无法确认有哪些事等你处理。')
         return say('failed', '没有拿到可核对的数据。请稍后重查。')
     }
 }

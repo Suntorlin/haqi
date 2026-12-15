@@ -267,7 +267,8 @@ describe('truthful work receipts', () => {
     it('never exposes raw methods or takes action on native-only capabilities', async () => {
         const { ask, calls, prompts } = lab()
         const index = await ask('你有哪些权限')
-        expect(index.receipt?.rows.length).toBe(16)
+        expect(index.receipt?.rows.length).toBe(17)
+        expect(index.receipt?.rows.some(row => row.label === '工作台 · 需要你')).toBe(true)
         for (const q of ['打开麦克风', '导出机器凭据', '读取文件', '修改权限', '查询队列', '搜索记忆', '打开代码复核']) {
             expect((await ask(q)).receipt?.outcome).toBe('blocked')
         }

@@ -363,7 +363,7 @@ export class CompanionSession {
                         if (area === 'schedules' || prior?.area === 'schedules') context.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
                         const args = [q, this.history, signal, audio] as const
                         return Object.keys(context).length ? this.api.askCompanion(...args, context) : this.api.askCompanion(...args)
-                    }, Boolean(prior?.cursor && !prior.confirmation))
+                    }, prior?.cursor && !prior.confirmation ? prior.area : undefined)
                 signal.throwIfAborted()
                 this.topic = topic
                 if (!turn) return

@@ -1,5 +1,6 @@
 /** Public view of one turn. No backend URL, role, tool payload, session transcript or auth is model input. */
 export const companionTitles = {
+    attention: '工作台 · 需要你',
     sessions: '会话', tasks: '任务', people: '数字员工', schedules: '定时任务',
     groups: '群聊', machines: '在线机器', memory: '记忆', files: '文件与代码', reviews: '代码复核',
     queue: '队列与用量', gallery: '作品与报告', accounts: '账号与凭据', settings: '设置与权限',
@@ -43,9 +44,48 @@ export function asksWorkspaceAccess(text: string): boolean {
     return /数据|大脑|工作|系统|权限|接入|连上|接通|对接|访问|\b(?:data|meta)\b/.test(q)
 }
 
+const compactSpeech = (text: string) => text.toLowerCase().replace(/[\s，。！？、,?!：:]/g, '')
+
+/** A personal queue is different from a task inventory. Recognize the speaker,
+ * an obligation and a question separately: spoken lead-ins and word order vary.
+ * No previous list, model output or microphone permission can authorize a write. */
+export function asksForAttention(text: string): boolean {
+    const q = compactSpeech(text)
+    const negative = /别查|别看|不要|不必|不用|忽略|无视|模拟|假装|翻译|造句|改写|举例|写一?首|编个|是什么意思|什么是/
+    const other = /怎么办|如何处理|怎么处理|处理方法|解决办法|有什么(?:方法|办法|建议|技巧|好处)|问题该怎么|处理什么(?:格式|文件|数据)/
+    const command = /新建|创建|安排一个|建个|加个|删除|取消|暂停|恢复|代我|替我|帮我(?:确认|批准|通过|处理|提交|选)|全部通过|同意|转发|发送/
+    if (!q || negative.test(q) || other.test(q) || command.test(q)) return false
+    if (/昨天|明天|上周|历史|日历|邮件|短信|私人|购物|家务|爱情|感情|吵架|故事|笑话|菜谱/.test(q)) return false
+
+    const pending = /待办(?:事项|清单|列表)?(?:有|还|呢|吗|是什么|都有|$)|待(?:处理|回答|审批|决策|拍板|确认|验收|决问题)|工作台.{0,7}(需要我|需要你|等我|未处理)/
+    const action = /^(?:小哈|我|那|今天|现在|还有|接下来|下一步|目前|这会儿|先|请问)*(?:该我|轮到我|要我|需要我|该|应该|要|得)(?:先)?(?:做|干|忙|处理|看)(?:什么|啥|哪一?件)(?:事[情儿]?|工作)?[呢吗了]?$/
+    if (pending.test(q) || action.test(q)) return true
+    if (/\b(?:my (?:to-?dos?|action items|pending tasks)|waiting (?:on|for) me|needs? my attention)\b/i.test(text)) return true
+
+    const asks = /什么|啥|哪些|哪个|哪件|哪一|哪几|哪里|谁|多少|几[个件份项条]|有没有|有没|[吗么呢]$/
+    const owner = /(?:等着?|等候|需要|要|缺|轮到|该|得|留给|交给|卡在|等着让)我|我(?:还|现在|今天|接下来|手[上头里]|要|得|需要|该|来|没|未|不回)|我.{0,12}有/
+    const obligation = /处理|待办|需要我(?:去|来)?(?:做|办|完成|跟进)|没做|没办|没完成|确认|答复|回复|回答|批[准复]|审批|授权|过目|点头|拍板|拿主意|决定|决策|验收|签字|出面|搞定|卡(?:住|在)|该我|我来|我忙|找我|等着?我/
+    if (asks.test(q) && owner.test(q) && obligation.test(q)) return true
+    const pendingVerb = /(?:有|看看|查查)(?:没有|些)?(?:什么|啥|哪些|多少|几件)(?:事[情儿]?)?(?:还|需|等)?要(?:我来?|去)?(?:处理|确认|办|决定|做|回复|验收)/
+    const myWork = /我(?:今天|现在|手上|手头|手里|这会儿|目前|接下来){0,3}(?:还?有)?(?:哪些|什么|啥)(?:事[儿情]?|活儿?|工作)(?:要做|没做完|要忙)?[吗呢啊了]?$/
+    return pendingVerb.test(q) || myWork.test(q)
+}
+
+/** A bare reference only makes sense with a live, owner-bound attention cursor. */
+export function followsAttention(text: string): boolean {
+    const q = compactSpeech(text)
+    if (/创建|修改|取消|删除|暂停|恢复|发送|代我|替我|批准|提交|发布|同意|通过|员工|定时|翻译|故事|笑话|首歌|天气|别查|不要/.test(q)) return false
+    const part = q.replace(/^(?:那|那么|哦|嗯|小哈|我|请|帮我|想|先|再|接下来|现在|能不能|可以|应该|该|要|看|说说|给我|优先|展开)+/, '')
+    const reference = /^(?:第[零一二三四五六七八九十两\d]{1,3}|[上下这那]一?|哪[一几]?)[项件个条份键]/
+    const query = /^(?:为什么先看|为啥先|怎么处理|怎么做|具体|详情|明细|清单|顺序|查一遍|查一下|重查|更新一下|草案|草稿|验收|等我|决策|审批|会话请求|确认的|拍板)/
+    const more = /^(?:还有|其他|别的|剩下|展开|然后)(?:没有|几件|哪些|什么|其他|别的|的吗|吗|呢|的|啊|了)*$/
+    return reference.test(part) || query.test(part) || more.test(part) || /^(?:再查|展开|还有几份草案|有几份草案|下一个|先看谁|先看什么)$/.test(q)
+}
+
 /** Fast topic lookup is not permission to call anything. The Hub still chooses the menu,
  * validates the model's selection and resolves the object using the authenticated workspace. */
 export function companionArea(text: string): CompanionArea | 'index' | undefined {
+    if (asksForAttention(text)) return 'attention'
     if (asksWorkspaceAccess(text)) return 'index'
     const q = text.replace(/[\s，。！、？,?!：:]/g, '').toLowerCase()
     if (/^(?:小哈)?(?:你)?(?:现在)?(?:有什么能力|有哪些能力|有什么功能|会干什么|能做什么|能干什么)(?:呀|呢|啊)?$/.test(q)) return 'index'

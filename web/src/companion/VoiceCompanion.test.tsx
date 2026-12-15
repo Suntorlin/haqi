@@ -241,19 +241,24 @@ describe('H01 open conversation', () => {
     it('does not mistake the runtime question for a previous pending request, even with speech turned off', async () => {
         const { api } = setup(true)
         toggle('朗读回答')
+        api.askCompanion.mockResolvedValueOnce({ text: '工作台里暂时没有等你处理的事。', receipt: {
+            area: 'attention', title: '工作台 · 需要你', operation: 'list', outcome: 'read', via: 'shortcut',
+            callId: 'queue', at: Date.now(), rows: [], cursor: 'prior'
+        } })
         await submit('要我做什么？')
-        await screen.findByText(/没有发现等你处理/)
+        await screen.findByText(/暂时没有等你处理/)
+        expect(api.askCompanion).toHaveBeenCalledWith('要我做什么？', [], expect.any(AbortSignal), 'muted')
         const q = '嗯，你能够读？你在运行在哪个环境上呢？'
         await submit(q)
         await screen.findByText('自然对话回答')
-        expect(api.askCompanion).toHaveBeenCalledWith(q, [], expect.any(AbortSignal), 'muted')
-        expect(api.getSessions).toHaveBeenCalledTimes(1)
+        expect(api.askCompanion).toHaveBeenCalledWith(q, [], expect.any(AbortSignal), 'muted', { cursor: 'prior' })
+        expect(api.getSessions).not.toHaveBeenCalled()
         expect(speak).not.toHaveBeenCalled()
         await submit('那手机呢？')
         expect(api.askCompanion).toHaveBeenLastCalledWith('那手机呢？',
             [{ question: q, reply: '自然对话回答' }], expect.any(AbortSignal), 'muted')
         await submit('哪些会话在工作？')
-        expect(api.getSessions).toHaveBeenCalledTimes(2)
+        expect(api.getSessions).toHaveBeenCalledTimes(1)
     })
     it('keeps the last four pairs, never sends work details and clears history on disconnect', async () => {
         const { api } = setup(true)

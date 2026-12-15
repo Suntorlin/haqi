@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { describeSpec, isValidTimezone, ScheduleSpecSchema, type ScheduleSpec } from '@hapi/protocol/schedules'
-import type { CompanionArea } from '@hapi/protocol'
+import { compareNeeds, taskNeeds, visibleWorkTasks, waitingSession, type CompanionArea } from '@hapi/protocol'
 import type { Policy } from './planner'
 
 /** Only constructed by an authenticated caller in the Hub. No arbitrary network address or
@@ -21,6 +21,19 @@ const schedule = item.extend({
     enabled: z.boolean(), updatedAt: z.number(), timezone: z.string(), spec: ScheduleSpecSchema
 })
 const task = item.extend({ status: z.string(), guide: z.object({ state: z.string() }) })
+const clock = z.number().int().nonnegative()
+const workTask = task.extend({
+    status: z.enum(['active', 'guiding', 'done', 'abandoned']),
+    updatedAt: clock,
+    run: z.object({
+        phase: z.string(),
+        decisions: z.array(z.object({
+            id: idSchema, askedAt: clock, question: z.string(), answer: z.object({}).nullable()
+        })),
+        report: z.object({ at: clock }).nullish()
+    }).nullable()
+})
+const workGroup = z.object({ group: z.object({ id: idSchema, archivedAt: clock.nullish() }) })
 const session = z.object({
     id: idSchema, active: z.boolean(), thinking: z.boolean(),
     metadata: z.object({
@@ -35,6 +48,12 @@ const lastTurn = z.object({
 })
 
 export type Row = { id: string; label: string; detail: string; revision?: number; enabled?: boolean }
+export type Need = Row & {
+    at: number
+    kind: 'decision' | 'draft' | 'verdict' | 'request'
+    questions?: number
+    approvals?: number
+}
 export type List = { summary: string; rows: Row[] }
 export type Change =
     | { area: 'people' | 'schedules'; kind: 'toggle'; id: string; label: string; revision: number; enabled: boolean }
@@ -53,6 +72,14 @@ function sessionRow(s: z.infer<typeof session>): Row {
         id: s.id, label: labelOf(s.metadata?.name || s.metadata?.summary?.text || '未命名会话'),
         detail: !s.active ? '已离线' : s.thinking ? '正在思考' : '在线'
     }
+}
+
+// Titles and decision questions belong on the evidence card only. A task name
+// can start with a goal and continue with the full repository path or prompt.
+function workTitle(value: string) {
+    const first = value.slice(0, 180).split(/[\r\n]|[（(]?(?:仓库|目录|路径)?\s*(?:[a-zA-Z]:\\|[~\/]|https?:\/\/)|[\w.+-]+@[\w.-]+/)[0]
+        .replace(/^(?:(?:目标|任务)[:：]\s*|在\s+)/, '').trim()
+    return labelOf(first || '请到工作台查看标题', 58)
 }
 
 const employeeState = { active: '在岗', paused: '已暂停', retired: '已离岗' }
@@ -84,6 +111,48 @@ export class Work {
         }))
         const online = sessions.filter(s => s.active)
         return { online: online.length, thinking: online.filter(s => s.thinking).length }
+    }
+
+    /** One authenticated snapshot of the inputs used by the workbench. A
+     * failed archive, task or session read must never become an empty inbox. */
+    async needs(): Promise<Need[]> {
+        const live = session.omit({ thinking: true }).extend({
+            updatedAt: clock, pendingRequestsCount: z.number().int().nonnegative(),
+            pendingQuestionsCount: z.number().int().nonnegative().optional()
+        })
+        const [{ sessions }, { tasks }, { groups }] = await Promise.all([
+            this.request('sessions', z.object({ sessions: z.array(live) })),
+            this.request('tasks?view=summary', z.object({ tasks: z.array(workTask) })),
+            this.request('groups', z.object({ groups: z.array(workGroup) }))
+        ])
+        const now = Date.now()
+        const needs: Need[] = []
+        for (const t of visibleWorkTasks(tasks, groups)) {
+            const { decisions, review } = taskNeeds(t, now)
+            if (!decisions.length && !review) continue
+            const label = workTitle(t.name)
+            for (const d of decisions) {
+                needs.push({ id: 'decision:' + t.id + ':' + d.id, label, kind: 'decision',
+                    at: d.askedAt, revision: d.askedAt, detail: '等你决定 · ' + workTitle(d.question) })
+            }
+            if (review) needs.push({
+                ...review, id: review.kind + ':' + t.id, label, revision: t.updatedAt,
+                detail: review.kind === 'draft' ? '确认草案 · 核对目标和验收标准' : '验收报告 · 核对结果和证据'
+            })
+        }
+        for (const s of sessions) {
+            if (!waitingSession(s)) continue
+            const questions = s.pendingQuestionsCount ?? 0
+            const approvals = s.pendingRequestsCount - questions
+            if (approvals < 0) throw new WorkspaceError(502)
+            needs.push({
+                id: 'request:' + s.id, label: workTitle(s.metadata?.name || '未命名会话'),
+                kind: 'request', at: s.updatedAt, revision: s.updatedAt, questions, approvals,
+                detail: [questions && questions + ' 个问题等你回答', approvals && approvals + ' 项请求等你确认']
+                    .filter(Boolean).join('，')
+            })
+        }
+        return needs.sort((a, b) => compareNeeds(a, b, now))
     }
 
     private async request<T>(path: string, schema: z.ZodType<T>, body?: object, revision?: number): Promise<T> {

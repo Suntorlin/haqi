@@ -1,4 +1,4 @@
-import { asksWorkspaceAccess, companionArea, type CompanionReceipt, type CompanionReply } from '@hapi/protocol'
+import { asksForAttention, asksWorkspaceAccess, companionArea, followsAttention, type CompanionReceipt, type CompanionReply } from '@hapi/protocol'
 import { calculate, type Calculation } from './arithmetic'
 
 /** The dialogue layer has no network, microphone, employee tools or approval port. */
@@ -100,7 +100,7 @@ export function answer(snapshot: Snapshot, question: string, previous: Context |
     const follow = /为什么|为啥|依据|证据|原因|详情|哪些|哪几个|^哪个(呢|在工作)?$|^哪一个(呢)?$|展开|然后呢|那个呢|具体|谁在/.test(q)
     const correction = /不是这个|不对|错了|我问的是|我说的是|换一个|不是.+是/.test(q.replace(/是不是/g, ''))
     const target = q.split(/我问的是|我说的是|我要看|而是|不是这个|改看/).at(-1) ?? ''
-    const wantsActions = /待确认|等着我|我该干什么|要我|等我|需要我|我.{0,4}(做|处理|决定)|下一步|决策|授权|审批|待处理|待回答/.test(target)
+    const wantsActions = asksForAttention(target) || /待确认|等着我|我该干什么|要我|等我|需要我|我.{0,4}(做|处理|决定)|下一步|决策|授权|审批|待处理|待回答/.test(target)
     const wantsRunning = /在工作|在跑|在忙|在思考|会话.{0,5}运行|几个会话|哪些会话|多少个?会话|在线/.test(target)
     const wantsChecks = /验收|检查|复核|能发|能不能发|上线|发布|能用|能不能用|可以用|失败|没过/.test(target)
     const whole = /总体|全部|整个|回到进度|重新概览/.test(q)
@@ -208,7 +208,8 @@ export function present(question: string, result: CompanionReply, now = Date.now
     return {
         question, receipt, checked: now, subject: receipt.source === 'Mate' ? 'Mate · ' + receipt.title : receipt.title,
         answer: { text, focus: 'progress', evidence, expand: receipt.operation === 'latest' ||
-            (evidence.length > 0 && (receipt.outcome === 'clarify' || wantsDetails(question))) }
+            (evidence.length > 0 && (receipt.outcome === 'clarify' || wantsDetails(question) ||
+                receipt.area === 'attention' && /哪|第|先看|下[一件项]|这份|怎么处理|什么草案|什么任务/.test(question))) }
     }
 }
 
@@ -246,6 +247,7 @@ export function explainSource(question: string, previous?: Turn, now = Date.now(
 /** Only deterministic work questions and references to an actual list may touch HAQI.
  * In particular, "哪个" and "运行" in an open question are not workspace requests. */
 export function wantsWork(question: string, topic: Topic | null, now: number): boolean {
+    if (asksForAttention(question)) return true
     const q = normalizeSpeech(question).replace(/[，。？！,?!\s]/g, '')
     if (/^(现在|目前|最近)?(怎么样了?|情况如何|进度如何|进展如何|什么情况|进度|验收结果|汇报进度|有什么进展|待办|待处理|整个会话进度|回到会话列表|任务列表|会话概览)(吗|呢)?$/.test(q)) return true
     if (/待确认|待处理|待回答|需要我|要我(做|处理|决定)|等我(回答|决定|确认|处理)|我(现在|接下来)?(要|该|需要)(做什么|干什么|处理|决定)|还有什么要[我你]做/.test(q)) return true
@@ -268,7 +270,8 @@ export function keepOnDevice(words: string) {
     const q = words.replace(/\s/g, '')
     const work = /工作|工程|项目|数据|公司|内部|同事|客户|权限|日程|开会|会议|报告|记录|提交|工单|消息|文件|服务器|本机|本地|团队|进度|创建|部署|上线|发给|帮我查|代我|待处理|代码|大脑|切换|迈特|haqi|haiq|workspace|employee|schedule|project|task/i
     const personal = /账号|账户|个人|隐私|密码|口令|密钥|令牌|验证码|手机|号码|电话|地址|住址|邮箱|邮件|身份证|银行卡|https?:|@|\d{6}|[一二三四五六七八九零〇]{7}|account|password|secret|token|api[-_]?key|private|e-?mail|phone/i
-    return work.test(q) || personal.test(q)
+    return work.test(q) || personal.test(q) ||
+        /拍板|草案|待办|待批|答复|要处理|手[上头里]|等我|等着我|需要我|过目|点头|验收|找我|轮到我|卡在我|未处理|inbox|pending|todo|actionitems/i.test(q)
 }
 
 /** Single entry point for voice and text. The caller owns the frame per window.
@@ -281,11 +284,16 @@ export async function converse(
     signal: AbortSignal,
     clock = Date.now,
     chat?: Chat,
-    hasList = false
+    lastList?: CompanionReceipt['area']
 ): Promise<{ turn: Turn | null; topic: Topic | null }> {
     signal.throwIfAborted()
     const area = companionArea(question)
-    const useDesk = chat && (area || (hasList && /第.{1,3}(个|项|位|条)|^(暂停|恢复|看看|哪个|哪些|还有谁)/.test(question)))
+    // "What needs me?" inside one selected task/session stays scoped. The
+    // overview, including both preview modes, uses the workbench projection.
+    const scoped = area === 'attention' && (home.kind === 'session' || home.kind === 'task' ||
+        (previous?.scope.kind === 'task' || previous?.scope.kind === 'session') && /这[个项条]|当前会话/.test(question))
+    const useDesk = chat && !scoped && (area || (lastList === 'attention' && followsAttention(question)) ||
+        (lastList && /第.{1,3}(个|项|位|条|件|份)|^(暂停|恢复|看看|哪个|哪些|还有谁)/.test(question)))
     const local = localReply(question)
     // A standalone "stop" always silences the speaker, even with a live employee list.
     if (local === '' || (!useDesk && local !== undefined)) {
