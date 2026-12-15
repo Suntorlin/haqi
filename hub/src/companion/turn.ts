@@ -171,7 +171,8 @@ export async function workTurn(
     const description = describe(workspace)
     if (intent.action === 'unsupported') return say('blocked', area === 'attention'
         ? '请在工作台亲自确认。我没有替你操作。' : '没有权限，未执行。')
-    if (intent.action === 'clarify') return say('clarify', '没有执行。要对哪一项做什么？')
+    if (intent.action === 'clarify') return say('clarify', area === 'attention'
+        ? '你想看工作台里等你处理的事吗？' : '没有执行。要对哪一项做什么？')
     if (area === 'index') {
         return say('catalog', '能查待办、会话、任务、员工和定时，' + (workspace.policy.write ? '变更需确认。' : '当前只读。'),
             Object.entries(description).map(([key, detail]) => tag(titles[key as keyof typeof titles], detail)))

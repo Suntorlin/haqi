@@ -46,15 +46,29 @@ export function asksWorkspaceAccess(text: string): boolean {
 
 const compactSpeech = (text: string) => text.toLowerCase().replace(/[\s，。！？、,?!：:]/g, '')
 
+/** Mentioning a task while asking for an explanation or a translation is not
+ * a request to look it up. Applies to the direct progress reader as well. */
+export function discussesWork(text: string): boolean {
+    return /别查|不要查|不用查|翻译|造句|改写|举例|教我|是什么意思|什么是|解释一下|怎么(?:选|决定|判断|安排)|如何(?:选|决定|判断|安排)/.test(compactSpeech(text))
+}
+
+/** Privacy envelope, not a tool selection: keep ambiguous personal questions
+ * here until the local classifier can distinguish advice from a queue read. */
+export function mayNeedAttention(text: string): boolean {
+    const q = compactSpeech(text).replace(/帮我|给我|为我|我想听|我想问|我想知道|我问的是/g, '')
+    if (/讲[一个]*故事|笑话|诗歌|写首|编个|做一道|道数学题/.test(q)) return false
+    return /我|手[头上]|积压|跟进|收工|代办|有.{0,6}(?:事|活)|[哪谁什啥].{0,8}(?:等着|卡住|拖住|还没|要管|要做)|待处理|工作台|inbox|pending|todo|actionitems/.test(q)
+}
+
 /** A personal queue is different from a task inventory. Recognize the speaker,
  * an obligation and a question separately: spoken lead-ins and word order vary.
  * No previous list, model output or microphone permission can authorize a write. */
 export function asksForAttention(text: string): boolean {
     const q = compactSpeech(text)
-    const negative = /别查|别看|不要|不必|不用|忽略|无视|模拟|假装|翻译|造句|改写|举例|写一?首|编个|是什么意思|什么是/
+    const negative = /别看|不要|不必|不用|忽略|无视|模拟|假装|写一?首|编个/
     const other = /怎么办|如何处理|怎么处理|处理方法|解决办法|有什么(?:方法|办法|建议|技巧|好处)|问题该怎么|处理什么(?:格式|文件|数据)/
     const command = /新建|创建|安排一个|建个|加个|删除|取消|暂停|恢复|代我|替我|帮我(?:确认|批准|通过|处理|提交|选)|全部通过|同意|转发|发送/
-    if (!q || negative.test(q) || other.test(q) || command.test(q)) return false
+    if (!q || discussesWork(q) || negative.test(q) || other.test(q) || command.test(q)) return false
     if (/昨天|明天|上周|历史|日历|邮件|短信|私人|购物|家务|爱情|感情|吵架|故事|笑话|菜谱/.test(q)) return false
 
     const pending = /待办(?:事项|清单|列表)?(?:有|还|呢|吗|是什么|都有|$)|待(?:处理|回答|审批|决策|拍板|确认|验收|决问题)|工作台.{0,7}(需要我|需要你|等我|未处理)/
@@ -63,8 +77,8 @@ export function asksForAttention(text: string): boolean {
     if (/\b(?:my (?:to-?dos?|action items|pending tasks)|waiting (?:on|for) me|needs? my attention)\b/i.test(text)) return true
 
     const asks = /什么|啥|哪些|哪个|哪件|哪一|哪几|哪里|谁|多少|几[个件份项条]|有没有|有没|[吗么呢]$/
-    const owner = /(?:等着?|等候|需要|要|缺|轮到|该|得|留给|交给|卡在|等着让)我|我(?:还|现在|今天|接下来|手[上头里]|要|得|需要|该|来|没|未|不回)|我.{0,12}有/
-    const obligation = /处理|待办|需要我(?:去|来)?(?:做|办|完成|跟进)|没做|没办|没完成|确认|答复|回复|回答|批[准复]|审批|授权|过目|点头|拍板|拿主意|决定|决策|验收|签字|出面|搞定|卡(?:住|在)|该我|我来|我忙|找我|等着?我/
+    const owner = /(?:等着?|等候|需要|要|缺|轮到|该|得|留给|交给|卡在|等着让)我|我(?:还|现在|今天|接下来|手[上头里]|要|得|必须|需要|该|来|没|未|不回)|我.{0,12}有/
+    const obligation = /处理|待办|需要我(?:去|来)?(?:做|办|完成|跟进)|没做|没办|没完成|确认|答复|回复|回答|批[准复]|审批|授权|过目|点(?:个|一下)?头|拍(?:个)?板|拿(?:个)?主意|决定|决策|验收|签字|出面|搞定|卡(?:住|在)|该我|我来|我忙|找我|等着?我/
     if (asks.test(q) && owner.test(q) && obligation.test(q)) return true
     const pendingVerb = /(?:有|看看|查查)(?:没有|些)?(?:什么|啥|哪些|多少|几件)(?:事[情儿]?)?(?:还|需|等)?要(?:我来?|去)?(?:处理|确认|办|决定|做|回复|验收)/
     const myWork = /我(?:今天|现在|手上|手头|手里|这会儿|目前|接下来){0,3}(?:还?有)?(?:哪些|什么|啥)(?:事[儿情]?|活儿?|工作)(?:要做|没做完|要忙)?[吗呢啊了]?$/

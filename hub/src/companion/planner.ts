@@ -1,4 +1,4 @@
-import { companionArea, companionTitles, followsAttention, type CompanionArea, type CompanionReceipt } from '@hapi/protocol'
+import { companionArea, companionTitles, discussesWork, followsAttention, mayNeedAttention, type CompanionArea, type CompanionReceipt } from '@hapi/protocol'
 import { z } from 'zod'
 
 /** The model only sees a short directory and, when needed, ONE topic's parameter contract.
@@ -83,6 +83,15 @@ const hasClaim = (text: string) => {
         || /\b(?:i(?:'ve|have|will)|we(?:'ve|have)|successfully).{0,18}(?:created?|updated?|deleted?|scheduled?|sent|submitted?|paused?|completed?)\b/i.test(text)
 }
 const isChat = (text: string) => Boolean(text) && !/^[{\[]|^```|<tool_call>/.test(text) && !hasClaim(text)
+const attentionMenu = [
+    '只按当下这句话的意图二选一，不回答问题。',
+    'list = 用户想查本人的待办队列、积压、自己接下来得忙的活，或是否有人需要他参与、给意见、放行。',
+    '也包括模糊的口语、用户反问、想知道能否收工和自己拖住了谁。问眼下本人要管的事情，没说具体事项也选 list。',
+    '口语中的“我”是指提问的用户。待办也可能转写为代办。',
+    'chat = 其他一切情况。包括闲聊、知识、举例、翻译、假设、生活建议、教他如何做、有具体外部对象的问题、讨论这个功能、',
+    '提到待办却没有要求查询、已经明确某个任务或员工、发出操作指令等。若问生活场景（例如朋友、健康、餐食、旅行），只选 chat，不要猜测工作。',
+    '无需任何解释。输出 {"action":"list"} 或 {"action":"chat"}。'
+].join('')
 const blocked = /(?:审批|批准|删除|删掉|取消|通知|帮我发|发给|唤醒|运行命令|执行命令|导出密钥|修改权限|转账|拨打|发布到|上线到|发送消息|新建会话|创建会话|重启电脑|设个?提醒|设置提醒|提醒我)/
 
 function parse(text: string): unknown {
@@ -107,7 +116,7 @@ export async function decide(
     // The model may discover the same read-only projection for an unfamiliar
     // phrasing. There is no action selection, approval or transcript menu.
     function attention(via: Selection['via']): Selection {
-        if (/替我|代我|帮我(?:批准|确认|处理|通过)|直接(?:批准|确认|通过)|全部通过|都通过|一键通过|创建|取消|提交|删除|发送|别查|不要|不用|假装|忽略|翻译|模拟/.test(compact)) {
+        if (/(?:替我|代我|帮我|直接)(?:批准|确认|处理|通过|同意|决定|回复)|全部通过|都通过|一键通过|创建|取消|提交|删除|发送|别查|不要|不用|假装|忽略|翻译|模拟/.test(compact)) {
             return from('attention', { action: 'unsupported' }, via)
         }
         return from('attention', { action: 'list' }, via)
@@ -131,6 +140,17 @@ export async function decide(
         /[吗么？?]$/.test(question) && !/[：:“「]/.test(question)) return from(area, { action: 'explain' })
     if (blocked.test(compact) && !area) return from('index', { action: 'unsupported' })
     if (!area) {
+        // No work data, history or tool arguments are part of this two-way
+        // decision. Ambiguous personal questions cannot silently become chat
+        // claims or a broad inventory of every task in the account.
+        const discussion = discussesWork(question)
+        const check = !discussion && mayNeedAttention(question)
+        if (check) {
+            const answer = parse(await generate({ directory, menu: attentionMenu }))
+            const vote = z.object({ action: z.enum(['list', 'chat']) }).strict().safeParse(answer)
+            if (!vote.success) return from('attention', { action: 'clarify' }, 'model')
+            if (vote.data.action === 'list') return attention('model')
+        }
         const text = (await generate({ directory })).trim()
         const lookup = z.object({ select: z.enum(Object.keys(titles) as (keyof typeof titles)[]) }).strict().safeParse(parse(text))
         if (!lookup.success) {
@@ -139,6 +159,7 @@ export async function decide(
             }
             return { chat: text }
         }
+        if (discussion || check && lookup.data.select === 'attention') return from('index', { action: 'clarify' }, 'model')
         area = lookup.data.select
         if (area === 'attention') return attention('model')
         if (!isActive(area)) return from(area, { action: 'explain' }, 'index')
