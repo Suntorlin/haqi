@@ -7,6 +7,8 @@ import type { Policy } from './planner'
  * HTTP method ever crosses the model boundary. A preview may supply an even narrower port. */
 export type Workspace = {
     owner: string
+    /** Configured by the host only when both frontends use this exact Hub. */
+    mateSharesHub?: boolean
     /** Dedicated training Hub only. No planner or runner may be started. */
     practiceSession?: string
     dispatch: (path: string, init: RequestInit) => Promise<Response>
@@ -75,6 +77,14 @@ export class WorkspaceError extends Error {
 
 export class Work {
     constructor(private readonly workspace: Workspace, private readonly signal: AbortSignal) {}
+
+    async activity() {
+        const { sessions } = await this.request('sessions', z.object({
+            sessions: z.array(session.pick({ id: true, active: true, thinking: true }))
+        }))
+        const online = sessions.filter(s => s.active)
+        return { online: online.length, thinking: online.filter(s => s.thinking).length }
+    }
 
     private async request<T>(path: string, schema: z.ZodType<T>, body?: object, revision?: number): Promise<T> {
         this.signal.throwIfAborted()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { randomUUID } from 'node:crypto'
-import type { CompanionContext, CompanionReply } from '@hapi/protocol'
+import { asksWorkspaceAccess, type CompanionContext, type CompanionReply } from '@hapi/protocol'
 import { mateReader } from './mate'
 import { decide, type Prompt } from './planner'
 import { resolveDecision, workTurn } from './turn'
@@ -91,6 +91,42 @@ describe('bounded intent discovery', () => {
 })
 
 describe('truthful work receipts', () => {
+    it('verifies access against this login on every question and never sends names or counts to a model', async () => {
+        let reads = 0
+        const workspace: Workspace = {
+            owner: 'signed', mateSharesHub: true, policy: { write: false, transcript: false },
+            dispatch: async (path, init) => {
+                expect(path).toBe('/api/sessions')
+                expect(init.method).toBe('GET')
+                reads++
+                return Response.json({ sessions: [
+                    { id: 'private-id', active: true, thinking: reads === 1, metadata: { name: 'internal label' } },
+                    { id: 'offline', active: false, thinking: true }
+                ] })
+            }
+        }
+        for (const q of ['嗯。你不能查看哈记和 Meta 的数据吗？', '你是不是没接入哈气的大脑？',
+            '你能查看哈气和迈特的数据吗？', '你能连上 HAIQ 吗', '能访问我的工作区吗？']) {
+            const r = await workTurn(workspace, q, {}, async () => { throw Error('Unexpected model') }, signal)
+            expect(r.receipt).toMatchObject({ source: 'HAQI', outcome: 'read', via: 'shortcut', area: 'sessions' })
+            expect(r.text).toContain('HAQI 和 Mate')
+            expect(r.text).toContain('1 个会话在线，' + (reads === 1 ? 1 : 0) + ' 个在思考')
+            expect(JSON.stringify(r)).not.toMatch(/internal label|private-id/)
+        }
+        expect(reads).toBe(5)
+        const r = await workTurn({ ...workspace, mateSharesHub: false }, '你能查 HAQI 吗？', {}, async () => '', signal)
+        expect(r.text).not.toContain('Mate')
+    })
+    it('cannot infer connectivity from a name, old result, denial or unreadable response', async () => {
+        for (const q of ['不要查看 HAQI 数据', 'Meta 股价怎么看', '翻译：能查看 HAQI 的数据吗？', '如何连接 HAQI',
+            '我感冒了，一直打哈气', '查看员工', '你能帮我创建任务吗']) expect(asksWorkspaceAccess(q)).toBe(false)
+        for (const status of [200, 403, 500]) {
+            const r = await workTurn({ owner: 'login', policy: { write: false, transcript: false },
+                dispatch: async () => Response.json({}, { status }) }, '能访问 HAQI 吗', {}, async () => '已连接', signal)
+            expect(r.receipt?.outcome).toBe(status === 403 ? 'blocked' : 'failed')
+            expect(r.text).not.toMatch(/在线|已连/)
+        }
+    })
     it('binds the spoken index to what the user saw, requires the same login, reads back, and consumes once', async () => {
         const { workspace, people, calls, ask, commit } = lab()
         const result = await ask('数字员工')

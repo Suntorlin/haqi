@@ -1,11 +1,12 @@
 import { AudioError, HOTWORDS, type AudioProblem } from './audio'
 import { openChannel, SentenceGate, volume, type CallChannel } from './duplex'
-import { normalizeSpeech } from './dialogue'
+import { keepOnDevice, normalizeSpeech } from './dialogue'
 import type { VoicePort } from './session'
 import type { GeminiAccess, GeminiConnection } from './gemini'
 
 export type CallOptions = ({ engine: 'local' } | GeminiAccess) & {
     speech: (text: string, signal: AbortSignal) => Promise<ArrayBuffer>
+    onWorkspace?: () => void
 }
 
 export type CallEvents = {
@@ -25,6 +26,8 @@ export class VoiceCall {
     private gate?: SentenceGate
     private idle?: ReturnType<typeof setTimeout>
     private cloud?: GeminiConnection
+    private dial?: AbortController
+    private localOnly = false
     private watch?: ReturnType<typeof setTimeout>
 
     constructor(private api: VoicePort, readonly options: CallOptions, private events: CallEvents) {}
@@ -34,6 +37,45 @@ export class VoiceCall {
         this.idle = setTimeout(() => this.events.fault('silent', true), 90_000)
     }
 
+    /** One-way for a call, including follow-ups without a workspace keyword.
+     * A transition never depends on a cloud tool call or a cloud transcript. */
+    useWorkspace() {
+        if (this.options.engine !== 'trial' || this.localOnly) return
+        this.localOnly = true
+        this.dial?.abort()
+        this.cloud?.close()
+        this.cloud = undefined
+        this.channel?.silence()
+        this.options.onWorkspace?.()
+    }
+
+    private async trialReply(words: string, frames: readonly Int16Array[]) {
+        if (!this.channel || this.localOnly || this.options.engine !== 'trial') return
+        this.kicked()
+        this.events.heard(words)
+        const dial = this.dial = new AbortController()
+        const signal = AbortSignal.any([this.controller.signal, dial.signal])
+        const timer = setTimeout(() => dial.abort(new AudioError('cloudFailed')), 15_000)
+        try {
+            // A work-only call never requests a grant or opens a Google connection.
+            if (!this.cloud) {
+                const { connectGemini } = await import('./gemini')
+                signal.throwIfAborted()
+                const connection = await connectGemini(this.channel, this.events, signal, this.options)
+                signal.throwIfAborted()
+                this.cloud = connection
+            }
+            this.cloud.submitTrial(words, frames)
+        } catch (error) {
+            if (!signal.aborted || signal.reason instanceof AudioError) {
+                this.events.fault(error instanceof AudioError ? error.issue : 'cloudFailed', true)
+            }
+        } finally {
+            clearTimeout(timer)
+            if (this.dial === dial) this.dial = undefined
+        }
+    }
+
     async open() {
         const { signal } = this.controller
         this.watch = setTimeout(() => this.events.fault('disconnected', true), 20_000)
@@ -41,9 +83,9 @@ export class VoiceCall {
         signal.throwIfAborted()
         const level = (value: number) => this.events.level(value)
         const trial = this.options.engine === 'trial'
-        if (!trial && !(await this.api.getDictationStatus()).available) throw new AudioError('unsupported')
+        if (!(await this.api.getDictationStatus()).available) throw new AudioError('unsupported')
         signal.throwIfAborted()
-        if (this.options.engine !== 'local') {
+        if (this.options.engine === 'gemini') {
             const { connectGemini } = await import('./gemini')
             signal.throwIfAborted()
             this.cloud = await connectGemini(channel, this.events, signal, this.options)
@@ -53,21 +95,27 @@ export class VoiceCall {
             began: frames => {
                 this.kicked()
                 this.events.began()
-                this.cloud?.start(frames)
+                if (trial) this.mute()
+                else this.cloud?.start(frames)
             },
-            audio: frame => this.cloud?.input(frame),
-            transcribe: trial ? undefined : async (blob, cancel) => {
+            audio: trial ? undefined : frame => this.cloud?.input(frame),
+            trial: trial ? {
+                eligible: words => !this.localOnly && !keepOnDevice(words),
+                submit: (words, frames) => void this.trialReply(words, frames)
+            } : undefined,
+            transcribe: async (blob, cancel) => {
                 const timed = AbortSignal.any([signal, cancel, AbortSignal.timeout(18000)])
                 const result = await this.api.transcribeAudio(blob, { hotwords: HOTWORDS, signal: timed })
                 return normalizeSpeech(result.text)
             },
             commit: question => {
                 this.kicked()
+                if (trial) this.useWorkspace()
                 if (this.cloud) this.cloud.commit(question)
                 else void this.events.question(question)
             },
             failed: long => {
-                this.cloud?.discard()
+                if (!trial) this.cloud?.discard()
                 this.events.fault(long ? 'tooLong' : 'silent', false)
             }
         })
@@ -104,6 +152,7 @@ export class VoiceCall {
     }
 
     mute() {
+        this.dial?.abort()
         this.cloud?.mute()
         this.channel?.silence()
     }

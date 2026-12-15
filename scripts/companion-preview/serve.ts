@@ -25,6 +25,7 @@ if (test && process.env.VOICE_GEMINI_TRIAL_FILE) throw Error('Trial requires own
 
 const proxy = createPreview({
     origin, site,
+    mateSharesHub: process.env.VOICE_MATE_SAME_HUB === '1',
     socket: need('HAQI_COMPANION_SOCKET'),
     login: previewLogin(need('VOICE_ACCESS_ISSUER'), need('VOICE_ACCESS_AUDIENCE'), need('VOICE_OWNER'), test),
     personal: previewHub(personal, async () => {

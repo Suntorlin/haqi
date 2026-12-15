@@ -14,6 +14,7 @@ type Config = {
     login: Login
     personal: Hub
     practice?: Hub
+    mateSharesHub?: boolean
     site: string
     socket: string
     origin: string
@@ -154,7 +155,7 @@ export async function macSpeech(text: string, signal: AbortSignal) {
     try {
         signal.throwIfAborted()
         const child = Bun.spawn(['/usr/bin/say', '-v', 'Tingting', '-r', '210', '-o', path, '--file-format=WAVE', '--data-format=LEI16@24000'], {
-            stdin: new Blob([text.replace(/[\[\]\p{Cc}]/gu, ' ')]),
+            stdin: new Blob([text.replace(/[\[\]\p{Cc}]/gu, ' ').replace(/\bHAQI\b/g, '哈气')]),
             stdout: 'ignore', stderr: 'ignore'
         })
         const stop = () => child.kill()
@@ -250,7 +251,7 @@ export function createPreview(config: Config) {
                 method: 'POST', body: await request.arrayBuffer(), headers: { 'content-type': 'application/json' },
                 signal: timeout(request, 26000)
             }) : await companionResponse(request, config.socket, {
-                owner: 'personal:' + who, policy: { write: false, transcript: false },
+                owner: 'personal:' + who, policy: { write: false, transcript: false }, mateSharesHub: config.mateSharesHub,
                 dispatch: async (route, init) => {
                     if (init.method !== 'GET' || init.body || !reads.test(route)) return fail(403)
                     return work(route, { method: 'GET', signal: timeout(request, 8000) })

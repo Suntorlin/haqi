@@ -197,7 +197,9 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                                 <StopSquareIcon className="h-5 w-5" />{t('companion.hangup')}
                             </Button>
                             {speaking || pending ? <Button variant="ghost" onClick={room.quiet}>{t('companion.quiet')}</Button>
-                                : trial ? null : <Button variant="ghost" onClick={() => { room.endCall(); setTyping(true) }}>
+                                : trial ? <Button variant="ghost" disabled={stage === 'starting'} onClick={room.useWorkspace}>
+                                    {t('companion.toWorkspace')}
+                                </Button> : <Button variant="ghost" onClick={() => { room.endCall(); setTyping(true) }}>
                                     <ChatBubbleIcon className="h-4 w-4" />{t('companion.keyboard')}
                                 </Button>}
                         </div>
@@ -276,6 +278,7 @@ function Details({ turn, title, select }: { turn: Turn; title?: string; select: 
     const { receipt, checked, subject, answer } = turn
     const at = receipt?.at ?? checked
     const source = receipt ? t(receipt.source === 'Mate' && receipt.outcome === 'read' ? 'companion.mateRead' : 'companion.outcome.' + receipt.outcome)
+        : turn.calculation ? t('companion.localMath') + ' · ' + turn.calculation.formula
         : turn.cloud ? t('companion.cloudAnswer') : turn.chat ? t('companion.modelOnly') : checked ? t('companion.source.work') : undefined
     return (
         <div className="w-full space-y-2 break-words rounded-tile bg-[var(--social-muted)] p-3 text-footnote text-[var(--social-fg-muted)]">

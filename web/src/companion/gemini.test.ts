@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { companionTrialSetup } from '@hapi/protocol'
-import { connectGemini, isWorkspace, type GeminiAccess } from './gemini'
+import { connectGemini, type GeminiAccess } from './gemini'
+import { isWorkspace, keepOnDevice } from './dialogue'
 import type { CallEvents } from './call'
 import type { CallChannel } from './duplex'
 
@@ -108,11 +109,38 @@ describe('Gemini adapter protocol (offline)', () => {
             socket.packet({ serverContent: { inputTranscription: { text: '创建任务' } } })
             call.commit('')
             socket.packet({ toolCall: { functionCalls: [{ id: 'a', name: 'ask_haqi' }] } })
-            expect(events.heard).toHaveBeenCalledWith('创建任务')
+            expect(events.heard).not.toHaveBeenCalledWith('创建任务')
             expect(events.question).not.toHaveBeenCalled()
             expect(socket.sent.at(-1)).toContain('unavailable')
             expect(socket.sent.join('')).not.toContain('创建任务')
         } finally { call.close() }
+    })
+    it('refuses recognized work or sensitive speech before sending any audio', async () => {
+        const { socket, call } = await login(trial)
+        try {
+            const pcm = [new Int16Array([11, 12])]
+            for (const words of ['现在有多少会话？', '嗯，你不能查看哈记和 Meta 的数据吗？', '你连到 HAIQ 了吗',
+                '我的邮箱是', '公司项目', '账号密码', '切到工作区', '你可以看我的数据吗', '有多少个绘画在工作']) {
+                expect(keepOnDevice(words), words).toBe(true)
+                call.submitTrial(words, pcm)
+            }
+            expect(socket.sent).toHaveLength(1)
+            call.submitTrial('讲个关于小狗的故事', pcm)
+            expect(socket.sent.map(s => Object.keys(JSON.parse(s).realtimeInput ?? {})[0])).toEqual([
+                undefined, 'activityStart', 'audio', 'activityEnd'
+            ])
+            expect(socket.sent.join('')).not.toContain('小狗')
+        } finally { call.close() }
+    })
+    it('drops a queued recording if work takes over on a slow connection', async () => {
+        const { socket, call } = await login(trial)
+        vi.useFakeTimers()
+        socket.bufferedAmount = 80_000
+        call.submitTrial('天空为什么是蓝的？', [new Int16Array([1])])
+        call.close()
+        socket.bufferedAmount = 0
+        vi.advanceTimersByTime(5000)
+        expect(socket.sent.some(s => JSON.parse(s).realtimeInput?.audio)).toBe(false)
     })
     it('does not complete a progress update and waits for IDLE and playback before completing', async () => {
         const { socket, call, events } = await login(trial)

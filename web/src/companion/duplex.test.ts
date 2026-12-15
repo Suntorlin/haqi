@@ -17,14 +17,36 @@ function setup() {
 }
 
 describe('duplex voice boundary', () => {
-    it('closes the isolated trial turn after 700 ms of silence without a local transcript', () => {
-        const commit = vi.fn()
-        const gate = new SentenceGate({ began: vi.fn(), failed: vi.fn(), commit })
+    it('withholds the audio until local recognition has cleared the full utterance', async () => {
+        const commit = vi.fn(), submit = vi.fn()
+        let accept!: (value: string) => void
+        const gate = new SentenceGate({ began: vi.fn(), failed: vi.fn(), commit,
+            transcribe: () => new Promise(resolve => { accept = resolve }),
+            trial: { eligible: words => words === '天气', submit } })
         for (let i = 0; i < 6; i++) gate.push(new Int16Array(320).fill(3200), false)
-        for (let i = 0; i < 34; i++) gate.push(new Int16Array(320), false)
+        for (let i = 0; i < 40; i++) gate.push(new Int16Array(320), false)
+        expect(submit).not.toHaveBeenCalled()
+        accept('天气')
+        await Promise.resolve()
         expect(commit).not.toHaveBeenCalled()
-        gate.push(new Int16Array(320), false)
-        expect(commit).toHaveBeenCalledExactlyOnceWith('')
+        expect(submit).toHaveBeenCalledExactlyOnceWith('天气', expect.any(Array))
+        expect(submit.mock.calls[0][1]).toHaveLength(46)
+        gate.close()
+    })
+    it('never falls through to the trial if dictation fails or a work request is recognized', async () => {
+        const commit = vi.fn(), submit = vi.fn(), failed = vi.fn()
+        const gate = new SentenceGate({ began: vi.fn(), failed, commit,
+            transcribe: vi.fn().mockRejectedValueOnce(Error()).mockResolvedValueOnce('查看会话'),
+            trial: { eligible: words => !words.includes('会话'), submit } })
+        for (let j = 0; j < 2; j++) {
+            for (let i = 0; i < 6; i++) gate.push(new Int16Array(320).fill(3200), false)
+            for (let i = 0; i < 100; i++) gate.push(new Int16Array(320), false)
+            await Promise.resolve()
+            await Promise.resolve()
+        }
+        expect(failed).toHaveBeenCalledExactlyOnceWith(false)
+        expect(commit).toHaveBeenCalledExactlyOnceWith('查看会话')
+        expect(submit).not.toHaveBeenCalled()
         gate.close()
     })
     it.each([900, 1300, 1600])('keeps both clauses across a %d ms pause, even with fast recognition', async ms => {
