@@ -1,5 +1,5 @@
 /** Local voice I/O only. One bounded recording per turn; no third-party voice SDK. */
-export const HOTWORDS = ['会话', '小哈', 'HAQI', '验收', '待确认', '进度', '会话列表', '数字员工', '定时任务', '工作日', '机械臂']
+export const HOTWORDS = ['会话', '小哈', 'HAQI', 'Mate', '工作区', '验收', '待确认', '进度', '会话列表', '数字员工', '定时任务', '工作日', '机械臂']
 export type AudioProblem = 'denied' | 'unsupported' | 'silent' | 'failed' | 'noVoice' | 'tooLong' | 'disconnected' | 'cloudFailed' | 'cloudLimit'
     | 'cloudTimeout' | 'trialExpired'
 export class AudioError extends Error {

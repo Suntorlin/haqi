@@ -1,4 +1,5 @@
-import { companionArea, type CompanionReceipt, type CompanionReply } from '@hapi/protocol'
+import { asksWorkspaceAccess, companionArea, type CompanionReceipt, type CompanionReply } from '@hapi/protocol'
+import { calculate, type Calculation } from './arithmetic'
 
 /** The dialogue layer has no network, microphone, employee tools or approval port. */
 export type Scope = { kind: 'overview' } | { kind: 'tasks' } | { kind: 'session' | 'task'; id: string }
@@ -36,7 +37,10 @@ export function keyFor(scope: Scope): string {
 
 export function normalizeSpeech(raw: string) {
     // Only correct the homophone in a session-count question, never in arbitrary user text.
-    return raw.trim().replace(/(几个|多少个?|哪些|在线的?)绘画(?=在|正在|还|等|需要|在线|[？?，。]|$)/g, '$1会话')
+    const text = raw.trim().replace(/(几个|多少个?|哪些|在线的?)绘画(?=在|正在|还|等|需要|在线|[？?，。]|$)/g, '$1会话')
+    if (!asksWorkspaceAccess(text)) return text
+    const named = text.replace(/哈[气记奇琪吉基其器旗企齐]|\bhaiq\b/gi, 'HAQI')
+    return /haqi/i.test(named) ? named.replace(/(和|跟|与|、)\s*(?:[麦美迈]特|meetu|meta)\s*/i, '$1 Mate ') : named
 }
 
 export function localReply(question: string): string | undefined {
@@ -178,7 +182,13 @@ export function answer(snapshot: Snapshot, question: string, previous: Context |
     return { text, focus, evidence, expand: follow || wantsDetails(question) }
 }
 
-export type Turn = { receipt?: CompanionReceipt; chat?: boolean; cloud?: boolean; subject?: string; question: string; answer: Answer; checked?: number }
+export type Turn = { receipt?: CompanionReceipt; calculation?: Calculation; chat?: boolean; cloud?: boolean; subject?: string; question: string; answer: Answer; checked?: number }
+
+export function arithmeticReply(question: string, previous?: Turn): Turn | undefined {
+    const calculation = calculate(question, previous?.calculation)
+    if (!calculation) return
+    return { question, calculation, chat: true, answer: { text: calculation.text, focus: 'progress', evidence: [] } }
+}
 
 export type Exchange = { question: string; reply: string }
 type Chat = (question: string, signal: AbortSignal) => Promise<CompanionReply>
@@ -208,6 +218,9 @@ export function explainSource(question: string, previous?: Turn, now = Date.now(
     const q = question.trim().replace(/[\s，。！？、,?!]/g, '')
     if (!/^(?:那|这|刚才|你|这个|这次|上次|你刚才|请问)*(?:为什么(?:这么说)?|怎么知道的|有什么依据|依据(?:是)?什么|依据(?:呢)?|证据(?:呢)?|看(?:看)?依据|是真的(?:吗)?|是真的吗|真(?:的)?(?:执行|提交|修改|改|创建|查过|查到)了?吗|是(?:模拟|mock)的吗|数据从哪来(?:的)?)$/i.test(q)) return
     if (!previous || previous.receipt?.confirmation) return
+    if (previous.calculation) return { ...previous, question, answer: {
+        ...previous.answer, text: '本机计算：' + previous.calculation.formula + '，' + previous.calculation.text
+    } }
     if (previous.chat) {
         if (/为什么/.test(q)) return
         const text = (previous.cloud ? 'Gemini Live' : '本机模型') + '回答，没有查询工作记录。'
@@ -241,6 +254,21 @@ export function wantsWork(question: string, topic: Topic | null, now: number): b
     if (ordinal(q) && (topic || /^第.{1,2}(个|条|项|位)(呢|怎么样|情况|进度)?$/.test(q))) return true
     if (!topic || now < topic.checked || now - topic.checked >= FRESH_MS) return false
     return /^(那|所以|再|现在)?(为什么|为啥|依据|证据|原因|详情|看依据|哪些|哪几个|哪个|哪一个|不是这个|不对|展开|然后呢|那个|具体|验收|要我处理什么|工作进度|能发|能不能用|可以用|好了|可以上线|能上线|能不能发|继续|怎么回事)(了|呢|吗|了没|说说|一点|是啥)*$/.test(q)
+}
+
+export function isWorkspace(words: string) {
+    return Boolean(companionArea(words)) || localReply(words) !== undefined ||
+        /haqi|haiq|\bmate\b|session|哈[气记奇琪吉基其器旗企齐]|麦特|美特|会话|任务|员工|定时|在跑|待办|待确认|在线|审批|第.{1,3}(项|位|个|条)|依据|你怎么知道|刚才那|有没有成功|执行|接管|撤回|取消|别动|先别|机械臂/i.test(words)
+}
+
+/** Additional guard for opt-in, non-sensitive voice tests. This is a routing
+ * rule, not a guarantee that arbitrary speech contains no private information. */
+export function keepOnDevice(words: string) {
+    if (!words.trim() || isWorkspace(words) || wantsWork(words, null, Date.now())) return true
+    const q = words.replace(/\s/g, '')
+    const work = /工作|工程|项目|数据|公司|内部|同事|客户|权限|日程|开会|会议|报告|记录|提交|工单|消息|文件|服务器|本机|本地|团队|进度|创建|部署|上线|发给|帮我查|代我|待处理|代码|大脑|切换|迈特|haqi|haiq|workspace|employee|schedule|project|task/i
+    const personal = /账号|账户|个人|隐私|密码|口令|密钥|令牌|验证码|手机|号码|电话|地址|住址|邮箱|邮件|身份证|银行卡|https?:|@|\d{6}|[一二三四五六七八九零〇]{7}|account|password|secret|token|api[-_]?key|private|e-?mail|phone/i
+    return work.test(q) || personal.test(q)
 }
 
 /** Single entry point for voice and text. The caller owns the frame per window.

@@ -29,9 +29,24 @@ export type CompanionReceipt = {
 export type CompanionReply = { text: string; receipt?: CompanionReceipt }
 export type CompanionDecision = { confirmation: string; decision: 'apply' | 'cancel' }
 
+/** A connection check can ask for live counts, never a change. "Meta" on its
+ * own is not Mate. Restrict speech homophones to questions about access. */
+export function asksWorkspaceAccess(text: string): boolean {
+    const q = text.toLowerCase().replace(/[，。？！、,?!：:]/g, ' ').trim()
+    if (/不要|别查|别看|不用查|不许|不准|先不|别访问|翻译|举例|模拟|假装|忽略|(?:创建|新建|删除|暂停|恢复|修改|提交|转发|导出)|会话|员工|任务|定时|session|密码|密钥/.test(q)) return false
+    const access = /(?:查[看到询]?|看[到见]?|连[上接通]|接[入通上]|对接|访问|读取?|权限|打通|同步|大脑|能用|调用|关联|绑定|切到|切换到|转到|进入|\b(?:access|see|view|read|connected)\b)/
+    const named = /\b(?:h\s*a\s*(?:q\s*i|i\s*q)|mate)\b|哈[气记奇琪吉基其器旗企齐]|[麦美迈]特|工作区|工作空间|工作台|\bworkspace\b/
+    if (!named.test(q) || !access.test(q)) return false
+    if (/\b(?:haqi|haiq|mate|workspace)\b|工作区|工作空间|工作台/.test(q)) {
+        return !/怎么(?:接|连|访问)|如何|代码|文件|日志|邮件|聊天记录|新闻|股价/.test(q)
+    }
+    return /数据|大脑|工作|系统|权限|接入|连上|接通|对接|访问|\b(?:data|meta)\b/.test(q)
+}
+
 /** Fast topic lookup is not permission to call anything. The Hub still chooses the menu,
  * validates the model's selection and resolves the object using the authenticated workspace. */
 export function companionArea(text: string): CompanionArea | 'index' | undefined {
+    if (asksWorkspaceAccess(text)) return 'index'
     const q = text.replace(/[\s，。！、？,?!：:]/g, '').toLowerCase()
     if (/^(?:小哈)?(?:你)?(?:现在)?(?:有什么能力|有哪些能力|有什么功能|会干什么|能做什么|能干什么)(?:呀|呢|啊)?$/.test(q)) return 'index'
     if (/你(都|现在|到底|究竟)?(可以|会|能|能帮我|能帮忙)做(些|点)?什么|你(都|现在)?(有什么|有哪些)(能力|功能|权限)|能力(目录|清单|列表)|你会什么|你能干(什么|啥)|让你干活|你能(帮我)?干嘛|能接管|能管理哪些|有什么权限|你能操作什么|你的(能力|权限)|^帮助$/.test(q)) return 'index'

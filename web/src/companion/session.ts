@@ -1,7 +1,7 @@
 import { companionArea, type CompanionContext, type CompanionDecision } from '@hapi/protocol'
 import type { ApiClient } from '@/api/client'
 import { AudioError, capture, HOTWORDS, speak, type AudioProblem } from './audio'
-import { converse, explainSource, FRESH_MS, normalizeSpeech, present, type Exchange, type Scope, type Topic, type Turn } from './dialogue'
+import { arithmeticReply, converse, explainSource, FRESH_MS, normalizeSpeech, present, type Exchange, type Scope, type Topic, type Turn } from './dialogue'
 import { readWork, type ReadPort } from './haqi'
 import { Embodiment, type DevicePort, type Mode } from './device'
 import { VoiceCall, type CallOptions } from './call'
@@ -128,6 +128,13 @@ export class CompanionSession {
     quiet = () => {
         this.call?.mute()
         this.interrupt()
+    }
+
+    useWorkspace = () => {
+        if (this.call?.options.engine !== 'trial') return
+        this.call.useWorkspace()
+        this.interrupt()
+        this.set({ turn: undefined, issue: undefined })
     }
 
     async startCall(options: CallOptions) {
@@ -342,7 +349,7 @@ export class CompanionSession {
                 signal.throwIfAborted()
                 this.set({ turn: undefined, transcript: question })
                 this.guard(signal, 'checking', 10_000)
-                const source = explainSource(question, previous)
+                const source = explainSource(question, previous) ?? arithmeticReply(question, previous)
                 const { turn, topic } = source ? { turn: source, topic: this.topic } : await converse(this.home, this.topic, question, s => readWork(this.api, s),
                     signal, Date.now, async q => {
                         const area = companionArea(q)

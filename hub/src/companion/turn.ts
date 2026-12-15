@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { asksWorkspaceAccess } from '@hapi/protocol'
 import type { CompanionArea, CompanionContext, CompanionDecision, CompanionOutcome, CompanionReceipt, CompanionReply } from '@hapi/protocol'
 import { describeSpec } from '@hapi/protocol/schedules'
 import { decide, isActive, nativeOnly, titles, type Completion, type Selection } from './planner'
@@ -112,6 +113,25 @@ export async function workTurn(
 ): Promise<CompanionReply> {
     signal.throwIfAborted()
     const previous = take(workspace.owner, context.cursor)
+    if (asksWorkspaceAccess(question)) {
+        const say = response({ area: 'sessions', intent: { action: 'list' }, via: 'shortcut' }, workspace.source)
+        try {
+            const { online, thinking } = await new Work(workspace, signal).activity()
+            signal.throwIfAborted()
+            const source = workspace.source === 'Mate' ? 'Mate' : workspace.mateSharesHub ? 'HAQI 和 Mate' : 'HAQI'
+            return say('read', '已连到 ' + source + '。现在有 ' + online + ' 个会话在线，' + thinking + ' 个在思考。', [
+                tag('数据来源', workspace.mateSharesHub ? 'HAQI 与 Mate 共用的工作区' : source),
+                tag('在线会话', String(online)), tag('正在思考', String(thinking)),
+                tag('权限', workspace.policy.write ? '变更需要点确认' : '只读，不提交变更')
+            ])
+        } catch (error) {
+            signal.throwIfAborted()
+            if (error instanceof WorkspaceError && [401, 403].includes(error.status)) {
+                return say('blocked', '当前登录没有读取会话的权限。')
+            }
+            return say('failed', '这次没能查到工作区状态，请稍后再试。')
+        }
+    }
     // ASR can return the command AND its retraction as one sentence. A trailing
     // "don't" wins even when a high-confidence shortcut matches the first clause.
     if (/(?:先别|不要|不用|别再|先不|暂时不)(?:再|去|给我|帮我)?(?:动|改动|操作|执行|提交|创建|保存|暂停|停用|启用|恢复|安排|发出|发了)|(?:算了|取消刚才的操作)[吧了。！!\s]*$/.test(question.replace(/\s/g, ''))) {

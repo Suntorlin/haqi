@@ -42,6 +42,10 @@ describe('HAQI voice read boundary', () => {
     })
     it('only corrects the ASR homophone in context', () => {
         expect(normalizeSpeech('现在有多少个绘画在工作？')).toContain('会话')
+        expect(normalizeSpeech('你不能查看哈记和 Meta 的数据吗？')).toContain('HAQI和 Mate')
+        expect(normalizeSpeech('能访问哈气和迈特吗？')).toContain('HAQI和 Mate')
+        expect(normalizeSpeech('Meta 股价怎么样？')).toBe('Meta 股价怎么样？')
+        expect(normalizeSpeech('帮我创建任务，查看哈气和Meta的数据')).toBe('帮我创建任务，查看哈气和Meta的数据')
         expect(normalizeSpeech('我的绘画工具')).toBe('我的绘画工具')
     })
     it('reads one task and keeps untrusted claims out of speech', async () => {

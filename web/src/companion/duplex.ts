@@ -159,8 +159,11 @@ export function volume(samples: Int16Array) {
 type ListenActions = {
     began: (onset: readonly Int16Array[]) => void
     audio?: (frame: Int16Array) => void
-    // Only an isolated voice trial without tools may skip local recognition.
-    transcribe?: (data: Blob, signal: AbortSignal) => Promise<string>
+    transcribe: (data: Blob, signal: AbortSignal) => Promise<string>
+    trial?: {
+        eligible: (words: string) => boolean
+        submit: (words: string, frames: readonly Int16Array[]) => void
+    }
     commit: (words: string) => void
     failed: (long: boolean) => void
 }
@@ -225,14 +228,6 @@ export class SentenceGate {
             return
         }
         this.quiet++
-        if (!this.actions.transcribe) {
-            // 700 ms. No action can run here; a later correction is a new turn.
-            if (this.quiet === 35) {
-                this.reset()
-                this.actions.commit('')
-            }
-            return
-        }
         if (this.quiet === 25) {
             const controller = new AbortController()
             this.draft = controller
@@ -251,9 +246,18 @@ export class SentenceGate {
     }
 
     private check() {
-        // 2 seconds from the last voiced frame, including all recognition time.
-        if (this.quiet < 100 || (this.ready === undefined && !this.error)) return
+        if (this.quiet < 35 || (this.ready === undefined && !this.error)) return
         const words = this.ready?.trim()
+        const trial = this.actions.trial
+        const frames = this.sentence
+        // Only an eligible, locally recognized utterance can leave the device.
+        // Give work requests the full two-second window to correct or retract.
+        if (trial && frames && words && trial.eligible(words)) {
+            this.reset()
+            trial.submit(words, frames)
+            return
+        }
+        if (this.quiet < 100) return
         this.reset()
         if (!words) this.actions.failed(false)
         else this.actions.commit(words)

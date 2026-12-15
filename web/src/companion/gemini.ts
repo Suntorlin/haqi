@@ -1,8 +1,8 @@
-import { companionArea, companionLiveGrant, companionLiveSetup, companionTrialSetup } from '@hapi/protocol'
+import { companionLiveGrant, companionLiveSetup, companionTrialSetup } from '@hapi/protocol'
 import { AudioError } from './audio'
 import type { CallEvents } from './call'
 import type { CallChannel } from './duplex'
-import { localReply } from './dialogue'
+import { isWorkspace, keepOnDevice } from './dialogue'
 
 type Packet = {
     setupComplete?: object
@@ -10,7 +10,6 @@ type Packet = {
     error?: { code?: number }
     serverContent?: {
         interrupted?: boolean
-        inputTranscription?: { text?: string }
         outputTranscription?: { text?: string }
         modelTurn?: { parts?: { inlineData?: { data?: string; mimeType?: string } }[] }
         turnComplete?: boolean
@@ -21,6 +20,7 @@ type Packet = {
 }
 
 export type GeminiConnection = {
+    submitTrial: (words: string, frames: readonly Int16Array[]) => void
     start: (frames: readonly Int16Array[]) => void
     input: (pcm: Int16Array) => void
     commit: (question: string) => void
@@ -49,11 +49,6 @@ async function ticket(access: GeminiAccess, signal: AbortSignal) {
     const { name } = await response.json()
     if (typeof name !== 'string' || !name.startsWith('auth_tokens/') || name.length > 8192) throw new AudioError('cloudFailed')
     return name
-}
-
-export function isWorkspace(words: string) {
-    return Boolean(companionArea(words)) || localReply(words) !== undefined ||
-        /haqi|mate|session|哈气|会话|任务|员工|定时|在跑|待办|待确认|在线|审批|第.{1,3}(项|位|个|条)|依据|你怎么知道|刚才那|有没有成功|执行|接管|撤回|取消|别动|先别|机械臂/i.test(words)
 }
 
 function pcmData(data: string) {
@@ -87,6 +82,7 @@ export async function connectGemini(
     let replyTimer: ReturnType<typeof setTimeout> | undefined
     let progressTimer: ReturnType<typeof setTimeout> | undefined
     let pauseTimer: ReturnType<typeof setTimeout> | undefined
+    let upload: ReturnType<typeof setTimeout> | undefined
     const cancelIds = new Set<string>()
     const callbacks = new Set<string>()
     const decoder = new TextDecoder()
@@ -96,6 +92,8 @@ export async function connectGemini(
             clearTimeout(replyTimer)
             clearTimeout(progressTimer)
             clearTimeout(pauseTimer)
+            clearTimeout(upload)
+            upload = undefined
             progressTimer = undefined
         }
         function timeout() {
@@ -141,6 +139,7 @@ export async function connectGemini(
         }
         function mute() {
             active = false
+            if (upload !== undefined) send({ realtimeInput: { activityEnd: {} } })
             clearTimers()
             channel.silence()
         }
@@ -160,11 +159,33 @@ export async function connectGemini(
         }
         function commit(words: string) {
             active = true
-            if (!trial) question = words
-            events.heard(question)
+            question = words
             send({ realtimeInput: { activityEnd: {} } })
             if (!trial && isWorkspace(words)) handoff()
-            else replyTimer = setTimeout(timeout, 24000)
+            else {
+                events.heard(question)
+                replyTimer = setTimeout(timeout, 24000)
+            }
+        }
+        function submitTrial(words: string, frames: readonly Int16Array[]) {
+            if (!trial || closed || !frames.length || keepOnDevice(words)) return
+            start([])
+            // The microphone is not attached to this socket. Only a locally
+            // cleared recording can be drained. Do not overrun a mobile socket.
+            let index = 0
+            const until = Date.now() + 10_000
+            const drain = () => {
+                if (closed) return
+                if (Date.now() >= until) return failure()
+                while (!closed && index < frames.length && socket.bufferedAmount < 64_000) input(frames[index++])
+                if (closed) return
+                if (index < frames.length) upload = setTimeout(drain, 10)
+                else {
+                    upload = undefined
+                    commit(words)
+                }
+            }
+            drain()
         }
         signal.addEventListener('abort', close, { once: true })
         socket.onopen = () => send({ setup })
@@ -176,7 +197,7 @@ export async function connectGemini(
                 if (packet.error || packet.goAway) return failure(packet.error?.code === 429)
                 if (packet.setupComplete && !live) {
                     live = true
-                    resolve({ input, start, commit, discard, mute, close })
+                    resolve({ input, start, commit, submitTrial, discard, mute, close })
                 }
                 const content = packet.serverContent
                 for (const id of packet.toolCallCancellation?.ids ?? []) cancelIds.add(id)
@@ -190,13 +211,7 @@ export async function connectGemini(
                         response: { output: allowed ? 'handled_locally' : 'unavailable' }
                     }] } })
                 }
-                if (!content || local || closed) return
-                // In the isolated trial these are captions only, never commands.
-                if (trial && typeof content.inputTranscription?.text === 'string') {
-                    question = (question + content.inputTranscription.text).slice(0, 1600)
-                    if (active && !hasAudio) events.heard(question)
-                }
-                if (!active) return
+                if (!content || local || closed || !active) return
                 if (content.interrupted) {
                     channel.silence()
                     response = ''

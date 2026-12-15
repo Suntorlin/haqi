@@ -20,8 +20,8 @@ export const companionLiveSetup = {
     }] }]
 } as const
 
-// The trial has no workspace, tools, or authority. Only Google handles the
-// audio and its captions. Do not inherit the workspace tool declarations.
+// Only the browser's local controller can switch to work. The trial model
+// has no authority and does not receive tool declarations or receipts.
 export const companionTrialSetup = {
     model: companionLiveSetup.model,
     generationConfig: {
@@ -29,9 +29,9 @@ export const companionTrialSetup = {
         thinkingConfig: { thinkingLevel: 'LOW' }
     },
     systemInstruction: { parts: [{ text:
-        '你是小哈。用自然的普通话直接回答，默认只说一句话，用户改口时以最后一句为准。不念思考过程。这里只试音，不能查看工作记录或执行操作。'
+        '你是小哈的语音助手。用自然的普通话直接回答，默认只说一句话，用户改口时以最后一句为准。不念思考过程。' +
+        '工作查询由本机的 HAQI 处理。遇到工作问题只提示切到 HAQI，不猜测记录、权限或执行结果。'
     }] },
-    inputAudioTranscription: {},
     outputAudioTranscription: {},
     realtimeInputConfig: companionLiveSetup.realtimeInputConfig
 } as const

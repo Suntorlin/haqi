@@ -12,10 +12,10 @@ import { VoiceRoom } from './VoiceCompanion'
 import '@/index.css'
 
 const lab = /\/lab\/?$/.test(location.pathname)
-const trial = /\/share\/voice\/live\/?$/.test(location.pathname)
+const trialEntry = /\/share\/voice\/live\/?$/.test(location.pathname)
 // A routing marker, NOT a login credential. The server authenticates each request
 // independently and maps it to a restricted read port or a separate practice hub.
-const marker = lab ? 'voice-lab' : trial ? 'voice-trial' : 'voice-personal'
+const marker = lab ? 'voice-lab' : 'voice-personal'
 const headers = { authorization: 'Bearer ' + marker }
 const scope = { kind: 'overview' } as const
 const personal = () => location.assign('/share/voice')
@@ -55,6 +55,7 @@ function Preview() {
     const [key, setKey] = useState('')
     const [cloud, setCloud] = useState(false)
     const [continuous, setContinuous] = useState(true)
+    const [workspace, setWorkspace] = useState(false)
     const api = useMemo(() => new ApiClient(marker, {
         onUnauthorized: async () => { setProblem('unlock'); return null }
     }), [])
@@ -64,14 +65,14 @@ function Preview() {
         void openRoom(cancel.signal)
             .then(async res => {
                 if (cancel.signal.aborted) return
-                if (res.status === 410) { setProblem(trial ? 'trialExpired' : 'inviteExpired'); return }
+                if (res.status === 410) { setProblem(trialEntry ? 'trialExpired' : 'inviteExpired'); return }
                 if (res.status === 401 || res.status === 403 || res.type === 'opaqueredirect') {
                     setProblem(res.headers.get('x-voice-practice') ? 'inviteRequired' : 'unlock')
                     return
                 }
                 if (!res.ok) throw Error()
                 const result = await res.json() as Info
-                if (trial && result.trial !== true) { setProblem('trialExpired'); return }
+                if (trialEntry && result.trial !== true) { setProblem('trialExpired'); return }
                 if (!cancel.signal.aborted) setInfo(result)
             }).catch(() => { if (!cancel.signal.aborted) setProblem('notReady') })
             .finally(() => clearTimeout(timeout))
@@ -87,9 +88,14 @@ function Preview() {
             </> : <p>{t('loading')}</p>}
         </main>
     )
-    if (trial) return (
-        <VoiceRoom api={api} scope={scope} standalone close={personal} preview={{
-            lab: false, turnByTurn: false, options: { engine: 'trial', speech },
+    if (trialEntry && !workspace) return (
+        <VoiceRoom key={revision} api={api} scope={scope} standalone close={personal} preview={{
+            lab: false, turnByTurn: false, options: { engine: 'trial', speech, onWorkspace: () => {
+                // Preserve the same microphone and session. A reload must not
+                // silently resume cloud audio after a private follow-up.
+                setWorkspace(true)
+                history.replaceState(null, '', '/share/voice')
+            } },
             settings: <>
                 <p>{t('companion.trialNote')}</p>
                 <Button className="w-full" variant="secondary" onClick={personal}>{t('companion.backLocal')}</Button>
