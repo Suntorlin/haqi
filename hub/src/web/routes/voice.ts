@@ -242,6 +242,7 @@ export function createVoiceRoutes(internal?: Workspace['dispatch']): Hono<WebApp
         if (!authorization) return c.json({ error: 'Sign in first' }, 401)
         return companionResponse(c.req.raw, undefined, {
             owner: createHash('sha256').update(authorization).digest('hex'),
+            practiceSession: process.env.HAQI_COMPANION_PRACTICE_SESSION || undefined,
             policy: {
                 write: process.env.HAQI_COMPANION_WRITES === '1',
                 transcript: process.env.HAQI_COMPANION_TRANSCRIPTS === '1'

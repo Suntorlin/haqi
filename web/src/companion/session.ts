@@ -4,6 +4,7 @@ import { AudioError, capture, HOTWORDS, speak, type AudioProblem } from './audio
 import { converse, explainSource, FRESH_MS, normalizeSpeech, present, type Exchange, type Scope, type Topic, type Turn } from './dialogue'
 import { readWork, type ReadPort } from './haqi'
 import { Embodiment, type DevicePort, type Mode } from './device'
+import { VoiceCall, type CallOptions } from './call'
 
 export type VoicePort = ReadPort & Pick<ApiClient, 'getDictationStatus' | 'transcribeAudio' | 'askCompanion' | 'resolveCompanion'>
 export type MediaPort = {
@@ -14,6 +15,7 @@ export type MediaPort = {
 type Issue = AudioProblem | 'timeout' | 'stale' | 'noModel' | 'uncertain'
 type Stage = 'idle' | 'starting' | 'listening' | 'transcribing' | 'checking' | 'chatting' | 'speaking' | 'submitting'
 type State = {
+    calling?: boolean
     stage: Stage
     mode: Mode
     level: number
@@ -45,6 +47,8 @@ export class CompanionSession {
     private spokenProposal = false
     private expiry?: ReturnType<typeof setTimeout>
     private deadline?: ReturnType<typeof setTimeout>
+    private call?: VoiceCall
+    private lastVolume = 0
 
     constructor(private readonly api: VoicePort, private readonly home: Scope, private readonly media: MediaPort = browser, external?: DevicePort) {
         this.body = new Embodiment({
@@ -63,8 +67,8 @@ export class CompanionSession {
 
     private set(patch: Partial<State>) {
         this.state = { ...this.state, ...patch }
-        const { stage, level, issue, voicing } = this.state
-        const mode = stage === 'listening' ? 'listening' : voicing ? 'speaking'
+        const { stage, level, issue, voicing, calling } = this.state
+        const mode = stage === 'listening' || (calling && stage === 'idle') ? 'listening' : voicing ? 'speaking'
             : stage !== 'idle' ? 'thinking' : issue ? 'unavailable' : 'idle'
         this.body.project(this.serial, mode, level)
         for (const listener of this.listeners) listener()
@@ -105,12 +109,71 @@ export class CompanionSession {
 
     reset = (offline = false) => {
         const uncertain = this.state.stage === 'submitting'
-        this.interrupt()
+        this.endCall()
         this.discard()
         clearTimeout(this.expiry)
         this.topic = null
         this.history = []
         this.set({ turn: undefined, barge: false, loop: false, issue: uncertain ? 'uncertain' : offline ? 'failed' : undefined })
+    }
+
+    endCall = () => {
+        const old = this.call
+        this.call = undefined
+        old?.close()
+        this.interrupt()
+        if (this.state.calling) this.set({ calling: false })
+    }
+
+    quiet = () => {
+        this.call?.mute()
+        this.interrupt()
+    }
+
+    async startCall(options: CallOptions) {
+        if (this.call || this.state.stage === 'submitting' || this.state.turn?.receipt?.confirmation) return
+        this.interrupt()
+        // A duplex call owns playback and its microphone. Do not inherit a
+        // muted, single-turn session or lose the last list's live reference.
+        this.set({ calling: true, stage: 'starting', issue: undefined, readAloud: true, loop: false, barge: false })
+        const current = () => this.call === call
+        const failed = (issue: AudioProblem, fatal: boolean) => {
+            if (!current()) return
+            if (fatal) this.endCall()
+            else this.interrupt()
+            this.set({ issue })
+        }
+        const call: VoiceCall = new VoiceCall(this.api, options, {
+            listening: () => { if (current()) this.set({ stage: 'idle' }) },
+            level: value => {
+                if (!current() || Math.abs(this.lastVolume - value) < .035) return
+                this.lastVolume = value
+                this.set({ level: value })
+            },
+            began: () => {
+                if (!current()) return
+                this.interrupt()
+                this.set({ stage: 'listening', issue: undefined })
+            },
+            speaking: () => this.state.voicing,
+            question: async words => {
+                if (current()) await this.run(undefined, undefined, undefined, words)
+            },
+            heard: transcript => {
+                if (current()) this.set({ transcript, stage: 'checking', voicing: false })
+            },
+            answered: (question, text, finished) => {
+                if (!current()) return
+                this.set({ stage: finished ? 'idle' : 'speaking', voicing: !finished, transcript: '' })
+                if (text) this.show({ ...present(question, { text }), cloud: true })
+            },
+            fault: failed
+        })
+        this.call = call
+        try { await call.open() }
+        catch (error) {
+            failed(error instanceof AudioError ? error.issue : options.engine === 'gemini' ? 'cloudFailed' : 'failed', true)
+        }
     }
 
     private discard() {
@@ -203,6 +266,18 @@ export class CompanionSession {
     /** When enabled, a fresh capture opens only after actual playout. A second controller
      * can cut the speaker without cancelling the new recording or submitting a proposal. */
     private async play(text: string, signal: AbortSignal, allowInterruption: boolean): Promise<Blob | undefined> {
+        if (this.call) {
+            const start = () => { if (!signal.aborted) this.set({ voicing: true }) }
+            this.set({ stage: 'speaking' })
+            try {
+                await this.call.speak(text, signal, start)
+            } catch {
+                // Keep the receipt visible even when the platform has no Chinese voice.
+                signal.throwIfAborted()
+                await this.media.speak(text, signal, start)
+            }
+            return
+        }
         const output = new AbortController()
         const monitor = new AbortController()
         let interrupted = false
@@ -249,7 +324,7 @@ export class CompanionSession {
         this.lastChat = Date.now()
     }
 
-    async run(typed?: string, replay?: Turn, captured?: Blob) {
+    async run(typed?: string, replay?: Turn, captured?: Blob, spokenText?: string) {
         if (this.state.stage === 'submitting') return
         const signal = this.begin(typed || replay ? 'checking' : 'starting')
         let again = false
@@ -263,7 +338,7 @@ export class CompanionSession {
                     this.discard()
                     this.set({ turn: undefined })
                 }
-                const question = typed?.trim() || await (captured ? this.transcribe(captured, signal) : this.hear(signal))
+                const question = typed?.trim() || spokenText || await (captured ? this.transcribe(captured, signal) : this.hear(signal))
                 signal.throwIfAborted()
                 this.set({ turn: undefined, transcript: question })
                 this.guard(signal, 'checking', 10_000)
@@ -289,6 +364,11 @@ export class CompanionSession {
                 if (!turn.chat) this.history = []
                 this.spokenProposal = typed === undefined && Boolean(turn.receipt?.confirmation)
                 this.show(turn)
+                // An open microphone never accepts a decision. Stop it before displaying a proposal.
+                if (turn.receipt?.confirmation && this.call) {
+                    this.endCall()
+                    return
+                }
                 if (typed !== undefined || !this.state.readAloud) this.remember(turn)
             }
             clearTimeout(this.deadline)
@@ -304,7 +384,7 @@ export class CompanionSession {
                 // The browser cannot reliably tell us how many words were heard.
                 // Never teach the next turn that an interrupted answer was played in full.
                 if (!replay && !interruption) this.remember(result)
-                again = interactive && this.state.loop && this.media.visible()
+                again = !this.call && interactive && this.state.loop && this.media.visible()
             }
         } catch (error) {
             if (!signal.aborted) this.set({ issue: error instanceof AudioError ? error.issue : this.state.stage === 'chatting' ? 'noModel' : 'failed' })

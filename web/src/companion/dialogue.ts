@@ -178,7 +178,7 @@ export function answer(snapshot: Snapshot, question: string, previous: Context |
     return { text, focus, evidence, expand: follow || wantsDetails(question) }
 }
 
-export type Turn = { receipt?: CompanionReceipt; chat?: boolean; subject?: string; question: string; answer: Answer; checked?: number }
+export type Turn = { receipt?: CompanionReceipt; chat?: boolean; cloud?: boolean; subject?: string; question: string; answer: Answer; checked?: number }
 
 export type Exchange = { question: string; reply: string }
 type Chat = (question: string, signal: AbortSignal) => Promise<CompanionReply>
@@ -210,7 +210,8 @@ export function explainSource(question: string, previous?: Turn, now = Date.now(
     if (!previous || previous.receipt?.confirmation) return
     if (previous.chat) {
         if (/为什么/.test(q)) return
-        return { question, answer: { text: '本机模型回答，没有查询工作记录。', focus: 'progress', evidence: [] } }
+        const text = (previous.cloud ? 'Gemini Live' : '本机模型') + '回答，没有查询工作记录。'
+        return { question, answer: { text, focus: 'progress', evidence: [] } }
     }
     const receipt = previous.receipt
     if (!receipt || !previous.checked || now < previous.checked || now - previous.checked >= FRESH_MS) return

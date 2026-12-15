@@ -7,6 +7,8 @@ import type { Policy } from './planner'
  * HTTP method ever crosses the model boundary. A preview may supply an even narrower port. */
 export type Workspace = {
     owner: string
+    /** Dedicated training Hub only. No planner or runner may be started. */
+    practiceSession?: string
     dispatch: (path: string, init: RequestInit) => Promise<Response>
 } & ({ source?: 'HAQI'; policy: Policy } | { source: 'Mate'; policy: { write: false; transcript: false } })
 
@@ -171,11 +173,15 @@ export class Work {
             if (change.sessionId) await this.selectedSession(change.sessionId)
             sent()
             const created = await this.request('tasks', z.object({ task }), {
-                text: change.text, draft: true, fromSessionId: change.sessionId
+                text: change.text, draft: !this.workspace.practiceSession, fromSessionId: change.sessionId
             })
             const id = created.task.id
             const back = await this.request('tasks/' + id, z.object({ task }))
             if (back.task.id !== id || back.task.name !== created.task.name) throw new WorkspaceError(409)
+            if (this.workspace.practiceSession) {
+                if (back.task.status !== 'active') throw new WorkspaceError(409)
+                return { text: '练习任务建好了，没有启动执行。', state: '练习区 · 已创建', reference: id }
+            }
             return {
                 text: back.task.guide.state === 'failed' ? '任务已创建，但起草失败。'
                     : '任务已创建。起草和执行进度请看任务页。',

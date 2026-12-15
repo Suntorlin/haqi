@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { CallOptions } from './call'
 import type { ApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -42,12 +43,13 @@ export function VoiceCompanion(props: Props) {
     )
 }
 
-export function VoiceRoom({ api, scope, title, close, standalone }: {
+export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     api: VoicePort; scope: Scope; title?: string; close: () => void; standalone?: boolean
+    preview?: { options: CallOptions; settings: ReactNode; lab: boolean; turnByTurn: boolean }
 }) {
     const { t } = useTranslation()
     const room = useMemo(() => new CompanionSession(api, scope), [api, keyFor(scope)])
-    const { stage, mode, turn, transcript, issue, loop, barge, armed, readAloud, level } =
+    const { stage, mode, turn, transcript, issue, loop, barge, armed, readAloud, level, calling } =
         useSyncExternalStore(room.subscribe, room.snapshot)
     const [draft, setDraft] = useState('')
     const [typing, setTyping] = useState(false)
@@ -55,6 +57,7 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
     const [details, setDetails] = useState<{ turn: Turn; open: boolean }>()
     const field = useRef<HTMLInputElement>(null)
     const stop = room.interrupt
+    const continuous = preview && !preview.turnByTurn
     const run = (typed?: string, replay?: Turn) => room.run(typed, replay)
 
     useEffect(() => {
@@ -93,6 +96,7 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
 
     function back() {
         if (settings) setSettings(false)
+        else if (calling) room.endCall()
         else if (expanded && result && !proposing) setDetails({ turn: result, open: false })
         else if (typing && !proposing) setTyping(false)
         else return false
@@ -102,45 +106,53 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
     const content = (
         <>
             <div className="flex shrink-0 items-center justify-between gap-2">
-                <IconButton label={t('companion.close')} onClick={close}><CloseIcon className="h-5 w-5" /></IconButton>
+                <IconButton label={t(preview ? 'companion.clear' : 'companion.close')} onClick={() => {
+                    room.reset()
+                    close()
+                }}><CloseIcon className="h-5 w-5" /></IconButton>
                 <Title className="text-center text-headline font-medium">
                     {settings ? t('companion.settings') : t('companion.name')}
+                    {!settings && preview ? ' · ' + t(preview.lab ? 'companion.lab' :
+                        !typing && preview.options.engine === 'gemini' ? 'companion.gemini' : 'companion.local') : null}
                     {!settings && scope.kind !== 'overview' ? ' · ' + t('companion.' + scope.kind) : null}
                 </Title>
                 {settings ? <Button variant="ghost" className="px-2" onClick={() => setSettings(false)}>{t('companion.done')}</Button> :
-                    <IconButton label={t('companion.settings')} disabled={proposing || (busy && !speaking)} onClick={() => {
-                        if (speaking) stop()
+                    <IconButton label={t('companion.settings')} disabled={proposing || (!calling && busy && !speaking)} onClick={() => {
+                        if (calling) room.endCall()
+                        else if (speaking) stop()
                         setSettings(true)
                     }}>
                         <MoreHorizontalIcon className="h-6 w-6" />
                     </IconButton>}
             </div>
-            <Description className="sr-only">{t('companion.privacy')}</Description>
+            <Description className="sr-only">{t(preview ? 'companion.previewPrivacy' : 'companion.privacy')}</Description>
             {settings ? (
                 <div className="space-y-4 px-2 text-body">
-                    <div>
+                    {preview?.settings}
+                    {!continuous ? <div>
                         <div className="flex min-h-12 items-center justify-between gap-3">{t('companion.speak')}
                             <Switch ariaLabel={t('companion.speak')} checked={readAloud} onCheckedChange={v => room.setSound(v)} />
                         </div>
-                        <div className="flex min-h-12 items-center justify-between gap-3">{t('companion.loop')}
+                        {!preview ? <div className="flex min-h-12 items-center justify-between gap-3">{t('companion.loop')}
                             <Switch ariaLabel={t('companion.loop')} checked={loop} disabled={!readAloud} onCheckedChange={v => room.setLoop(v)} />
-                        </div>
-                        {loop ? <div className="flex min-h-12 items-center justify-between gap-3">{t('companion.barge')}
+                        </div> : null}
+                        {!preview && loop ? <div className="flex min-h-12 items-center justify-between gap-3">{t('companion.barge')}
                             <Switch ariaLabel={t('companion.barge')} checked={barge} onCheckedChange={v => room.setBarge(v)} />
                         </div> : null}
-                    </div>
-                    <div className="space-y-2 text-footnote text-[var(--social-fg-muted)]">
+                    </div> : null}
+                    {!preview ? <div className="space-y-2 text-footnote text-[var(--social-fg-muted)]">
                         {loop ? <p>{t('companion.continuous')}</p> : null}
                         {barge ? <p>{t('companion.bargeTip')}</p> : null}
                         <p>{t('companion.privacy')}</p>
-                    </div>
+                    </div> : null}
                 </div>
             ) : (
                 <>
                     <div className="flex shrink-0 grow flex-col items-center justify-center gap-3">
                         <H01 mode={mode} level={level} large={standalone && !typing} compact={expanded} />
                         <div role="status" className="text-center text-body text-[var(--social-fg-muted)] empty:hidden">
-                            {status ? t('companion.' + status) : pending ? <WaitCue /> : null}
+                            {status ? t('companion.' + status) : pending ? <WaitCue /> : calling
+                                ? t(speaking ? 'companion.cutIn' : 'companion.listening') : null}
                         </div>
                         {result ? (
                             <>
@@ -155,14 +167,17 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
                                             <ChevronDownIcon className={expanded ? 'h-4 w-4 rotate-180' : 'h-4 w-4'} />
                                         </Button>
                                     ) : null}
-                                    {!proposing || speaking ? (
+                                    {(!proposing || speaking) && !calling ? (
                                         <IconButton label={speaking ? t('companion.stop') : t('companion.play')}
                                             onClick={() => speaking ? stop() : void run(undefined, result)}>
                                             {speaking ? <StopSquareIcon className="h-5 w-5" /> : <SpeakerIcon className="h-5 w-5" />}
                                         </IconButton>
                                     ) : null}
                                 </div>
-                                {expanded ? <Details turn={result} title={title} select={i => void run('第' + (i + 1) + '项')} /> : null}
+                                {expanded ? <Details turn={result} title={title} select={i => {
+                                    if (calling) room.endCall()
+                                    void run('第' + (i + 1) + '项')
+                                }} /> : null}
                             </>
                         ) : pending && transcript ? <p className="w-full break-words text-center text-body">{transcript}</p> : null}
                         {issue ? <StatusText tone="caution" className="text-center text-body">{t('companion.' + issue)}</StatusText> : null}
@@ -174,6 +189,16 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
                                 <Button variant="secondary" className="grow" onClick={() => void room.decide('cancel')}>{t('companion.decline')}</Button>
                                 <Button className="grow" onClick={() => void room.decide('apply')}>{t('companion.apply')}</Button>
                             </div>
+                        </div>
+                    ) : calling ? (
+                        <div className="flex min-h-24 shrink-0 flex-col items-center gap-1">
+                            <Button size="lg" className="min-w-44" onClick={room.endCall}>
+                                <StopSquareIcon className="h-5 w-5" />{t('companion.hangup')}
+                            </Button>
+                            {speaking || pending ? <Button variant="ghost" onClick={room.quiet}>{t('companion.quiet')}</Button>
+                                : <Button variant="ghost" onClick={() => { room.endCall(); setTyping(true) }}>
+                                    <ChatBubbleIcon className="h-4 w-4" />{t('companion.keyboard')}
+                                </Button>}
                         </div>
                     ) : typing && (!busy || speaking) ? (
                         <form className="flex shrink-0 items-center gap-2" onSubmit={e => {
@@ -195,9 +220,10 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
                     ) : (
                         <div className="flex min-h-24 shrink-0 flex-col items-center gap-1">
                             <Button size="lg" className="min-w-44" disabled={submitting}
-                                onClick={() => listening ? room.finishSpeaking() : busy && !speaking ? stop() : void run()}>
+                                onClick={() => listening ? room.finishSpeaking() : busy && !speaking ? stop() :
+                                    continuous && preview ? void room.startCall(preview.options) : void run()}>
                                 {busy && !speaking ? <StopSquareIcon className="h-5 w-5" /> : <MicIcon className="h-5 w-5" />}
-                                {t('companion.' + action)}
+                                {t(continuous && !busy ? 'companion.call' : 'companion.' + action)}
                             </Button>
                             {listening ? <Button variant="ghost" onClick={stop}>{t('companion.cancel')}</Button>
                                 : !busy || speaking ? <Button variant="ghost" onClick={() => { stop(); setTyping(true) }}>
@@ -245,7 +271,7 @@ function Details({ turn, title, select }: { turn: Turn; title?: string; select: 
     const { receipt, checked, subject, answer } = turn
     const at = receipt?.at ?? checked
     const source = receipt ? t(receipt.source === 'Mate' && receipt.outcome === 'read' ? 'companion.mateRead' : 'companion.outcome.' + receipt.outcome)
-        : turn.chat ? t('companion.modelOnly') : checked ? t('companion.source.work') : undefined
+        : turn.cloud ? t('companion.cloudAnswer') : turn.chat ? t('companion.modelOnly') : checked ? t('companion.source.work') : undefined
     return (
         <div className="w-full space-y-2 break-words rounded-tile bg-[var(--social-muted)] p-3 text-footnote text-[var(--social-fg-muted)]">
             <p>{turn.question}</p>

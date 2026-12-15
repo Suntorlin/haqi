@@ -112,6 +112,12 @@ export async function workTurn(
 ): Promise<CompanionReply> {
     signal.throwIfAborted()
     const previous = take(workspace.owner, context.cursor)
+    // ASR can return the command AND its retraction as one sentence. A trailing
+    // "don't" wins even when a high-confidence shortcut matches the first clause.
+    if (/(?:先别|不要|不用|别再|先不|暂时不)(?:再|去|给我|帮我)?(?:动|改动|操作|执行|提交|创建|保存|暂停|停用|启用|恢复|安排|发出|发了)|(?:算了|取消刚才的操作)[吧了。！!\s]*$/.test(question.replace(/\s/g, ''))) {
+        return response({ area: previous?.area ?? 'index', intent: { action: 'clarify' }, via: 'shortcut' }, workspace.source)(
+            'blocked', '这次没有执行操作。')
+    }
     const edit = editDraft.exec(question.replace(/[\s，,！!。]/g, ''))
     if (edit && (previous?.area === 'schedules' || edit[1])) {
         const say = response({ area: 'schedules', intent: { action: 'create' }, via: 'shortcut' }, workspace.source)
@@ -126,6 +132,13 @@ export async function workTurn(
         const updated = { ...draft, time: spec.time, weekday: spec.kind === 'weekdays' }
         return say('draft', '只改了这份草案，没有保存或运行。', scheduleRows(updated),
             remember(workspace.owner, 'schedules', [], { draft: updated }))
+    }
+    // Accept only an explicit, single self-correction of a displayed ordinal.
+    // Conjunctions, mixed actions, names and stale lists still require clarification.
+    if (previous?.area === 'people' && !previous.change) {
+        const revised = /^(暂停|恢复)第[一二三四五六七八九十\d]{1,2}(?:位|个)(?:数字)?员工不对(?:我是说|我说的是|是|改成)?(第[一二三四五六七八九十\d]{1,2}(?:位|个))(?:员工)?$/.exec(
+            question.replace(/[\s，,。！!、]/g, ''))
+        if (revised) question = revised[1] + revised[2] + '员工'
     }
     const selection = await decide(question, previous?.area, workspace.policy, generate)
     signal.throwIfAborted()
@@ -174,11 +187,12 @@ export async function workTurn(
                 if (context.sessionId) await work.selectedSession(context.sessionId)
                 return propose({ area, kind: 'task', text: content, sessionId: context.sessionId }, [
                     tag('新建任务', content),
-                    tag('范围', context.sessionId ? '当前会话所在项目' : '未指定会话，使用默认工作目录'),
-                    tag('提交后', '会启动起草，可能产生模型费用；不会代你验收。')
+                    tag('范围', workspace.practiceSession ? '仅限练习区' : context.sessionId ? '当前会话所在项目' : '未指定会话，使用默认工作目录'),
+                    tag('提交后', workspace.practiceSession ? '只创建讨论任务，不启动起草或执行。' : '会启动起草，可能产生模型费用；不会代你验收。')
                 ])
             }
             if (area === 'schedules') {
+                if (workspace.practiceSession) context = { ...context, sessionId: workspace.practiceSession }
                 const spec = scheduleFor(question, context.timezone)
                 if (!spec || !context.timezone || (spec.kind !== 'daily' && spec.kind !== 'weekdays') ||
                     content === question.trim().replace(/[。！!]+$/, '')) {
@@ -228,7 +242,7 @@ export async function workTurn(
             }
             const enabled = intent.action === 'resume'
             if (row.enabled === undefined || row.revision === undefined) return say('blocked', '这个对象不支持切换状态。没有执行。')
-            if (row.enabled === enabled) return say('read', '状态相同，无需修改。', [row])
+            if (row.enabled === enabled) return say('read', '这一项' + row.detail + '，无需修改。', [row])
             if (enabled ? !/恢复|启用|重新开始|上班|复工|回来工作/.test(question) : !/暂停|停用|休息|停一下|下班|歇|放假/.test(question)) {
                 return say('clarify', '要暂停还是恢复？没有修改状态。', [row])
             }
