@@ -1,6 +1,6 @@
 import type { Employee, SessionSummary, TaskView } from '@/types/api'
 import { bareTitle, employeeIdOfSession } from '@/lib/employee-fold'
-import { isTaskOpen } from '@/lib/tasks'
+import { foldedNeed, taskNeeds, waitingSession, WORK_FOLD_DAYS, WORK_STALE_DAYS } from '@hapi/protocol'
 
 /**
  * The workbench model: real sessions, employees and tasks folded into "things" (work items) with four states.
@@ -49,7 +49,7 @@ export type WorkItem = {
     stuckAt: number | null
 }
 
-export const STALE_DAYS = 14
+export const STALE_DAYS = WORK_STALE_DAYS
 const DAY = 86_400_000
 const DONE_DAYS = 7
 
@@ -113,41 +113,37 @@ export function buildWorkbench(input: {
     for (const task of input.tasks) {
         const ownerId = taskOwner(task, sessionsById)
         const title = taskTitle(task)
-        const open = isTaskOpen(task)
-        if (open && now - task.updatedAt > STALE_DAYS * DAY) {
+        const needs = taskNeeds(task, now)
+        if (needs.stale) {
             stale += 1
             continue
         }
         const thinking = task.members.some((member) => sessionsById.get(member.sessionId)?.thinking)
         const common = { ...base, ownerId, taskId: task.id, thinking }
 
-        if (open) {
-            for (const decision of task.run?.decisions ?? []) {
-                if (decision.answer) continue
-                const labels = decision.options.map((option) => option.label)
-                const options = decision.recommended && labels.includes(decision.recommended)
-                    ? [decision.recommended, ...labels.filter((label) => label !== decision.recommended)]
-                    : labels
-                items.push({
-                    ...common,
-                    id: `decision:${task.id}:${decision.id}`,
-                    kind: 'decision',
-                    title: decision.question,
-                    work: title,
-                    state: 'need',
-                    at: decision.askedAt,
-                    thinking: false,
-                    decision: { taskId: task.id, decisionId: decision.id, options, context: decision.context }
-                })
-            }
+        for (const decision of needs.decisions) {
+            const labels = decision.options.map((option) => option.label)
+            const options = decision.recommended && labels.includes(decision.recommended)
+                ? [decision.recommended, ...labels.filter((label) => label !== decision.recommended)]
+                : labels
+            items.push({
+                ...common,
+                id: `decision:${task.id}:${decision.id}`,
+                kind: 'decision',
+                title: decision.question,
+                work: title,
+                state: 'need',
+                at: decision.askedAt,
+                thinking: false,
+                decision: { taskId: task.id, decisionId: decision.id, options, context: decision.context }
+            })
         }
 
         const phase = task.run?.phase ?? null
         const stuck = task.run?.signals.filter((signal) => signal.kind === 'stuck').sort((a, b) => b.at - a.at)[0]
-        if (task.status === 'active' && phase === 'reporting') {
-            items.push({ ...common, id: `task:${task.id}`, kind: 'verdict', title: '', titleKey: 'workbench.item.verdict', work: title, state: 'need', at: task.run?.report?.at ?? task.updatedAt, thinking: false, phase })
-        } else if (task.status === 'guiding' && task.guide.state === 'ready') {
-            items.push({ ...common, id: `task:${task.id}`, kind: 'draft', title: '', titleKey: 'workbench.item.draft', work: title, state: 'need', at: task.updatedAt, thinking: false, phase: 'drafting' })
+        if (needs.review) {
+            const { kind, at } = needs.review
+            items.push({ ...common, id: `task:${task.id}`, kind, title: '', titleKey: 'workbench.item.' + kind, work: title, state: 'need', at, thinking: false, phase: kind === 'draft' ? 'drafting' : phase })
         } else if (task.status === 'guiding') {
             items.push({ ...common, id: `task:${task.id}`, kind: 'task', title, work: '', workKey: 'workbench.work.drafting', state: 'running', at: task.createdAt, phase: 'drafting' })
         } else if (task.status === 'active' && phase && RUN_PHASES.has(phase)) {
@@ -164,7 +160,7 @@ export function buildWorkbench(input: {
     for (const session of input.sessions) {
         const ownerId = employeeIdOfSession(session)
         const employee = ownerId ? employeeById.get(ownerId) : undefined
-        const waiting = session.active && session.pendingRequestsCount > 0
+        const waiting = waitingSession(session)
         const clone = isCloneSession(session)
         const name = (employee ? bareTitle(session, employee) : session.metadata?.name?.trim()) || ''
         const nameKey = name ? null : 'workbench.session'
@@ -199,11 +195,11 @@ export function buildWorkbench(input: {
     return { items, stale, liveClones }
 }
 
-export const OLD_DAYS = 7
+export const OLD_DAYS = WORK_FOLD_DAYS
 
 /** A question that has waited more than OLD_DAYS: it folds to the end of "需要你". */
 export function isOld(item: WorkItem, now: number): boolean {
-    return item.state === 'need' && now - item.at > OLD_DAYS * DAY
+    return item.state === 'need' && foldedNeed(item.at, now)
 }
 
 /**

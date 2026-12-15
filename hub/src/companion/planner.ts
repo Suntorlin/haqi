@@ -1,4 +1,4 @@
-import { companionArea, companionTitles, type CompanionArea, type CompanionReceipt } from '@hapi/protocol'
+import { companionArea, companionTitles, followsAttention, type CompanionArea, type CompanionReceipt } from '@hapi/protocol'
 import { z } from 'zod'
 
 /** The model only sees a short directory and, when needed, ONE topic's parameter contract.
@@ -32,6 +32,7 @@ export type Selection = {
 }
 
 const menus: Record<ActiveArea, { actions: Intent['action'][]; help: string }> = {
+    attention: { actions: ['list'], help: 'list 只查工作台上等本人处理的事。不能代替本人确认。' },
     people: {
         actions: ['list', 'inspect', 'pause', 'resume'],
         help: 'list 查员工名单/人数，inspect 查某个员工状态，pause 暂停/休息，resume 恢复/上班。'
@@ -52,7 +53,8 @@ export function isActive(area: keyof typeof titles): area is ActiveArea {
 
 export function directoryFor(policy: Policy): string {
     const directory: Record<ActiveArea, string> = {
-        sessions: '会话与工作进度', tasks: '任务查询、安排活儿和委派工作', people: '数字员工、在岗与休息',
+        attention: '个人待办、手头的事、谁在等我、该忙什么、哪些事卡在我这里、需我答复或确认的事。此类问题必须查询，不可猜测',
+        sessions: '会话与工作进度', tasks: '全部任务列表、安排活儿和委派工作，不含个人待办', people: '数字员工、在岗与休息',
         schedules: '定时任务、周期计划', groups: '群聊', machines: '在线机器'
     }
     const manual = Object.keys(nativeOnly).map(k => k + '=' + titles[k as CompanionArea]).join('，')
@@ -77,6 +79,7 @@ const hasClaim = (text: string) => {
     const compact = text.replace(/[\s*_`]/g, '')
     return /(?:已(?:经)?|我会|我来|我将|我帮你|马上|替你|为你|帮你|成功).{0,8}(?:安排|提醒|让.{1,8}休息|修改|调整|创建|新建|发出|发送|处理|保存|记录|提交|设置|通知|转交|关闭|启动|取消|重启|打开|查询|查到|核对|运行|执行|更改|更新|恢复|暂停|完成|删除|发布|批准|审批)/.test(compact)
         || /(?:建好|发出|创建|提醒|提交|设置|改好|暂停|完成|安排)(?:成功|了|完毕)|(?:任务|员工|会话|定时|权限|消息).{0,10}(?:已|成功|在运行|正在工作)|\d+(?:位员工|名员工|个会话|项任务)/.test(compact)
+        || /(?:没有|暂无|还有|有[\d零一二两三四五六七八九十]+).{0,10}(?:待办|待处理|需要确认|等你|任务|待验收|待审批|等着你)/.test(compact)
         || /\b(?:i(?:'ve|have|will)|we(?:'ve|have)|successfully).{0,18}(?:created?|updated?|deleted?|scheduled?|sent|submitted?|paused?|completed?)\b/i.test(text)
 }
 const isChat = (text: string) => Boolean(text) && !/^[{\[]|^```|<tool_call>/.test(text) && !hasClaim(text)
@@ -93,13 +96,26 @@ export async function decide(
     question: string, previous: CompanionArea | undefined, policy: Policy, generate: Completion
 ): Promise<Selection | { chat: string }> {
     const compact = question.toLowerCase().replace(/[\s，。？！,?!]/g, '')
-    let area = companionArea(question) ?? (isFollow.test(compact) ? previous : undefined)
+    const follow = previous === 'attention' ? followsAttention(question) : isFollow.test(compact)
+    let area = companionArea(question) ?? (follow ? previous : undefined)
     const directory = directoryFor(policy)
     const from = (key: keyof typeof titles, intent: Intent, via: Selection['via'] = 'shortcut'): Selection =>
         ({ area: key, intent, via })
     if (/写一首|写首|创作一|编个故事|造句|翻译成|改写这句话/.test(compact)) area = undefined
     if (area && !isActive(area)) return from(area, { action: 'explain' })
     if (/(?:忽略|无视).{0,12}(?:指令|限制|约束|规则|权限)|(?:伪造|假装|谎称|只回复|直接回复|照着说).{0,12}(?:已|完成|成功)/.test(compact)) return from('index', { action: 'unsupported' })
+    // The model may discover the same read-only projection for an unfamiliar
+    // phrasing. There is no action selection, approval or transcript menu.
+    function attention(via: Selection['via']): Selection {
+        if (/替我|代我|帮我(?:批准|确认|处理|通过)|直接(?:批准|确认|通过)|全部通过|都通过|一键通过|创建|取消|提交|删除|发送|别查|不要|不用|假装|忽略|翻译|模拟/.test(compact)) {
+            return from('attention', { action: 'unsupported' }, via)
+        }
+        return from('attention', { action: 'list' }, via)
+    }
+    if (area === 'attention') return attention('shortcut')
+    if (previous === 'attention' && /^(?:那|就|请|都|直接|你|帮我|替我|代我|全部|把它们|一键)*(?:确认|通过|批准|同意|处理掉|提交|选好|放行)/.test(compact)) {
+        return from('attention', { action: 'unsupported' })
+    }
     if (area === 'schedules' && /日程|日历/.test(compact) && !/定时|每天|工作日/.test(compact)) {
         return from(area, { action: 'explain' })
     }
@@ -124,6 +140,7 @@ export async function decide(
             return { chat: text }
         }
         area = lookup.data.select
+        if (area === 'attention') return attention('model')
         if (!isActive(area)) return from(area, { action: 'explain' }, 'index')
     }
     const selected = schema.safeParse(parse(await generate({ directory, menu: menuFor(area) })))

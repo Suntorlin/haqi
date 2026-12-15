@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { companionArea, followsAttention } from '@hapi/protocol'
 import type { SessionSummary, TaskView } from '@/types/api'
-import { answer, explainSource, present, FRESH_MS, localReply, normalizeSpeech, route, type Topic } from './dialogue'
+import { answer, converse, explainSource, keepOnDevice, present, FRESH_MS, localReply, normalizeSpeech, route, type Topic } from './dialogue'
 import { readWork, type ReadPort } from './haqi'
 
 const session: SessionSummary = {
@@ -110,6 +111,46 @@ describe('HAQI voice read boundary', () => {
 })
 
 describe('conversation port', () => {
+    it('routes personal obligations before the cloud, including colloquial speech without a product name', () => {
+        for (const question of [
+            '我想知道的是，我现在有什么要处理的事情吗？', '我今天手头还有什么事？', '谁在等我拍板？',
+            '待办清单', '现在有啥非要我出面的吗？', '有没有事儿要我处理', '还有什么需要我确认的？',
+            '现在有几份待验收的任务？', '有谁在等我回复？', '工作台上需要我的有几件？',
+            '要我做什么？', '我接下来应该先做什么？', 'What needs my attention?'
+        ]) {
+            expect(companionArea(question), question).toBe('attention')
+            expect(keepOnDevice(question), question).toBe(true)
+        }
+        for (const question of [
+            '创建任务：处理一下首页', '别查我的待办', '翻译：有什么需要我确认？', '什么是待办事项？',
+            '我现在有什么办法处理感冒？', '我今天要做什么菜？', '今天的天气怎么样？',
+            '我应该怎么看待这件事？', '帮我批准所有请求', '现在有多少个会话在工作？'
+        ]) expect(companionArea(question), question).not.toBe('attention')
+        expect(keepOnDevice('17 加 25 等于多少？')).toBe(false)
+        expect(keepOnDevice('讲个关于云朵的故事')).toBe(false)
+    })
+    it('uses a receipt for the overview but does not silently widen a selected task to the whole workspace', async () => {
+        const prompt = '现在有什么要处理的事情吗？'
+        const chat = vi.fn(async () => ({ text: '有一份草案等你确认。' }))
+        const sourceApi = source()
+        const read = (s: Parameters<typeof readWork>[1]) => readWork(sourceApi, s)
+        const signal = new AbortController().signal
+        const inbox = await converse({ kind: 'overview' }, null, prompt, read, signal, Date.now, chat)
+        expect(inbox.turn?.answer.text).toContain('草案')
+        expect(sourceApi.getSessions).not.toHaveBeenCalled()
+        const selected = await converse({ kind: 'task', id: 't' }, null, prompt, read, signal, Date.now, chat)
+        expect(chat).toHaveBeenCalledOnce()
+        expect(selected.turn?.answer.focus).toBe('actions')
+        expect(sourceApi.getTask).toHaveBeenCalledWith('t')
+    })
+    it('does not confuse a follow-up with an unrelated question', () => {
+        for (const text of ['那我应该先看哪一件？', '下一键呢？', '第一件具体是什么？', '为什么先看这件', '还有吗？', '要验收的呢？']) {
+            expect(followsAttention(text), text).toBe(true)
+        }
+        for (const text of ['还有什么好听的歌？', '下一个故事', '暂停员工', '讲个笑话', '还有谁在上班？']) {
+            expect(followsAttention(text), text).toBe(false)
+        }
+    })
     it('refusals and stop never read any source', async () => {
         const { converse } = await import('./dialogue')
         const read = vi.fn(async () => { throw Error() })

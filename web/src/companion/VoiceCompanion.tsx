@@ -160,6 +160,12 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                                 <p aria-live="polite" className={'w-full whitespace-pre-line text-balance break-words text-center ' + (proposing ? 'text-headline' : 'text-title')}>
                                     {result.answer.text}
                                 </p>
+                                {!expanded && result.receipt?.area === 'attention' && result.receipt.outcome === 'read'
+                                    && result.receipt.rows.length === 1 ? (
+                                    <p className="line-clamp-2 w-full break-words text-center text-body text-[var(--social-fg-muted)]">
+                                        {result.receipt.rows[0].label}
+                                    </p>
+                                ) : null}
                                 <div className="flex items-center justify-center gap-1 empty:hidden">
                                     {!proposing ? (
                                         <Button variant="ghost" aria-expanded={expanded} onClick={() => setDetails({ turn: result, open: !expanded })}>
