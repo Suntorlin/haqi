@@ -159,6 +159,15 @@ const reads = /^\/api\/(?:employees|groups|schedules|machines|tasks\?view=summar
 const views = /^\/api\/(?:tasks|sessions)(?:\/[A-Za-z0-9_-]{1,128})?$/
 const speech = z.object({ text: z.string().trim().min(1).max(680) }).strict()
 
+// Old HAQI builds send /companion navigations to their cached /index.html,
+// even for an online device. /share/ is a network-only route in those builds.
+// Only the dedicated preview host serves this retirement script.
+const retireWorker = [
+    'self.addEventListener("install", e => e.waitUntil(self.skipWaiting()))',
+    'self.addEventListener("activate", e => e.waitUntil(self.clients.claim().then(() => self.registration.unregister())))'
+].join(';\n')
+const entry = /^\/(?:share\/voice|companion)(?:\/lab)?\/?$/
+
 export function createPreview(config: Config) {
     let speaking = 0
     const grants: number[] = []
@@ -246,8 +255,11 @@ export function createPreview(config: Config) {
             const { pathname, searchParams } = new URL(req.url)
             if (pathname.startsWith('/api/')) return await api(req, pathname, searchParams)
             if (!['GET', 'HEAD'].includes(req.method)) return fail(405)
-            if (['/', '/companion/'].includes(pathname)) return new Response(null, { status: 302, headers: { ...permissions, location: '/companion' } })
-            const file = pathname === '/companion' || pathname === '/companion/lab' ? 'companion.html'
+            if (pathname === '/sw.js') return new Response(retireWorker, {
+                headers: { ...permissions, 'Content-Type': 'text/javascript; charset=utf-8' }
+            })
+            if (pathname === '/') return new Response(null, { status: 302, headers: { ...permissions, location: '/share/voice' } })
+            const file = entry.test(pathname) ? 'companion.html'
                 : /^\/(?:icon\.svg|assets\/[\w.-]+\.(?:js|css|woff2?|svg|png))$/.test(pathname) ? pathname.slice(1) : null
             if (!file) return fail()
             const asset = Bun.file(join(config.site, file))

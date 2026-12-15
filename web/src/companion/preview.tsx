@@ -11,7 +11,7 @@ import { useTranslation } from '@/lib/use-translation'
 import { VoiceRoom } from './VoiceCompanion'
 import '@/index.css'
 
-const lab = location.pathname === '/companion/lab'
+const lab = /\/lab\/?$/.test(location.pathname)
 // A routing marker, NOT a login credential. The server authenticates each request
 // independently and maps it to a restricted read port or a separate practice hub.
 const marker = lab ? 'voice-lab' : 'voice-personal'
@@ -28,6 +28,23 @@ async function speech(text: string, signal: AbortSignal) {
 }
 
 type Info = { managed: boolean; practice: boolean }
+
+async function openRoom(signal: AbortSignal): Promise<Response> {
+    // On an isolated lab the invitation is a fragment, never a request path.
+    // Exchange it for an HttpOnly cookie before opening the microphone UI.
+    if (lab && location.hash.startsWith('#join=')) {
+        const code = location.hash.slice(6)
+        if (!/^[A-Za-z0-9_-]{43}$/.test(code)) return new Response(null, { status: 410 })
+        const accepted = await fetch('/api/voice/invite', {
+            method: 'POST', headers: { 'x-voice-invite': code }, credentials: 'same-origin',
+            redirect: 'error', cache: 'no-store', signal
+        })
+        if (accepted.status !== 204) return new Response(null, { status: 410 })
+        history.replaceState(null, '', location.pathname)
+    }
+    return fetch('/api/voice/room', { headers, cache: 'no-store', redirect: 'manual', signal })
+}
+
 function Preview() {
     const { t } = useTranslation()
     const [info, setInfo] = useState<Info>()
@@ -41,18 +58,21 @@ function Preview() {
     }), [])
     useEffect(() => {
         const cancel = new AbortController()
-        void fetch('/api/voice/room', { headers, cache: 'no-store', redirect: 'manual',
-            signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(12000)]) })
+        const timeout = setTimeout(() => { cancel.abort(); setProblem('notReady') }, 15000)
+        void openRoom(cancel.signal)
             .then(async res => {
+                if (cancel.signal.aborted) return
+                if (res.status === 410) { setProblem('inviteExpired'); return }
                 if (res.status === 401 || res.status === 403 || res.type === 'opaqueredirect') {
-                    setProblem('unlock')
+                    setProblem(res.headers.get('x-voice-practice') ? 'inviteRequired' : 'unlock')
                     return
                 }
                 if (!res.ok) throw Error()
                 const result = await res.json() as Info
                 if (!cancel.signal.aborted) setInfo(result)
             }).catch(() => { if (!cancel.signal.aborted) setProblem('notReady') })
-        return () => cancel.abort()
+            .finally(() => clearTimeout(timeout))
+        return () => { clearTimeout(timeout); cancel.abort() }
     }, [])
     if (problem || !info) return (
         <main className="flex h-full flex-col items-center justify-center gap-4 bg-[var(--social-surface)] px-5 text-center">
@@ -91,7 +111,7 @@ function Preview() {
             </> : null}
         </div> : null}
         {info.practice ? <Button className="w-full" variant="secondary" onClick={() => {
-            location.assign(lab ? '/companion' : '/companion/lab')
+            location.assign(lab ? '/share/voice' : '/share/voice/lab')
         }}>{t(lab ? 'companion.labClose' : 'companion.labOpen')}</Button> : null}
     </>
     return <VoiceRoom key={revision} api={api} scope={scope} standalone close={() => {
@@ -104,5 +124,22 @@ function Preview() {
     }} />
 }
 
-initializeTheme()
-createRoot(document.getElementById('root')!).render(<I18nProvider><Preview /></I18nProvider>)
+async function mount() {
+    initializeTheme()
+    // A previously installed console can cache both HTML and GET /api/sessions.
+    // Detach only its own root worker on this dedicated origin, preserving all
+    // user data and cookies. An unregistered worker controls the current tab
+    // until navigation. The next document won't have a matching registration.
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        const root = location.origin + '/'
+        const registration = await navigator.serviceWorker.getRegistration(root).catch(() => undefined)
+        if (registration?.scope === root && registration.active?.scriptURL === root + 'sw.js' &&
+            await registration.unregister().catch(() => false)) {
+            location.reload()
+            return
+        }
+    }
+    createRoot(document.getElementById('root')!).render(<I18nProvider><Preview /></I18nProvider>)
+}
+
+void mount()

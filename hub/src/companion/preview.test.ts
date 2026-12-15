@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { generateKeyPair, SignJWT } from 'jose'
 import { createPreview, filterPreviewRead, previewLogin } from './preview'
 
@@ -24,6 +27,25 @@ function rig() {
 }
 
 describe('companion preview boundary', () => {
+    it('serves the fresh voice entry on network-only URLs without opening a public workspace', async () => {
+        const site = await mkdtemp(join(tmpdir(), 'voice-test-'))
+        try {
+            await Bun.write(join(site, 'companion.html'), '<title>Voice</title>')
+            const serve = createPreview({ origin, site, socket: '', login: async () => undefined,
+                personal: async () => { throw Error('No calls expected') } })
+            for (const path of ['/share/voice', '/share/voice/lab', '/share/voice/lab/', '/companion', '/companion/lab']) {
+                const page = await serve(request(path))
+                expect(await page.text()).toBe('<title>Voice</title>')
+                expect(page.headers.get('cache-control')).toContain('no-store')
+            }
+            const update = await serve(request('/sw.js'))
+            expect(update.headers.get('content-type')).toContain('javascript')
+            expect(await update.text()).toContain('unregister()')
+            expect((await serve(request('/share/voice/api/sessions'))).status).toBe(404)
+            expect((await serve(request(example))).status).toBe(401)
+            expect((await serve(request('/api/sessions'))).status).toBe(401)
+        } finally { await rm(site, { recursive: true, force: true }) }
+    })
     it('pins app, issuer, expiry and owner; a service token also requires a timed second proof', async () => {
         const keys = await generateKeyPair('RS256')
         const team = 'https://example.cloudflareaccess.com'

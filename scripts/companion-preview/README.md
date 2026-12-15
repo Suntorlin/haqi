@@ -24,9 +24,19 @@ bun --no-env-file scripts/companion-preview/serve.ts
 
 ## 两个工作区
 
-- `/companion` 只查当前工作区状态。服务端只允许固定的读接口和转写。工作记录仅返回页面必要字段。即使个人 Hub 已开启写入，也不能提交或读取会话正文。
-- 可选的 `/companion/lab` 使用独立 Hub。为它准备独立的 HOME、HAPI_HOME、数据库、CLI_API_TOKEN 和监听端口。不要注册执行机器。预览端设置 VOICE_LAB_PORT 和 VOICE_LAB_SECRET（练习区凭据文件路径），不可复用个人凭据。
+- `/share/voice` 只查当前工作区状态。服务端只允许固定的读接口和转写。工作记录仅返回页面必要字段。即使个人 Hub 已开启写入，也不能提交或读取会话正文。
+- 可选的 `/share/voice/lab` 使用独立 Hub。为它准备独立的 HOME、HAPI_HOME、数据库、CLI_API_TOKEN 和监听端口。不要注册执行机器。预览端设置 VOICE_LAB_PORT 和 VOICE_LAB_SECRET（练习区凭据文件路径），不可复用个人凭据。
 - 只在独立练习 Hub 中设置 HAQI_COMPANION_PRACTICE_SESSION 为该库里已有的示例会话标识。按需开启 HAQI_COMPANION_WRITES=1 和 HAQI_COMPANION_TRANSCRIPTS=1。语音不能提交操作，必须点确认。练习新建任务只保存记录，新定时默认停用。不要把练习 Hub 接入正式服务。
+
+旧版控制台的浏览器缓存会接管 `/companion`。预览域名的 `/share/voice` 走网络，访问权限不变。预览端撤销旧版根作用域的缓存代理，不清除登录信息。必须使用独立域名，不要部署到控制台主域。
+
+## 临时练习链接
+
+1. 单独准备空白练习库和示例数据，不复用上面的个人区或有人用过的练习库。启用独立转写进程，设置 HAQI_ASR_HUB_URL 指向这个练习 Hub。练习 Hub 的 HAQI_ASR_URL 指回独立转写进程。勿连接执行机器。
+2. 给练习入口准备独立 HTTPS 域名，只给出 VOICE_ORIGIN、VOICE_PREVIEW_PORT、VOICE_SITE、VOICE_LAB_PORT、VOICE_LAB_SECRET 和 VOICE_INVITATION。不要提供个人 Hub 设置、正式密钥、真实语音热词或用户数据。
+3. VOICE_INVITATION 是私有目录内的配置文件路径。文件包含 invite（32 字节安全随机数的无填充 base64url）和 expires（毫秒时间戳，最长 24 小时）。从仓库根目录运行 `bun --no-env-file scripts/companion-preview/practice.ts`。
+4. 只向受邀者提供 `/share/voice/lab#join=<invite>`。链接持有人可访问同一个练习库，勿公开链接。浏览器换取仅本站可用的会话后移除片段。到期后禁止访问，重启会丢失会话；需提前撤销时停止进程并作废邀请文件。
+5. 用无登录状态、允许缓存代理的新浏览器验收。确认刷新后仍可语音对话；去掉邀请片段后，另一个新浏览器应无法读取数据。验证个人入口、通用登录和正式工作区均被拒绝。
 
 ## 语音和验证
 
