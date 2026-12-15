@@ -85,12 +85,30 @@ export function asksForAttention(text: string): boolean {
     return pendingVerb.test(q) || myWork.test(q)
 }
 
+export const attentionTopics = ['priority', 'details', 'impact', 'urgency', 'criteria', 'scope', 'options'] as const
+export type AttentionTopic = typeof attentionTopics[number]
+
+/** These are follow-up questions, never permission to select a new record. */
+export function attentionTopic(text: string): AttentionTopic | undefined {
+    const q = compactSpeech(text)
+    if (/翻译|造句|举例|模拟|假装|别查|不要查|不用查|员工|会话|天气|故事|笑话|定时|为什么先|为啥先/.test(q)) return
+    if (/(?:不管|先放|晚点|不理|不回|先搁|不确认|暂缓|不处理|先不看|先不做|先不动|放一放|明天再).{0,12}(?:影响|吗|呢|怎样|怎么样|什么|后果|耽误|卡|行不行)|^会(?:卡住谁|自己执行吗|有什么影响|有什么后果)$/.test(q)) return 'impact'
+    if (/急不急|^急吗|这[个件项份].{0,4}(?:急吗|截止|着急|最晚)|最晚什么时[候间]/.test(q)) return 'urgency'
+    if (/先看哪|先看什么|先做哪|先处理哪|先从哪|从哪[里儿]?(?:入手|开始)|优先看/.test(q)) return 'priority'
+    if (/验收(?:标准|条件|项)|怎么才算(?:完|做)|怎么算(?:完|做)/.test(q)) return 'criteria'
+    if (/(?:草案|这件事|它|这项|这个).{0,6}(?:目标|范围|要做什么)|^(?:那)?(?:目标|范围|哪些不做)(?:呢|是什么|是啥)?$/.test(q)) return 'scope'
+    if (/(?:哪|几|这|那|具体).{0,5}(?:问题|选项)|第[一二三\d]个问题|选项有|^选项呢/.test(q)) return 'options'
+    if (/确认(?:的是什么|什么|啥|哪些)|具体.{0,5}(?:看|定|做|确认|说|什么|点)|^(?:那|再)?(?:具体|详细|展开)(?:点|些|呢|说说|一点|说下)?$/.test(q)) return 'details'
+    return undefined
+}
+
 /** A bare reference only makes sense with a live, owner-bound attention cursor. */
 export function followsAttention(text: string): boolean {
     const q = compactSpeech(text)
     if (/创建|修改|取消|删除|暂停|恢复|发送|代我|替我|批准|提交|发布|同意|通过|员工|定时|翻译|故事|笑话|首歌|天气|别查|不要/.test(q)) return false
+    if (attentionTopic(q)) return true
     const part = q.replace(/^(?:那|那么|哦|嗯|小哈|我|请|帮我|想|先|再|接下来|现在|能不能|可以|应该|该|要|看|说说|给我|优先|展开)+/, '')
-    const reference = /^(?:第[零一二三四五六七八九十两\d]{1,3}|[上下这那]一?|哪[一几]?)[项件个条份键]/
+    const reference = /^(?:第[零一二三四五六七八九十两\d]{1,3}|[上下这那]一?|哪[一几]?)[项件个条份键](?:呢|吗|是|有|怎么|为什么|详情|展开|具体|要我|草案|任务|$)/
     const query = /^(?:为什么先看|为啥先|怎么处理|怎么做|具体|详情|明细|清单|顺序|查一遍|查一下|重查|更新一下|草案|草稿|验收|等我|决策|审批|会话请求|确认的|拍板)/
     const more = /^(?:还有|其他|别的|剩下|展开|然后)(?:没有|几件|哪些|什么|其他|别的|的吗|吗|呢|的|啊|了)*$/
     return reference.test(part) || query.test(part) || more.test(part) || /^(?:再查|展开|还有几份草案|有几份草案|下一个|先看谁|先看什么)$/.test(q)

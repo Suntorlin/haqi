@@ -186,7 +186,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                                     void run('第' + (i + 1) + '项')
                                 }} /> : null}
                             </>
-                        ) : pending && transcript ? <p className="w-full break-words text-center text-body">{transcript}</p> : null}
+                        ) : (pending || calling && listening) && transcript ? <p className="w-full break-words text-center text-body">{transcript}</p> : null}
                         {issue ? <StatusText tone="caution" className="text-center text-body">{t('companion.' + issue)}</StatusText> : null}
                     </div>
                     {proposing ? (

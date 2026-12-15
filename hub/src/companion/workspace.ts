@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { describeSpec, isValidTimezone, ScheduleSpecSchema, type ScheduleSpec } from '@hapi/protocol/schedules'
 import { compareNeeds, taskNeeds, visibleWorkTasks, waitingSession, type CompanionArea } from '@hapi/protocol'
 import type { Policy } from './planner'
+import { DRAFT_LIMITS } from '../tasks/kernel/draft'
 
 /** Only constructed by an authenticated caller in the Hub. No arbitrary network address or
  * HTTP method ever crosses the model boundary. A preview may supply an even narrower port. */
@@ -34,6 +35,17 @@ const workTask = task.extend({
     }).nullable()
 })
 const workGroup = z.object({ group: z.object({ id: idSchema, archivedAt: clock.nullish() }) })
+// Strip IDs, notes, paths, default choices, precedents and full instructions.
+const outline = z.object({
+    goal: z.string().min(1),
+    criteria: z.array(z.object({ text: z.string().min(1) })).min(DRAFT_LIMITS.criteriaMin).max(DRAFT_LIMITS.criteriaMax),
+    questions: z.array(z.object({
+        text: z.string().min(1),
+        options: z.array(z.object({ label: z.string().min(1) })).min(DRAFT_LIMITS.optionsMin).max(DRAFT_LIMITS.optionsMax)
+    })).max(DRAFT_LIMITS.questions),
+    nonGoals: z.array(z.string().min(1)).max(DRAFT_LIMITS.nonGoals)
+})
+export type DraftOutline = z.infer<typeof outline>
 const session = z.object({
     id: idSchema, active: z.boolean(), thinking: z.boolean(),
     metadata: z.object({
@@ -76,7 +88,7 @@ function sessionRow(s: z.infer<typeof session>): Row {
 
 // Titles and decision questions belong on the evidence card only. A task name
 // can start with a goal and continue with the full repository path or prompt.
-function workTitle(value: string) {
+export function workTitle(value: string) {
     const first = value.slice(0, 180).split(/[\r\n]|[（(]?(?:仓库|目录|路径)?\s*(?:[a-zA-Z]:\\|[~\/]|https?:\/\/)|[\w.+-]+@[\w.-]+/)[0]
         .replace(/^(?:(?:目标|任务)[:：]\s*|在\s+)/, '').trim()
     return labelOf(first || '请到工作台查看标题', 58)
@@ -111,6 +123,23 @@ export class Work {
         }))
         const online = sessions.filter(s => s.active)
         return { online: online.length, thinking: online.filter(s => s.thinking).length }
+    }
+
+    /** Only an item in a fresh, authorized workbench snapshot can expand.
+     * The independent Mate port grants summary access only. */
+    async draftOutline(row: Need) {
+        if (this.workspace.source === 'Mate' || row.kind !== 'draft' || !row.id.startsWith('draft:')) {
+            throw new WorkspaceError(403)
+        }
+        const id = idSchema.parse(row.id.slice('draft:'.length))
+        const { task: detail } = await this.request('tasks/' + id, z.object({
+            task: task.extend({ updatedAt: clock, draft: outline.nullish() })
+        }))
+        if (detail.id !== id || detail.status !== 'guiding' || detail.guide.state !== 'ready' ||
+            detail.updatedAt !== row.revision || workTitle(detail.name) !== row.label || !detail.draft) {
+            throw new WorkspaceError(409)
+        }
+        return detail.draft
     }
 
     /** One authenticated snapshot of the inputs used by the workbench. A

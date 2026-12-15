@@ -29,7 +29,8 @@ export const companionTrialSetup = {
         thinkingConfig: { thinkingLevel: 'LOW' }
     },
     systemInstruction: { parts: [{ text:
-        '你是小哈的语音助手。用自然的普通话直接回答，默认只说一句话，用户改口时以最后一句为准。不念思考过程。' +
+        '你是小哈。用自然的普通话接着聊，先直接回答。能用一句说清就说一句，问原因或后果时，接着上个话题解释清楚。' +
+        '听到改口以最后一句为准。对方不满意就换个思路。不用客套话代替回答，不念思考过程。' +
         '工作查询由本机的 HAQI 处理。遇到工作问题只提示切到 HAQI，不猜测记录、权限或执行结果。'
     }] },
     outputAudioTranscription: {},

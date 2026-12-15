@@ -21,6 +21,17 @@ bun --no-env-file scripts/companion-preview/serve.ts
 | VOICE_ACCESS_ISSUER、VOICE_ACCESS_AUDIENCE、VOICE_OWNER | 访问网关签发方、应用受众、唯一允许的账号邮箱 |
 | VOICE_HUB_SETTINGS | 本机 Hub 的设置文件路径。服务端获取短期登录凭据 |
 | HAQI_COMPANION_SOCKET | 运行中的本机模型套接字 |
+| VOICE_SPEECH_HELPER | 可选，macOS 常驻语音合成程序的绝对路径 |
+
+可在 Mac 上运行以下命令。常驻程序通过私有管道接收一句话，在内存生成音频，不访问麦克风或扬声器。打断请求时结束当前进程，下一次重新启动。未配置或合成失败时回退到系统 `say`。
+
+```sh
+mkdir -p -m 700 "$HOME/.local/lib/haqi-voice"
+export VOICE_SPEECH_HELPER="$HOME/.local/lib/haqi-voice/speech"
+swiftc -O scripts/companion-preview/speech.swift -o "$VOICE_SPEECH_HELPER"
+```
+
+预览启动时用固定的「你好」预热本机闲聊、待办识别和追问分类。预热不创建会话，不查询工作区，不连接 Google。
 
 ## 两个工作区
 
@@ -49,7 +60,7 @@ bun --no-env-file scripts/companion-preview/serve.ts
 只有核实 HAQI 与 Mate 确实共用同一个认证工作区时，才设置 `VOICE_MATE_SAME_HUB=1`。该配置只影响来源说明。小哈回答连接问题前会重新查会话状态，不会跨站转发用户凭据。
 
 1. 用独立无结算账号的项目。只允许密钥访问 Generative Language API。将 VOICE_GEMINI_TRIAL_FILE 指向静态目录和仓库之外的私有 JSON 文件（权限 0600）。文件只含 `key` 和 `expires`（毫秒时间戳，最多 24 小时）。不要同时设置 VOICE_TEST_FILE。
-2. 浏览器首次确认是闲聊时才申请单次令牌，须在 1 分钟内连接。令牌与连接使用完全一致的语音配置。闲聊等本机识别完成且停顿至少 700 毫秒后发送。工作区仍等 2 秒，避免把改口当作两次操作。
+2. 浏览器首次确认是闲聊时才申请单次令牌，须在 1 分钟内连接。令牌与连接使用完全一致的语音配置。闲聊等本机识别完成且停顿至少 700 毫秒后发送。每次只传本机转写过的音频帧。工作问题转入本机，按句意判断停顿。操作或没说完的句子保留 2 秒改口时间。
 3. 验收时核对实际播音。模型说「我在算」不算答完。以 `interactionStatus: IDLE` 并且播放结束为准。超时结束本次通话，不重发录音。
 4. 截止前最后 1 分钟不再发令牌。到期不会自动删除 Google 密钥。提前结束时，移除配置并重启预览服务，在独立项目中撤销测试密钥。
 

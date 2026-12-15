@@ -132,6 +132,17 @@ describe('Gemini adapter protocol (offline)', () => {
             expect(socket.sent.join('')).not.toContain('小狗')
         } finally { call.close() }
     })
+    it('batches a cleared recording without changing sample order or losing its tail', async () => {
+        const { socket, call } = await login(trial)
+        try {
+            const frames = Array.from({ length: 12 }, (_, i) => Int16Array.of(i, -i))
+            call.submitTrial('天空为什么是蓝的？', frames)
+            const blocks = socket.sent.map(line => JSON.parse(line).realtimeInput?.audio?.data).filter(Boolean)
+            expect(blocks).toHaveLength(3)
+            const samples = blocks.flatMap(data => Array.from(new Int16Array(Uint8Array.from(atob(data), s => s.charCodeAt(0)).buffer)))
+            expect(samples).toEqual(frames.flatMap(frame => Array.from(frame)))
+        } finally { call.close() }
+    })
     it('drops a queued recording if work takes over on a slow connection', async () => {
         const { socket, call } = await login(trial)
         vi.useFakeTimers()
