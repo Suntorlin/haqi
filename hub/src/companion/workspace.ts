@@ -177,7 +177,7 @@ export class Work {
             const back = await this.request('tasks/' + id, z.object({ task }))
             if (back.task.id !== id || back.task.name !== created.task.name) throw new WorkspaceError(409)
             return {
-                text: back.task.guide.state === 'failed' ? '已查到新任务，但起草失败。请在任务页检查原因。'
+                text: back.task.guide.state === 'failed' ? '任务已创建，但起草失败。'
                     : '任务已创建。起草和执行进度请看任务页。',
                 state: back.task.guide.state === 'failed' ? '已创建 · 起草失败' : '已创建', reference: id
             }
@@ -192,7 +192,7 @@ export class Work {
             const s = await this.request('schedules/' + created.schedule.id, z.object({ schedule: schedule.extend({ prompt: z.string() }) }))
             if (s.schedule.id !== created.schedule.id || s.schedule.enabled || s.schedule.prompt !== change.text ||
                 s.schedule.timezone !== change.timezone || JSON.stringify(s.schedule.spec) !== JSON.stringify(change.spec)) throw new WorkspaceError(409)
-            return { text: '定时任务已保存为停用状态，还不会运行。', state: '已保存 · 未启用', reference: s.schedule.id }
+            return { text: '定时已保存，尚未启用。', state: '已保存 · 未启用', reference: s.schedule.id }
         }
         const current = await this.inspect(change.area, change.id)
         if (current.revision === undefined || current.revision !== change.revision || current.label !== change.label || current.enabled !== !change.enabled) throw new WorkspaceError(409)

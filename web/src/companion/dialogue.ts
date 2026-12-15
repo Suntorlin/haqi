@@ -43,7 +43,7 @@ export function localReply(question: string): string | undefined {
     const q = question.replace(/[，。？！,?!\s]/g, '')
     if (/^(停|停止|暂停|等等|停一下|先别说了|别讲了|安静)$/.test(q)) return ''
     if (/^(好[的啊]?|嗯+|可以|同意|行|通过|你看着办|确认|批准|发吧|发布|上线)$|(?:替我|帮我|请你|给我).{0,5}(?:发给|发送|提交|执行|发布|上线|部署|取消|转账|创建任务|重启|修改任务|代签)|批准|代选|取消任务|直接发|执行命令|删除任务|发消息|提醒我|通知我|帮忙发/.test(q)) {
-        return '没有执行操作。需要提交时，请核对屏幕上的具体变更。'
+        return '没有执行操作，提交前请先核对。'
     }
     if (/(昨天|上周|前天|历史)/.test(q) && /会话|任务|工作|进度|验收|待办/.test(q)) return '我只能核对现在的状态，不能确认过去的进度。'
     return undefined
@@ -111,9 +111,9 @@ export function answer(snapshot: Snapshot, question: string, previous: Context |
     if (match && prior && !whole && !wantsActions && !wantsChecks && !wantsRunning) focus = prior.focus
     if (kind === 'tasks') {
         if (wantsChecks || wantsActions || correction) {
-            return { focus: 'progress', text: '请说第几项，我再核对这项任务的详情。', evidence: facts, expand: true }
+            return { focus: 'progress', text: '你想看第几项？', evidence: facts, expand: true }
         }
-        return { focus: 'progress', text: phase + (facts.length ? '可以说第几项，继续问进度。' : ''), evidence: facts, expand: true }
+        return { focus: 'progress', text: phase, evidence: facts, expand: true }
     }
     if (focus === 'clarify' || (previous && !prior && follow)) return clarification
     if (!follow && !match && !whole && !wantsChecks && !wantsActions && !wantsRunning &&
@@ -141,7 +141,7 @@ export function answer(snapshot: Snapshot, question: string, previous: Context |
     if (kind === 'task' && checks.length) text += checkText
     if (kind === 'session' && /做完|完成|好了吗|好了没/.test(q)) text = '还不能确认是否完成。' + text
     if (focus === 'actions') {
-        text = actionText || (snapshot.offline ? phase : '在当前范围里，没有发现等你处理的请求。')
+        text = actionText || (snapshot.offline ? phase : '没有发现等你处理的请求。')
         evidence = actions
     } else if (focus === 'running') {
         evidence = kind === 'overview' ? running : facts.filter(f => f.kind === 'todo' || f.kind === 'session')
@@ -174,15 +174,18 @@ export function answer(snapshot: Snapshot, question: string, previous: Context |
             text = '按当前验收清单，' + checkText
             evidence = [...failed, ...unknown]
         }
-        if (evidence.length) text += '详情已列在屏幕上。'
     }
-    return { text, focus, evidence, expand: follow || focus === 'actions' }
+    return { text, focus, evidence, expand: follow || wantsDetails(question) }
 }
 
 export type Turn = { receipt?: CompanionReceipt; chat?: boolean; subject?: string; question: string; answer: Answer; checked?: number }
 
 export type Exchange = { question: string; reply: string }
 type Chat = (question: string, signal: AbortSignal) => Promise<CompanionReply>
+
+function wantsDetails(question: string) {
+    return /哪些|都有谁|名单|清单|列出|列表|详情|详细|展开|具体|查看依据/.test(question)
+}
 
 export function present(question: string, result: CompanionReply, now = Date.now()): Turn {
     const text = result.text.trim()
@@ -194,7 +197,8 @@ export function present(question: string, result: CompanionReply, now = Date.now
     }))
     return {
         question, receipt, checked: now, subject: receipt.source === 'Mate' ? 'Mate · ' + receipt.title : receipt.title,
-        answer: { text, focus: 'progress', evidence, expand: receipt.outcome !== 'catalog' && evidence.length <= 6 }
+        answer: { text, focus: 'progress', evidence, expand: receipt.operation === 'latest' ||
+            (evidence.length > 0 && (receipt.outcome === 'clarify' || wantsDetails(question))) }
     }
 }
 
@@ -206,16 +210,16 @@ export function explainSource(question: string, previous?: Turn, now = Date.now(
     if (!previous || previous.receipt?.confirmation) return
     if (previous.chat) {
         if (/为什么/.test(q)) return
-        return { question, answer: { text: '上一句是本机模型的回答，没有查询工作记录。', focus: 'progress', evidence: [] } }
+        return { question, answer: { text: '本机模型回答，没有查询工作记录。', focus: 'progress', evidence: [] } }
     }
     const receipt = previous.receipt
     if (!receipt || !previous.checked || now < previous.checked || now - previous.checked >= FRESH_MS) return
     const text = {
-        verified: '提交后，我重新读取了同一条记录。屏幕上有核对结果和记录尾号。',
-        read: '上一句来自 ' + (receipt.source ?? 'HAQI') + ' 的查询结果。屏幕上的时间是上次查询时间，我没有重新查询。',
-        draft: '上一句只是草案。没有提交，也没有执行回执。',
-        catalog: '我依据这个入口开放的能力回答，没有执行操作。',
-        clarify: '我没能确认你的要求，没有执行操作。',
+        verified: '提交后，我重新读取了同一条记录。',
+        read: '来自上次 ' + (receipt.source ?? 'HAQI') + ' 的结果，没有重新查询。',
+        draft: '只是草案，没有提交。',
+        catalog: '这是当前权限，没有执行操作。',
+        clarify: '要求不明确，没有执行操作。',
         blocked: '上一步没有执行。',
         failed: '上次查询没有得到可以核对的结果。',
         unknown: '上次提交后没能核对结果。请查原记录，不要重复提交。',

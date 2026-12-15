@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Chip } from '@/components/ui/Chip'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/IconButton'
 import { StatusText } from '@/components/ui/StatusText'
 import { Switch } from '@/components/ui/Switch'
 import { TextField } from '@/components/ui/TextField'
-import { CloseIcon, MicIcon, MicWaveIcon, SpeakerIcon, StopSquareIcon } from '@/components/mobile/icons'
+import {
+    ChatBubbleIcon, ChevronDownIcon, CloseIcon, MicIcon, MicWaveIcon,
+    MoreHorizontalIcon, SendArrowIcon, SpeakerIcon, StopSquareIcon
+} from '@/components/mobile/icons'
 import { useTranslation } from '@/lib/use-translation'
 import { keyFor, type Scope, type Turn } from './dialogue'
 import { CompanionSession, type VoicePort } from './session'
@@ -45,15 +47,20 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
 }) {
     const { t } = useTranslation()
     const room = useMemo(() => new CompanionSession(api, scope), [api, keyFor(scope)])
-    const { stage, mode, turn, transcript, issue, loop, barge, armed, readAloud, voicing, level } =
+    const { stage, mode, turn, transcript, issue, loop, barge, armed, readAloud, level } =
         useSyncExternalStore(room.subscribe, room.snapshot)
     const [draft, setDraft] = useState('')
-    const [expanded, setExpanded] = useState(false)
+    const [typing, setTyping] = useState(false)
+    const [settings, setSettings] = useState(false)
+    const [details, setDetails] = useState<{ turn: Turn; open: boolean }>()
+    const field = useRef<HTMLInputElement>(null)
     const stop = room.interrupt
     const run = (typed?: string, replay?: Turn) => room.run(typed, replay)
 
     useEffect(() => {
         setDraft('')
+        setTyping(false)
+        setSettings(false)
         window.speechSynthesis?.getVoices()
         const hide = () => room.reset()
         const hidden = () => { if (document.hidden) hide() }
@@ -68,141 +75,146 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
             room.reset()
         }
     }, [room])
-    useEffect(() => { setExpanded(Boolean(turn?.answer.expand)) }, [turn])
+    useEffect(() => { setDetails(undefined) }, [turn])
+    useEffect(() => { if (typing) field.current?.focus() }, [typing])
 
     const listening = stage === 'listening'
     const speaking = stage === 'speaking'
     const busy = stage !== 'idle'
-    const receipt = turn?.receipt
-    const proposing = Boolean(receipt?.confirmation)
-    const subject = turn?.chat || stage === 'chatting' ? t('companion.model') :
-        turn?.subject || title || t('companion.' + scope.kind)
-    const currentScope = room.scope.kind
-    const prompts = receipt ? ['依据呢？', '数字员工', '定时任务', '你能做什么？'] : !turn && scope.kind === 'overview' ? ['现在怎么样？', '要我做什么？', '数字员工', '定时任务', '你能做什么？']
-        : turn?.chat ? ['展开讲讲', '说简单点', '哪些会话在工作'] : turn?.answer.focus === 'clarify'
-        ? [currentScope === 'task' ? '验收结果' : currentScope === 'overview' ? '哪些会话在工作' : '整个会话进度', '要我处理什么']
-        : turn ? ['为什么？', '不是这个', '要我做什么？'] : ['现在怎么样？', '要我做什么？']
-    if (scope.kind === 'overview' && !receipt) {
-        if (currentScope !== 'overview') prompts.push('回到会话列表')
-        if (currentScope === 'overview' || currentScope === 'task') prompts.push('任务列表')
-    }
-    const question = turn?.question || transcript
-
+    const submitting = stage === 'submitting'
+    const result = busy && !speaking ? undefined : turn
+    const proposing = Boolean(result?.receipt?.confirmation)
+    const expanded = !!result && (proposing || (details?.turn === result ? details.open : result.answer.expand))
     const Title = standalone ? 'h1' : DialogTitle
     const Description = standalone ? 'p' : DialogDescription
-    const evidence = turn?.answer.evidence ?? []
+    const pending = stage === 'transcribing' || stage === 'checking' || stage === 'chatting'
+    const status = armed ? 'armed' : listening ? 'listening' : stage === 'starting' ? 'starting' : undefined
+    const action = submitting ? 'submitting' : listening ? 'finish' : speaking ? 'interrupt' : busy ? 'cancel' : 'start'
+
+    function back() {
+        if (settings) setSettings(false)
+        else if (expanded && result && !proposing) setDetails({ turn: result, open: false })
+        else if (typing && !proposing) setTyping(false)
+        else return false
+        return true
+    }
+
     const content = (
         <>
-            <div className="flex items-center justify-between gap-2">
-                <Title className="min-w-0 truncate text-headline">{t('companion.name')} · {subject}</Title>
+            <div className="flex shrink-0 items-center justify-between gap-2">
                 <IconButton label={t('companion.close')} onClick={close}><CloseIcon className="h-5 w-5" /></IconButton>
+                <Title className="text-center text-headline font-medium">
+                    {settings ? t('companion.settings') : t('companion.name')}
+                    {!settings && scope.kind !== 'overview' ? ' · ' + t('companion.' + scope.kind) : null}
+                </Title>
+                {settings ? <Button variant="ghost" className="px-2" onClick={() => setSettings(false)}>{t('companion.done')}</Button> :
+                    <IconButton label={t('companion.settings')} disabled={proposing || (busy && !speaking)} onClick={() => {
+                        if (speaking) stop()
+                        setSettings(true)
+                    }}>
+                        <MoreHorizontalIcon className="h-6 w-6" />
+                    </IconButton>}
             </div>
             <Description className="sr-only">{t('companion.privacy')}</Description>
-            <div className="flex shrink-0 grow flex-col items-center justify-center gap-1">
-                <H01 mode={mode} level={level} large={standalone && !receipt} compact={Boolean(receipt && expanded)} />
-                <div role="status" className="text-footnote text-[var(--social-fg-muted)]">
-                    {t(armed ? 'companion.armed' : speaking && !voicing ? 'companion.preparing' :
-                        !busy && turn?.chat ? 'companion.modelOnly' : !busy && receipt?.outcome === 'verified' ? 'companion.source.checked' :
-                        !busy && receipt ? 'companion.source.' + receipt.via : !busy && turn?.checked ? 'companion.source.work' :
-                        !busy && !readAloud ? 'companion.muted' : 'companion.' + stage)}
+            {settings ? (
+                <div className="space-y-4 px-2 text-body">
+                    <div>
+                        <div className="flex min-h-12 items-center justify-between gap-3">{t('companion.speak')}
+                            <Switch ariaLabel={t('companion.speak')} checked={readAloud} onCheckedChange={v => room.setSound(v)} />
+                        </div>
+                        <div className="flex min-h-12 items-center justify-between gap-3">{t('companion.loop')}
+                            <Switch ariaLabel={t('companion.loop')} checked={loop} disabled={!readAloud} onCheckedChange={v => room.setLoop(v)} />
+                        </div>
+                        {loop ? <div className="flex min-h-12 items-center justify-between gap-3">{t('companion.barge')}
+                            <Switch ariaLabel={t('companion.barge')} checked={barge} onCheckedChange={v => room.setBarge(v)} />
+                        </div> : null}
+                    </div>
+                    <div className="space-y-2 text-footnote text-[var(--social-fg-muted)]">
+                        {loop ? <p>{t('companion.continuous')}</p> : null}
+                        {barge ? <p>{t('companion.bargeTip')}</p> : null}
+                        <p>{t('companion.privacy')}</p>
+                    </div>
                 </div>
-                {standalone && !turn && !issue && !busy ? (
-                    <span className="text-caption text-[var(--social-fg-muted)]">{t('companion.face.tip')}</span>
-                ) : null}
-            </div>
-            {question ? <div className="break-words text-right text-body text-[var(--social-fg-muted)]">{question}</div> : null}
-            {turn ? (
-                <div className="flex items-start gap-2">
-                    <p aria-live="polite" className="min-w-0 flex-1 break-words text-headline leading-7">{turn.answer.text}</p>
-                    <IconButton label={speaking ? t('companion.stop') : t('companion.play')} disabled={busy && !speaking}
-                        onClick={() => speaking ? stop() : void run(undefined, turn)}>
-                        {speaking ? <StopSquareIcon className="h-5 w-5" /> : <SpeakerIcon className="h-5 w-5" />}
-                    </IconButton>
-                </div>
-            ) : null}
-            {issue ? <StatusText tone="caution" className="text-footnote">{t('companion.' + issue)}</StatusText> : null}
-            {receipt ? <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-x-2 text-footnote text-[var(--social-fg-muted)]">
-                    <span data-outcome={receipt.outcome}>{t(receipt.source === 'Mate' && receipt.outcome === 'read' ? 'companion.mateRead' : 'companion.outcome.' + receipt.outcome)} · {new Date(receipt.at).toLocaleTimeString()}</span>
-                    {evidence.length > 0 && !proposing ? <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>
-                        {t(expanded ? 'companion.hide' : 'companion.show')}
-                    </Button> : null}
-                </div>
-                {evidence.length && (expanded || proposing) ? (
-                    <ol className={'space-y-2 rounded-tile bg-[var(--social-muted)] p-3' + (proposing ? '' : ' max-h-48 overflow-y-auto')}>
-                        {evidence.map((row, i) => <li key={row.key} className={'break-words text-body' + (row.evidence.length < 22 && row.label.length < 18 ? ' flex flex-wrap justify-between gap-x-2' : '')}>
-                            <div className="font-medium">{receipt.outcome === 'read' ? (i + 1) + '. ' : ''}{row.label}</div>
-                            <div className="text-footnote text-[var(--social-fg-muted)]">{row.evidence}</div>
-                        </li>)}
-                    </ol>
-                ) : null}
-            </div> : null}
-            {proposing ? (
-                <div className="flex gap-2">
-                    <Button variant="secondary" className="flex-1" onClick={() => void room.decide('cancel')}>{t('companion.decline')}</Button>
-                    <Button className="flex-1" onClick={() => void room.decide('apply')}>{t('companion.apply')}</Button>
-                </div>
-            ) : <div className="flex shrink-0 gap-2">
-                <Button className="flex-1" variant="default" disabled={stage === 'submitting'}
-                    onClick={() => listening ? room.finishSpeaking() : busy && !speaking ? stop() : void run()}>
-                    {listening || (busy && !speaking) ? <StopSquareIcon className="h-5 w-5" /> : <MicIcon className="h-5 w-5" />}
-                    {t(stage === 'submitting' ? 'companion.submitting' : listening ? 'companion.finish' : speaking ? 'companion.interrupt' : busy ? 'companion.cancel' : 'companion.start')}
-                </Button>
-                {listening ? <Button variant="ghost" onClick={stop}>{t('companion.cancel')}</Button> : null}
-            </div>}
-            <div className="flex shrink-0 flex-wrap items-center justify-around gap-x-3 gap-y-1 text-footnote">
-                <div className="flex items-center gap-2">{t('companion.speak')}
-                    <Switch ariaLabel={t('companion.speak')} checked={readAloud} onCheckedChange={v => room.setSound(v)} />
-                </div>
-                <div className="flex items-center gap-2">{t('companion.loop')}
-                    <Switch ariaLabel={t('companion.loop')} checked={loop} disabled={!readAloud}
-                        onCheckedChange={v => room.setLoop(v)} />
-                </div>
-                {loop && !proposing ? <div className="flex items-center gap-2">{t('companion.barge')}
-                    <Switch ariaLabel={t('companion.barge')} checked={barge} onCheckedChange={v => room.setBarge(v)} />
-                </div> : null}
-            </div>
-            {!proposing ? <div className="flex flex-wrap justify-center gap-x-2 gap-y-3 py-1.5">
-                {prompts.map(q => <Chip key={q} disabled={busy && !speaking} onClick={() => void run(q)}>{q}</Chip>)}
-            </div> : null}
-            <form className="flex items-center gap-2" onSubmit={e => {
-                e.stopPropagation()
-                e.preventDefault()
-                if (!draft.trim() || stage === 'submitting') return
-                void run(draft)
-                setDraft('')
-            }}>
-                <TextField wrapperClassName="flex-1" variant="pill" value={draft} autoComplete="off" maxLength={200}
-                    onChange={e => setDraft(e.target.value)} aria-label={t('companion.type')} placeholder={t('companion.type')} />
-                <Button type="submit" disabled={!draft.trim() || stage === 'submitting'} variant="ghost">{t('companion.ask')}</Button>
-            </form>
-            <p className="text-caption text-[var(--social-fg-muted)]">{t(proposing ? 'companion.expiry' : barge ? 'companion.bargeTip' : loop ? 'companion.continuous' : 'companion.privacy')}</p>
-            {!receipt && turn?.checked && turn.answer.evidence.length ? (
-                <div className="border-t border-[var(--social-divider)]">
-                    <Button variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                        {t(expanded ? 'companion.hide' : 'companion.show')} · {new Date(turn.checked).toLocaleTimeString()}
-                    </Button>
-                    {expanded ? <ol className="space-y-3">
-                        {turn.answer.evidence.map((fact, i) => (
-                            <li key={fact.key} className="break-words text-body">
-                                {fact.target ? (
-                                    <Button variant="ghost" className="h-auto min-h-11 w-full justify-start whitespace-normal px-0 text-left"
-                                        disabled={busy && !speaking} onClick={() => void run('第' + (i + 1) + '项')}>
-                                        {i + 1}. {fact.label}
-                                    </Button>
-                                ) : <span>{i + 1}. {fact.label}</span>}
-                                <div className="text-footnote text-[var(--social-fg-muted)]">{fact.evidence}</div>
-                            </li>
-                        ))}
-                    </ol> : null}
-                </div>
-            ) : null}
+            ) : (
+                <>
+                    <div className="flex shrink-0 grow flex-col items-center justify-center gap-3">
+                        <H01 mode={mode} level={level} large={standalone && !typing} compact={expanded} />
+                        <div role="status" className="text-center text-body text-[var(--social-fg-muted)] empty:hidden">
+                            {status ? t('companion.' + status) : pending ? <WaitCue /> : null}
+                        </div>
+                        {result ? (
+                            <>
+                                <p aria-live="polite" className={'w-full whitespace-pre-line text-balance break-words text-center ' + (proposing ? 'text-headline' : 'text-title')}>
+                                    {result.answer.text}
+                                </p>
+                                <div className="flex items-center justify-center gap-1 empty:hidden">
+                                    {!proposing ? (
+                                        <Button variant="ghost" aria-expanded={expanded} onClick={() => setDetails({ turn: result, open: !expanded })}>
+                                            {t(expanded ? 'companion.hide' : result.receipt?.outcome === 'draft' ? 'companion.showDraft'
+                                                : result.checked ? 'companion.show' : 'companion.details')}
+                                            <ChevronDownIcon className={expanded ? 'h-4 w-4 rotate-180' : 'h-4 w-4'} />
+                                        </Button>
+                                    ) : null}
+                                    {!proposing || speaking ? (
+                                        <IconButton label={speaking ? t('companion.stop') : t('companion.play')}
+                                            onClick={() => speaking ? stop() : void run(undefined, result)}>
+                                            {speaking ? <StopSquareIcon className="h-5 w-5" /> : <SpeakerIcon className="h-5 w-5" />}
+                                        </IconButton>
+                                    ) : null}
+                                </div>
+                                {expanded ? <Details turn={result} title={title} select={i => void run('第' + (i + 1) + '项')} /> : null}
+                            </>
+                        ) : pending && transcript ? <p className="w-full break-words text-center text-body">{transcript}</p> : null}
+                        {issue ? <StatusText tone="caution" className="text-center text-body">{t('companion.' + issue)}</StatusText> : null}
+                    </div>
+                    {proposing ? (
+                        <div className="shrink-0 space-y-3">
+                            <p className="text-center text-footnote text-[var(--social-fg-muted)]">{t('companion.expiry')}</p>
+                            <div className="flex flex-wrap gap-2">
+                                <Button variant="secondary" className="grow" onClick={() => void room.decide('cancel')}>{t('companion.decline')}</Button>
+                                <Button className="grow" onClick={() => void room.decide('apply')}>{t('companion.apply')}</Button>
+                            </div>
+                        </div>
+                    ) : typing && (!busy || speaking) ? (
+                        <form className="flex shrink-0 items-center gap-2" onSubmit={e => {
+                            e.stopPropagation()
+                            e.preventDefault()
+                            if (!draft.trim()) return
+                            void run(draft)
+                            setDraft('')
+                        }}>
+                            <IconButton label={t('companion.voice')} onClick={() => { stop(); setTyping(false) }}>
+                                <MicIcon className="h-5 w-5" />
+                            </IconButton>
+                            <TextField ref={field} wrapperClassName="min-w-0 flex-1" variant="pill" value={draft} autoComplete="off" maxLength={200}
+                                onChange={e => setDraft(e.target.value)} aria-label={t('companion.type')} placeholder={t('companion.type')} />
+                            <IconButton type="submit" label={t('companion.ask')} disabled={!draft.trim()} variant="filled">
+                                <SendArrowIcon className="h-5 w-5" />
+                            </IconButton>
+                        </form>
+                    ) : (
+                        <div className="flex min-h-24 shrink-0 flex-col items-center gap-1">
+                            <Button size="lg" className="min-w-44" disabled={submitting}
+                                onClick={() => listening ? room.finishSpeaking() : busy && !speaking ? stop() : void run()}>
+                                {busy && !speaking ? <StopSquareIcon className="h-5 w-5" /> : <MicIcon className="h-5 w-5" />}
+                                {t('companion.' + action)}
+                            </Button>
+                            {listening ? <Button variant="ghost" onClick={stop}>{t('companion.cancel')}</Button>
+                                : !busy || speaking ? <Button variant="ghost" onClick={() => { stop(); setTyping(true) }}>
+                                    <ChatBubbleIcon className="h-4 w-4" />{t('companion.keyboard')}
+                                </Button> : null}
+                        </div>
+                    )}
+                </>
+            )}
         </>
     )
     if (standalone) {
         return (
-            <main className="flex h-full flex-col overflow-y-auto bg-[var(--social-canvas)] sm:p-6">
-                <div className={'mx-auto flex w-full max-w-md shrink-0 flex-col bg-[var(--social-surface)] px-5 pt-[max(16px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] max-sm:min-h-full sm:my-auto sm:rounded-container sm:shadow-[var(--shadow-card)] ' + (receipt ? 'gap-3' : 'gap-4')}>
+            <main className="h-full overflow-y-auto bg-[var(--social-surface)]" onKeyDown={e => {
+                if (e.key === 'Escape' && back()) e.stopPropagation()
+            }}>
+                <div className="mx-auto flex min-h-full w-full max-w-lg flex-col gap-4 px-5 pt-[max(12px,env(safe-area-inset-top))] pb-[max(28px,env(safe-area-inset-bottom))]">
                     {content}
                 </div>
             </main>
@@ -210,8 +222,56 @@ export function VoiceRoom({ api, scope, title, close, standalone }: {
     }
     return (
         <DialogContent className="flex max-h-[90dvh] max-w-md flex-col gap-3 overflow-y-auto p-5"
-            onOpenAutoFocus={e => e.preventDefault()} onKeyDown={e => e.stopPropagation()}>
+            onOpenAutoFocus={e => e.preventDefault()} onKeyDown={e => e.stopPropagation()}
+            onEscapeKeyDown={e => { if (back()) e.preventDefault() }}>
             {content}
         </DialogContent>
+    )
+}
+
+/** One quiet cue per slow turn, shared by transcription, planning and lookup. */
+function WaitCue() {
+    const { t } = useTranslation()
+    const [show, setShow] = useState(false)
+    useEffect(() => {
+        const timer = setTimeout(() => setShow(true), 900)
+        return () => clearTimeout(timer)
+    }, [])
+    return show ? t('companion.wait') : null
+}
+
+function Details({ turn, title, select }: { turn: Turn; title?: string; select: (index: number) => void }) {
+    const { t } = useTranslation()
+    const { receipt, checked, subject, answer } = turn
+    const at = receipt?.at ?? checked
+    const source = receipt ? t(receipt.source === 'Mate' && receipt.outcome === 'read' ? 'companion.mateRead' : 'companion.outcome.' + receipt.outcome)
+        : turn.chat ? t('companion.modelOnly') : checked ? t('companion.source.work') : undefined
+    return (
+        <div className="w-full space-y-2 break-words rounded-tile bg-[var(--social-muted)] p-3 text-footnote text-[var(--social-fg-muted)]">
+            <p>{turn.question}</p>
+            {source ? <p data-outcome={receipt?.outcome}>
+                {checked && (subject || title) ? (subject || title) + ' · ' : null}
+                {source}{at ? ' · ' + new Date(at).toLocaleTimeString() : null}
+            </p> : null}
+            {answer.evidence.length ? (
+                <ol className={receipt?.confirmation ? 'space-y-2' : 'max-h-48 space-y-2 overflow-y-auto'}>
+                    {answer.evidence.map((fact, i) => (
+                        <li key={fact.key} className={fact.target ? undefined : 'flex flex-wrap items-baseline justify-between gap-x-3'}>
+                            {fact.target ? (
+                                <Button variant="ghost" className="h-auto min-h-11 w-full justify-start whitespace-normal px-0 text-left"
+                                    onClick={() => select(i)}>
+                                    {i + 1}. {fact.label}
+                                </Button>
+                            ) : (
+                                <div className="text-body font-medium text-[var(--social-fg)]">
+                                    {!receipt || receipt.outcome === 'read' ? (i + 1) + '. ' : ''}{fact.label}
+                                </div>
+                            )}
+                            <div>{fact.evidence}</div>
+                        </li>
+                    ))}
+                </ol>
+            ) : null}
+        </div>
     )
 }
