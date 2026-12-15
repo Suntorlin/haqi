@@ -24,6 +24,7 @@ bun --no-env-file scripts/companion-preview/serve.ts
 | VOICE_SPEECH_HELPER | 可选，macOS 常驻语音合成程序的绝对路径 |
 | VOICE_ASR_PYTHON | 可选，装有 mlx-audio 和 NumPy 的 Python 绝对路径，配套下一项 |
 | VOICE_ASR_MODEL | 已下载的本机语音识别模型目录绝对路径，需包含 model.safetensors |
+| VOICE_BRAIN_EMPLOYEE | 可选，当大脑的 HAQI 数字员工 ID。同时有试音密钥时，个人页出现「连上 HAQI 大脑」 |
 
 可在 Mac 上运行以下命令。常驻程序通过私有管道接收一句话，在内存生成音频，不访问麦克风或扬声器。打断请求时结束当前进程，下一次重新启动。未配置或合成失败时回退到系统 `say`。
 
@@ -64,6 +65,8 @@ swiftc -O scripts/companion-preview/speech.swift -o "$VOICE_SPEECH_HELPER"
 识别到工作问题后，浏览器关闭云端连接，保留原麦克风，用个人页的只读权限查询。后续对话和刷新都留在本机。试音凭证不能查询工作区。Google 不能触发工作操作，也拿不到查询结果。若本机转写服务不可用，不会转发未识别的音频。
 
 **独立直连试音** `/share/voice/live?mode=realtime` 有单独的同意说明。用户明确授权后，浏览器在讲话期间向 Google 发送语音，停顿 500 毫秒就收句。它不做本机判断。不要在此入口说工作或隐私内容。它没有工作接口，不能自动切换。「转到 HAQI」会挂断、关麦并打开本机入口，需要重新点开始。此入口与其他试音共用限额和绝对截止时间。
+
+**大脑房间** `/share/voice/live?mode=brain` 只给本人个人区。Gemini 当小脑，边说边听；工作问题由 Gemini 调用 `ask_haqi`，预览服务转给 VOICE_BRAIN_EMPLOYEE 的主会话，结论再交回 Gemini 念出来。Google 会收到用户原声和大脑写的「小哈说」一句话，不会收到大脑的依据和工作记录。练习区和试音凭证都不能用这个房间。大脑在本机用 `scripts/companion-brain/hub.ts` 读 HAQI，写只允许给在线会话发一句问题。
 
 只有核实 HAQI 与 Mate 确实共用同一个认证工作区时，才设置 `VOICE_MATE_SAME_HUB=1`。该配置只影响来源说明。小哈回答连接问题前会重新查会话状态，不会跨站转发用户凭据。
 

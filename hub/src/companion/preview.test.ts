@@ -3,8 +3,9 @@ import { chmod, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateKeyPair, SignJWT } from 'jose'
-import { type companionLiveGrant, companionRealtimeSetup, companionTrialSetup } from '@hapi/protocol'
+import { type companionLiveGrant, companionBrainSetup, companionRealtimeSetup, companionTrialSetup } from '@hapi/protocol'
 import { createPreview, filterPreviewRead, previewLogin, readVoiceTrial } from './preview'
+import { BrainDesk } from './brain'
 
 const origin = 'https://haqi.example.com'
 const example = '/api/voice/room'
@@ -39,8 +40,10 @@ describe('companion preview boundary', () => {
         }
         let available = true
         const serve = createPreview({
-            origin, site: '.', socket: '', personal, practice: async () => Response.json({}), login: async req =>
+            origin, site: '.', socket: '', personal, login: async req =>
                 req.headers.has('denied') ? undefined : 'verified',
+            // The practice room transcribes on its own Hub, never on the personal one.
+            practice: async path => Response.json(path.startsWith('/api/voice/transcribe') ? { text: 'practice' } : {}),
             trial: { key: 'private-example', expires: Date.now() + 180_000 },
             dictation: {
                 warm() { calls.push('warm') },
@@ -63,11 +66,11 @@ describe('companion preview boundary', () => {
         expect(calls).toEqual([])
         expect((await serve(request('/api/voice/dictation'))).status).toBe(200)
         expect(await (await ask('personal')).json()).toEqual({ text: 'quick' })
-        expect(await (await ask('lab')).json()).toEqual({ text: 'fallback' })
+        expect(await (await ask('lab')).json()).toEqual({ text: 'practice' })
         expect(await (await ask('personal', { 'content-type': 'audio/webm' })).json()).toEqual({ text: 'fallback' })
         available = false
         expect(await (await ask('personal')).json()).toEqual({ text: 'fallback' })
-        expect(calls).toEqual(['warm', 'hub', 'hear', 'hub', 'hub', 'hear', 'hub'])
+        expect(calls).toEqual(['warm', 'hub', 'hear', 'hub', 'hear', 'hub'])
     })
     it('serves the fresh voice entry on network-only URLs without opening a public workspace', async () => {
         const site = await mkdtemp(join(tmpdir(), 'voice-test-'))
@@ -220,5 +223,49 @@ describe('companion preview boundary', () => {
             tasks: [{ id: 'x', name: 'work', status: 'active', guide: { state: 'ready' }, files: ['private'] }]
         })
         expect(JSON.stringify(data)).not.toContain('private')
+    })
+
+    it('opens the brain only to the owner\'s personal room, with a MINIMAL tool grant', async () => {
+        const woke: string[] = []
+        const desk = new BrainDesk({
+            wake: async text => { woke.push(text); return { sessionId: 's1' } },
+            messages: async () => []
+        })
+        const trial = { key: 'private-example', expires: Date.now() + 180_000 }
+        const serve = createPreview({ origin, site: '.', socket: '', personal: async () => Response.json({}), practice: async () => Response.json({}),
+            login: async r => r.headers.has('denied') ? undefined : 'user', trial, brain: desk })
+        const callId = '00000000-0000-4000-8000-000000000001'
+        const ask = (mode: string, extra: Record<string, string> = {}) =>
+            serve(request('/api/voice/brain', { question: '有什么等我处理', callId }, extra, mode))
+        expect((await ask('personal', { denied: 'yes' })).status).toBe(401)
+        expect((await ask('trial')).status).toBe(403)
+        expect((await ask('lab')).status).toBe(403)
+        expect((await serve(request('/api/voice/brain', { question: '', callId }))).status).toBe(400)
+        expect(await (await serve(request(example))).json()).toEqual({ practice: true, trial: true, brain: true })
+        expect(await (await serve(request(example, undefined, {}, 'lab'))).json()).toEqual({ practice: true, trial: false, brain: false })
+        const asked = await (await ask('personal')).json() as { id: string; version: number }
+        expect(woke[0]).toContain(`rid=${asked.id}]`)
+        const read = await serve(request(`/api/voice/brain/${asked.id}?since=0&wait=0`))
+        expect(await read.json()).toMatchObject({ id: asked.id })
+        expect((await serve(request(`/api/voice/brain/${asked.id}`, undefined, {}, 'lab'))).status).toBe(403)
+        const cancel = await serve(new Request(origin + `/api/voice/brain/${asked.id}`, {
+            method: 'DELETE', headers: { authorization: 'Bearer voice-personal', origin }
+        }))
+        expect(await cancel.json()).toMatchObject({ status: 'cancelled' })
+        expect((await serve(request('/api/voice/brain/end', { callId }))).status).toBe(200)
+        const saved = globalThis.fetch
+        const grants: Request[] = []
+        try {
+            globalThis.fetch = (async (url: string, init: RequestInit) => {
+                grants.push(new Request(url, init))
+                return Response.json({ name: 'auth_tokens/example' })
+            }) as typeof fetch
+            const token = (mode: string) => serve(request('/api/voice/live-token', {}, { 'x-companion-room': 'brain' }, mode))
+            expect((await token('trial')).status).toBe(403)
+            expect((await token('lab')).status).toBe(403)
+            expect((await token('personal')).status).toBe(200)
+            const grant = await grants[0].json() as ReturnType<typeof companionLiveGrant>
+            expect(grant.bidiGenerateContentSetup).toEqual(companionBrainSetup)
+        } finally { globalThis.fetch = saved }
     })
 })

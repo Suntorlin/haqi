@@ -3,6 +3,7 @@ import { createPreview, previewHub, previewLogin, readVoiceTrial } from '../../h
 import { macSpeaker } from './speech'
 import { localDictation } from './dictation'
 import { primeVoiceModel } from '../../hub/src/web/routes/companionChat'
+import { BrainDesk, hubBrainPort } from '../../hub/src/companion/brain'
 
 /** Private sidecar. No identity, API keys or hostnames are built into the site. */
 function need(key: string) {
@@ -27,16 +28,20 @@ if (!await Bun.file(join(site, 'companion.html')).exists()) throw Error('Missing
 if (test && process.env.VOICE_GEMINI_TRIAL_FILE) throw Error('Trial requires owner-only access')
 
 const socket = need('HAQI_COMPANION_SOCKET')
+const personalHub = previewHub(personal, async () => {
+    const settings = await Bun.file(credential).json()
+    if (typeof settings.cliApiToken !== 'string' || !settings.cliApiToken) throw Error('Sign in first')
+    return settings.cliApiToken
+})
+// Optional: the HAQI employee whose main session is 小哈's brain. Without it the brain room stays off.
+const brainEmployee = process.env.VOICE_BRAIN_EMPLOYEE
 const proxy = createPreview({
     origin, site,
     mateSharesHub: process.env.VOICE_MATE_SAME_HUB === '1',
     socket,
     login: previewLogin(need('VOICE_ACCESS_ISSUER'), need('VOICE_ACCESS_AUDIENCE'), need('VOICE_OWNER'), test),
-    personal: previewHub(personal, async () => {
-        const settings = await Bun.file(credential).json()
-        if (typeof settings.cliApiToken !== 'string' || !settings.cliApiToken) throw Error('Sign in first')
-        return settings.cliApiToken
-    }),
+    personal: personalHub,
+    brain: brainEmployee ? new BrainDesk(hubBrainPort(brainEmployee, personalHub)) : undefined,
     practice: lab ? previewHub(lab, async () => (await Bun.file(need('VOICE_LAB_SECRET')).text()).trim()) : undefined,
     speak: process.platform === 'darwin' ? macSpeaker(process.env.VOICE_SPEECH_HELPER) : undefined,
     dictation: process.platform === 'darwin' ? localDictation(process.env.VOICE_ASR_PYTHON, process.env.VOICE_ASR_MODEL) : undefined,

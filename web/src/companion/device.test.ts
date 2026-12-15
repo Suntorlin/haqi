@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Embodiment, type DeviceFrame, type MotionReceipt, type Motion } from './device'
+import { Embodiment, fanout, pairDevice, type DeviceFrame, type MotionReceipt, type Motion } from './device'
 
 describe('embodied output', () => {
     it('projects only expiring display cues and discards stale turns', () => {
@@ -12,7 +12,7 @@ describe('embodied output', () => {
             [7, 1, 'listening', 1], [8, 2, 'thinking', 0]
         ])
         expect(frames[0].epoch).toBe(frames[1].epoch)
-        expect(Object.keys(frames[0]).sort()).toEqual(['epoch', 'expiresAt', 'level', 'mode', 'seq', 'turn'])
+        expect(Object.keys(frames[0]).sort()).toEqual(['epoch', 'expiresAt', 'level', 'mode', 'seq', 'turn', 'waiting'])
         expect(frames[0].expiresAt).toBeGreaterThan(Date.now())
     })
 
@@ -50,5 +50,67 @@ describe('embodied output', () => {
         const stopped = run(5)
         controller.abort()
         expect(await stopped).toBe('unknown')
+    })
+})
+
+describe('paired device over a transport', () => {
+    function pipe() {
+        let toHost: ((m: unknown) => void) | undefined
+        const sent: unknown[] = []
+        const transport = {
+            send: (m: unknown) => { sent.push(m) },
+            listen: (receive: (m: unknown) => void) => { toHost = receive; return () => { toHost = undefined } },
+            close: vi.fn()
+        }
+        return { transport, sent, device: (m: unknown) => toHost?.(m) }
+    }
+    const hello = {
+        type: 'hello', v: 1, deviceId: 'doll-1', model: 'StackChan',
+        capabilities: { gestures: ['nod', 'look'], speaker: true, microphone: false, buttons: ['talk'] }
+    }
+
+    it('waits for hello, offers only reported gestures, sends frames and matches receipts by seq', async () => {
+        const { transport, sent, device } = pipe()
+        const buttons: string[] = []
+        const pairing = pairDevice(transport, { signal: new AbortController().signal, onButton: b => buttons.push(b) })
+        device({ type: 'hello', v: 1, deviceId: 'x' }) // malformed: ignored
+        device(hello)
+        const { port } = await pairing
+        expect(port.arm?.gestures).toEqual(['nod'])
+        const body = new Embodiment(port)
+        body.project(3, 'thinking', 0, 2)
+        expect(sent[0]).toMatchObject({ type: 'frame', v: 1, mode: 'thinking', waiting: 2, turn: 3 })
+        const pending = body.gesture(3, 'nod', new AbortController().signal)
+        const motion = sent.at(-1) as Motion
+        expect(motion).toMatchObject({ type: 'motion', gesture: 'nod' })
+        device({ type: 'receipt', v: 1, epoch: motion.epoch, turn: 3, seq: motion.seq, state: 'finished' })
+        expect(await pending).toBe('finished')
+        device({ type: 'button', v: 1, name: 'talk' })
+        device({ type: 'button', v: 1, name: 'mute' }) // not in its capabilities
+        expect(buttons).toEqual(['talk'])
+    })
+
+    it('fails when the device never says hello, and closes the transport', async () => {
+        const { transport } = pipe()
+        await expect(pairDevice(transport, { signal: new AbortController().signal, helloMs: 10 })).rejects.toThrow('No device hello')
+        expect(transport.close).toHaveBeenCalled()
+    })
+
+    it('thins level-only frames but always sends a mode change', async () => {
+        const { transport, sent, device } = pipe()
+        const pairing = pairDevice(transport, { signal: new AbortController().signal })
+        device(hello)
+        const { port } = await pairing
+        const body = new Embodiment(port)
+        for (let i = 0; i < 5; i++) body.project(1, 'listening', i / 10)
+        body.project(1, 'speaking', 0)
+        expect(sent.map(m => (m as DeviceFrame).mode)).toEqual(['listening', 'speaking'])
+    })
+
+    it('fanout keeps showing on the other outputs when one breaks', () => {
+        const good = vi.fn()
+        const port = fanout({ show: () => { throw Error('unplugged') } }, { show: good })
+        new Embodiment(port).project(1, 'idle', 0)
+        expect(good).toHaveBeenCalledOnce()
     })
 })

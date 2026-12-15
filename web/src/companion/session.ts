@@ -5,6 +5,7 @@ import { arithmeticReply, converse, explainSource, FRESH_MS, normalizeSpeech, pr
 import { readWork, type ReadPort } from './haqi'
 import { Embodiment, type DevicePort, type Mode } from './device'
 import { VoiceCall, type CallOptions } from './call'
+import type { BrainProgress, Mark } from './cerebellum'
 
 export type VoicePort = ReadPort & Pick<ApiClient, 'getDictationStatus' | 'transcribeAudio' | 'askCompanion' | 'resolveCompanion'>
 export type MediaPort = {
@@ -27,6 +28,8 @@ type State = {
     barge: boolean
     armed: boolean
     readAloud: boolean
+    /** 大脑房间：还在等 HAQI 回复的问题。 */
+    brain?: BrainProgress[]
 }
 const initial: State = { stage: 'idle', mode: 'idle', voicing: false, level: 0, transcript: '', loop: false, barge: false, armed: false, readAloud: true }
 const browser: MediaPort = { capture, speak, visible: () => !document.hidden }
@@ -46,6 +49,8 @@ export class CompanionSession {
     private lastChat = 0
     private spokenProposal = false
     private expiry?: ReturnType<typeof setTimeout>
+    /** The caller made a sound while a lookup was in flight. */
+    private overlap = false
     private deadline?: ReturnType<typeof setTimeout>
     private call?: VoiceCall
     private lastVolume = 0
@@ -70,7 +75,7 @@ export class CompanionSession {
         const { stage, level, issue, voicing, calling } = this.state
         const mode = stage === 'listening' || (calling && stage === 'idle') ? 'listening' : voicing ? 'speaking'
             : stage !== 'idle' ? 'thinking' : issue ? 'unavailable' : 'idle'
-        this.body.project(this.serial, mode, level)
+        this.body.project(this.serial, mode, level, this.state.brain?.length ?? 0)
         for (const listener of this.listeners) listener()
     }
 
@@ -98,6 +103,7 @@ export class CompanionSession {
     }
 
     interrupt = () => {
+        this.overlap = false
         this.serial++
         clearTimeout(this.deadline)
         this.current?.abort()
@@ -122,7 +128,7 @@ export class CompanionSession {
         this.call = undefined
         old?.close()
         this.interrupt()
-        if (this.state.calling) this.set({ calling: false })
+        if (this.state.calling || this.state.brain) this.set({ calling: false, brain: undefined })
     }
 
     quiet = () => {
@@ -147,7 +153,11 @@ export class CompanionSession {
         const failed = (issue: AudioProblem, fatal: boolean) => {
             if (!current()) return
             if (fatal) this.endCall()
-            else this.interrupt()
+            else if (this.overlap && this.current) {
+                // A cough or background voice while a lookup runs: keep waiting for that answer.
+                this.overlap = false
+                return
+            } else this.interrupt()
             this.set({ issue })
         }
         const call: VoiceCall = new VoiceCall(this.api, options, {
@@ -159,6 +169,13 @@ export class CompanionSession {
             },
             began: () => {
                 if (!current()) return
+                // Sound alone only stops playback. A lookup in flight keeps running until a new
+                // sentence is committed (question → run → begin replaces it) or the sound turns out to be noise.
+                if (this.current && !this.state.voicing && this.state.stage !== 'speaking') {
+                    this.overlap = true
+                    this.set({ issue: undefined })
+                    return
+                }
                 this.interrupt()
                 this.set({ stage: 'listening', issue: undefined })
             },
@@ -168,6 +185,7 @@ export class CompanionSession {
                 if (current() && this.state.stage === 'listening') this.set({ transcript })
             },
             question: async words => {
+                this.overlap = false
                 if (current()) await this.run(undefined, undefined, undefined, words)
             },
             heard: transcript => {
@@ -178,7 +196,10 @@ export class CompanionSession {
                 this.set({ stage: finished ? 'idle' : 'speaking', voicing: !finished, transcript: '' })
                 if (text.trim()) this.show({ ...present(question, { text }), cloud: true })
             },
-            fault: failed
+            fault: failed,
+            brain: progress => { if (current()) this.set({ brain: progress.length ? progress : undefined }) },
+            // 只有测试页预先放了收集数组才记录。只记事件名和时间，不记内容。
+            mark: (what: Mark, at: number) => { (window as { __xiaohaMarks?: { mark: Mark; at: number }[] }).__xiaohaMarks?.push({ mark: what, at }) }
         })
         this.call = call
         try { await call.open() }
@@ -387,6 +408,8 @@ export class CompanionSession {
                 this.set({ turn: undefined, issue: 'stale' })
                 return
             }
+            // The user started talking while this lookup ran: show the answer, do not talk over them.
+            if (this.overlap && !replay) return
             if (replay || (typed === undefined && this.state.readAloud)) {
                 const interactive = !replay && Boolean(result.chat || result.checked &&
                     (!result.receipt || ['read', 'catalog', 'clarify'].includes(result.receipt.outcome)))

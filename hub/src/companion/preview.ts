@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
 import { z } from 'zod'
-import { companionLiveGrant, companionRealtimeSetup, companionTrialSetup } from '@hapi/protocol'
+import { companionBrainSetup, companionLiveGrant, companionRealtimeSetup, companionTrialSetup } from '@hapi/protocol'
 import { companionResponse } from '../web/routes/companionChat'
+import { consultInput, type BrainDesk } from './brain'
 import { idSchema, labelOf } from './workspace'
 
 type Login = (request: Request) => Promise<string | undefined>
@@ -19,6 +20,8 @@ type Config = {
     socket: string
     origin: string
     trial?: { key: string; expires: number }
+    /** 只给本人个人区：问 HAQI 里常驻的小哈员工会话。练习区和试音凭证都碰不到。 */
+    brain?: BrainDesk
     speak?: (text: string, signal: AbortSignal) => Promise<Uint8Array>
     dictation?: {
         warm: () => void
@@ -194,6 +197,51 @@ const entry = /^\/(?:share\/voice\/live|(?:share\/voice|companion)(?:\/lab)?)\/?
 export function createPreview(config: Config) {
     let speaking = 0
     const grants: number[] = []
+    // Every room shares one key, one rate limit and one absolute deadline.
+    async function liveToken(request: Request, trial: NonNullable<Config['trial']>,
+        setup: Parameters<typeof companionLiveGrant>[0], now: number) {
+        while (grants.length && grants[0] < now - 60000) grants.shift()
+        if (grants.length >= 3) return fail(429)
+        grants.push(now)
+        const grant = companionLiveGrant(setup, now)
+        grant.expireTime = new Date(Math.min(trial.expires, now + 600_000)).toISOString()
+        const result = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+            headers: { 'x-goog-api-key': trial.key, 'content-type': 'application/json' },
+            method: 'POST', redirect: 'error', signal: timeout(request, 8000),
+            body: JSON.stringify(grant)
+        })
+        if (!result.ok) return fail(result.status === 429 ? 429 : 502)
+        return json(z.object({ name: z.string().startsWith('auth_tokens/') }).parse(await result.json()))
+    }
+    // The brain room: only the verified owner, only the personal workspace.
+    async function brain(request: Request, path: string, query: URLSearchParams, who: string) {
+        const desk = config.brain
+        if (!desk) return fail(404)
+        const owner = 'personal:' + who
+        if (request.method === 'POST' && path === '/api/voice/brain') {
+            const parsed = consultInput.safeParse(await request.json().catch(() => null))
+            if (!parsed.success) return fail(400)
+            const asked = desk.ask(owner, parsed.data)
+            return asked === 'busy' ? fail(429) : json(asked)
+        }
+        if (request.method === 'POST' && path === '/api/voice/brain/end') {
+            const parsed = z.object({ callId: z.string().uuid() }).strict().safeParse(await request.json().catch(() => null))
+            if (!parsed.success) return fail(400)
+            desk.endCall(owner, parsed.data.callId)
+            return json({ ok: true })
+        }
+        const id = /^\/api\/voice\/brain\/([0-9a-f-]{36})$/.exec(path)?.[1]
+        if (!id) return fail(404)
+        if (request.method === 'DELETE') {
+            const view = desk.cancel(owner, id)
+            return view ? json(view) : fail(404)
+        }
+        if (request.method !== 'GET') return fail(405)
+        const since = Math.max(0, Number(query.get('since')) || 0)
+        const wait = Math.min(25_000, Math.max(0, Number(query.get('wait')) || 0))
+        const view = await desk.wait(owner, id, since, wait, request.signal)
+        return view ? json(view) : fail(404)
+    }
     async function api(request: Request, path: string, query: URLSearchParams) {
         if (request.headers.get('origin') && request.headers.get('origin') !== config.origin) return fail(403)
         if (request.headers.get('sec-fetch-site') === 'cross-site') return fail(403)
@@ -212,23 +260,20 @@ export function createPreview(config: Config) {
             if (get && path === '/api/voice/room') return json({ trial: true, practice: false })
             const room = request.headers.get('x-companion-room')
             if (!post || path !== '/api/voice/live-token' || (room !== 'trial' && room !== 'realtime')) return fail(403)
-            while (grants.length && grants[0] < now - 60000) grants.shift()
-            if (grants.length >= 3) return fail(429)
-            grants.push(now)
-            const grant = companionLiveGrant(room === 'realtime' ? companionRealtimeSetup : companionTrialSetup, now)
-            grant.expireTime = new Date(Math.min(trial.expires, now + 600_000)).toISOString()
-            const result = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
-                headers: { 'x-goog-api-key': trial.key, 'content-type': 'application/json' },
-                method: 'POST', redirect: 'error', signal: timeout(request, 8000),
-                body: JSON.stringify(grant)
-            })
-            if (!result.ok) return fail(result.status === 429 ? 429 : 502)
-            return json(z.object({ name: z.string().startsWith('auth_tokens/') }).parse(await result.json()))
+            return await liveToken(request, trial, room === 'realtime' ? companionRealtimeSetup : companionTrialSetup, now)
         }
         if (!lab && marker !== 'Bearer voice-personal') return fail(403)
         const work = lab ? config.practice : config.personal
         if (!work || (lab && work === config.personal)) return fail(403)
-        if (get && path === '/api/voice/room') return json({ practice: Boolean(config.practice), trial: !lab && Boolean(trial) })
+        if (get && path === '/api/voice/room') {
+            return json({ practice: Boolean(config.practice), trial: !lab && Boolean(trial), brain: !lab && Boolean(config.brain && trial) })
+        }
+        if (!lab && path.startsWith('/api/voice/brain')) return await brain(request, path, query, who)
+        if (!lab && post && path === '/api/voice/live-token' && request.headers.get('x-companion-room') === 'brain') {
+            // The brain room needs both the owner's workspace and the cloud voice.
+            if (!trial || !config.brain) return fail(410)
+            return await liveToken(request, trial, companionBrainSetup, now)
+        }
         if (post && path === '/api/voice/speech') {
             if (!config.speak) return fail(404)
             const parsed = speech.safeParse(await request.json().catch(() => null))
@@ -252,7 +297,7 @@ export function createPreview(config: Config) {
                 request.signal.throwIfAborted()
                 if (text !== undefined) return json({ text })
             }
-            const response = await config.personal(path + (post ? '?' + params : ''), {
+            const response = await work(path + (post ? '?' + params : ''), {
                 method: request.method,
                 body,
                 headers: { 'Content-Type': request.headers.get('content-type') ?? 'application/octet-stream' },
