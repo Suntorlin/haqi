@@ -27,11 +27,13 @@ export class VoiceCall {
     private gate?: SentenceGate
     private idle?: ReturnType<typeof setTimeout>
     private cloud?: GeminiConnection
-    private dial?: AbortController
+    private trial?: { dial: AbortController; ready: Promise<void>; used: boolean }
+    private turn = 0
     private localOnly = false
     private watch?: ReturnType<typeof setTimeout>
 
-    constructor(private api: VoicePort, readonly options: CallOptions, private events: CallEvents) {}
+    constructor(private api: Pick<VoicePort, 'getDictationStatus' | 'transcribeAudio'>,
+        readonly options: CallOptions, private events: CallEvents) {}
 
     private kicked = () => {
         clearTimeout(this.idle)
@@ -43,37 +45,58 @@ export class VoiceCall {
     useWorkspace() {
         if (this.options.engine !== 'trial' || this.localOnly) return
         this.localOnly = true
-        this.dial?.abort()
+        this.trial?.dial.abort()
+        this.trial = undefined
         this.cloud?.close()
         this.cloud = undefined
         this.channel?.silence()
         this.options.onWorkspace?.()
     }
 
+    // This handshake has no reference to microphone frames or transcripts. Its
+    // lifetime belongs to the call, not to the first sentence that waits for it.
+    private prepareTrial(channel: CallChannel, access: Extract<GeminiAccess, { engine: 'trial' }>) {
+        if (this.trial) return this.trial
+        const dial = new AbortController()
+        const signal = AbortSignal.any([this.controller.signal, dial.signal])
+        const timer = setTimeout(() => dial.abort(new AudioError('cloudFailed')), 15_000)
+        const ready = import('./gemini').then(async ({ connectGemini }) => {
+            signal.throwIfAborted()
+            const connection = await connectGemini(channel, {
+                ...this.events,
+                fault: (issue, fatal) => {
+                    if (signal.aborted) return
+                    if (trial.used) this.events.fault(issue, fatal)
+                    else dial.abort(new AudioError(issue))
+                }
+            }, signal, access)
+            signal.throwIfAborted()
+            this.cloud = connection
+        }).catch(error => {
+            // A failed warm-up must not end a local conversation. Surface the
+            // failure only if a cleared turn needs it; never retry the audio.
+            dial.abort(error instanceof AudioError ? error : new AudioError('cloudFailed'))
+        }).finally(() => clearTimeout(timer))
+        const trial = { dial, ready, used: false }
+        this.trial = trial
+        return trial
+    }
+
     private async trialReply(words: string, frames: readonly Int16Array[]) {
         if (!this.channel || this.localOnly || this.options.engine !== 'trial') return
         this.kicked()
         this.events.heard(words)
-        const dial = this.dial = new AbortController()
-        const signal = AbortSignal.any([this.controller.signal, dial.signal])
-        const timer = setTimeout(() => dial.abort(new AudioError('cloudFailed')), 15_000)
+        const turn = this.turn
+        const trial = this.prepareTrial(this.channel, this.options)
+        await trial.ready
+        if (turn !== this.turn || this.controller.signal.aborted || this.localOnly) return
         try {
-            // A work-only call never requests a grant or opens a Google connection.
-            if (!this.cloud) {
-                const { connectGemini } = await import('./gemini')
-                signal.throwIfAborted()
-                const connection = await connectGemini(this.channel, this.events, signal, this.options)
-                signal.throwIfAborted()
-                this.cloud = connection
-            }
+            trial.dial.signal.throwIfAborted()
+            if (!this.cloud) throw new AudioError('cloudFailed')
+            trial.used = true
             this.cloud.submitTrial(words, frames)
         } catch (error) {
-            if (!signal.aborted || signal.reason instanceof AudioError) {
-                this.events.fault(error instanceof AudioError ? error.issue : 'cloudFailed', true)
-            }
-        } finally {
-            clearTimeout(timer)
-            if (this.dial === dial) this.dial = undefined
+            this.events.fault(error instanceof AudioError ? error.issue : 'cloudFailed', true)
         }
     }
 
@@ -90,6 +113,8 @@ export class VoiceCall {
             const { connectGemini } = await import('./gemini')
             signal.throwIfAborted()
             this.cloud = await connectGemini(channel, this.events, signal, this.options)
+        } else if (this.options.engine === 'trial' && this.options.preconnect && !this.localOnly) {
+            this.prepareTrial(channel, this.options)
         }
         signal.throwIfAborted()
         const gate = this.gate = new SentenceGate({
@@ -154,7 +179,11 @@ export class VoiceCall {
     }
 
     mute() {
-        this.dial?.abort()
+        this.turn++
+        if (!this.cloud && this.options.engine === 'trial' && !this.options.preconnect) {
+            this.trial?.dial.abort()
+            this.trial = undefined
+        }
         this.cloud?.mute()
         this.channel?.silence()
     }

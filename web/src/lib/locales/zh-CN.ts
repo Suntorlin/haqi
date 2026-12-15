@@ -10,6 +10,7 @@ export default {
   'companion.trial': 'Gemini 4 试音',
   'companion.openTrial': '试试 Gemini 4 Live',
   'companion.trialConsent': '只说非敏感内容。闲聊语音会发给 Google，可能用于改进产品。问工作时会转到 HAQI 本机。',
+  'companion.trialEarlyConsent': '只说非敏感内容。点开始就连接 Google。本机识别后才发送闲聊语音，可能用于改进产品。工作问题转到 HAQI 本机。',
   'companion.trialNote': '小哈先在本机识别。识别到工作问题就断开 Gemini，后续对话留在本机。识别可能出错，说隐私内容前请先手动切到 HAQI。',
   'companion.toWorkspace': '转到 HAQI',
   'companion.trialExpired': '试音已到期。本机对话仍可用。',
