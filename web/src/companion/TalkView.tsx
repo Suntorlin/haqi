@@ -84,6 +84,8 @@ export function TalkBar({ view, setView, close, fold, watching, starting, toggle
     const { t } = useTranslation()
     return (
         <div className="xt shrink-0">
+            {/* The bar is in both faces, so it carries the panel's styles. */}
+            <style>{css}</style>
             {grabber}
             <div className="flex items-center justify-between px-2">
                 <button type="button" className="xt-hit" aria-label={t('companion.panel.close')} data-orb-close onClick={close}>
@@ -165,7 +167,6 @@ export function TalkView({ xiaoha, closed, mobile }: { xiaoha: Xiaoha; closed?: 
 
     return (
         <div className="xt flex min-h-0 flex-1 flex-col" data-orb-talk data-face={face}>
-            <style>{css}</style>
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 text-center">
                 <div className="xt-face xt-screen" data-face={face} role="img" aria-label={t('companion.panel.face.' + face)}>
                     <i className="xt-eye" /><i className="xt-eye" />
@@ -202,7 +203,7 @@ export function TalkView({ xiaoha, closed, mobile }: { xiaoha: Xiaoha; closed?: 
                             <KeyboardIcon />
                         </button>
                         <div className="xt-pill" data-face={face} role="status" data-orb-state>
-                            <i />{t(face === 'hearing' ? 'companion.panel.hearing' : 'companion.panel.standby')}
+                            <i />{t(s.stage === 'starting' || s.reconnecting ? 'companion.panel.connecting' : face === 'hearing' ? 'companion.panel.hearing' : 'companion.panel.standby')}
                         </div>
                         <button type="button" className="xt-hit xt-ring" aria-label={t('companion.hangup')} data-orb-hangup onClick={room.endCall}>
                             <PowerIcon />

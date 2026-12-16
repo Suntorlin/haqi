@@ -169,6 +169,8 @@ export async function connectCerebellum(
     let modelTalking = false
     let muted = false
     let heard = ''
+    // A late brain result has no user turn of its own: the screen shows the question it answers.
+    let about = ''
     let response = ''
     let firstAudio = false
     // 结论交回去以后，下一段声音就是小脑在转述它。只用来打点。
@@ -244,6 +246,7 @@ export async function connectCerebellum(
             if (!idle()) { settle = setTimeout(flush, 400); return }
             const letter = mailbox.shift()
             if (letter) { mark('mailbox'); relaying = true }
+            about = letter?.question ?? ''
             send({ realtimeInput: { activityStart: {} } })
             send({ realtimeInput: { text: letter ? `【HAQI 回复】刚才问的「${letter.question}」：${letter.instruction}` : asides.shift()! } })
             send({ realtimeInput: { activityEnd: {} } })
@@ -266,6 +269,7 @@ export async function connectCerebellum(
                 return
             }
             if (final) {
+                about = p.question
                 mark('resultSent')
                 if (modelTalking) relayAfterTurn = true
                 else relaying = true
@@ -343,7 +347,7 @@ export async function connectCerebellum(
         }
 
         function finishTurn() {
-            const q = heard.trim()
+            const q = heard.trim() || about
             const a = response.trim()
             if (q || a) {
                 tail.push({ q: q.slice(0, 500), a: a.slice(0, 600) })
@@ -417,7 +421,7 @@ export async function connectCerebellum(
                     modelTalking = true
                     if (!firstAudio) { firstAudio = true; mark('firstAudio') }
                     if (relaying) { relaying = false; mark('resultAudio') }
-                    if (response.trim()) events.answered(heard.trim(), response.trim(), false)
+                    if (response.trim()) events.answered(heard.trim() || about, response.trim(), false)
                 }
                 if (content.turnComplete) {
                     // 等声音放完再算这一轮结束，信箱才不会抢话。
@@ -438,6 +442,7 @@ export async function connectCerebellum(
                 modelTalking = false
                 clearTimeout(settle)
                 heard = ''
+                about = ''
                 send({ realtimeInput: { activityStart: {} } })
                 for (const frame of frames) input(frame)
             },

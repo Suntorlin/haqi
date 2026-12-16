@@ -429,31 +429,31 @@ function AppInner() {
     return (
         <AppContextProvider value={{ api, token, baseUrl }}>
             <VoiceProvider>
-            <XiaohaProvider api={api}>
-                <SyncingBanner isSyncing={isSyncing} />
-                <ReconnectingBanner
-                    isReconnecting={sseDisconnected && !isSyncing}
-                    reason={sseDisconnectReason}
-                />
-                <VoiceErrorBanner />
-                <OfflineBanner />
-                {isMobileLayout ? (
-                    <div className="h-full flex flex-col">
-                        <Outlet />
-                    </div>
-                ) : (
-                    <div className="flex h-full">
-                        <DesktopNavRail />
-                        <div className="flex h-full min-w-0 flex-1 flex-col">
+                <XiaohaProvider api={api}>
+                    <SyncingBanner isSyncing={isSyncing} />
+                    <ReconnectingBanner
+                        isReconnecting={sseDisconnected && !isSyncing}
+                        reason={sseDisconnectReason}
+                    />
+                    <VoiceErrorBanner />
+                    <OfflineBanner />
+                    {isMobileLayout ? (
+                        <div className="h-full flex flex-col">
                             <Outlet />
                         </div>
-                    </div>
-                )}
-                <ToastContainer />
-                <ReportImageViewer />
-                <InstallPrompt />
-                <CompanionOrb />
-            </XiaohaProvider>
+                    ) : (
+                        <div className="flex h-full">
+                            <DesktopNavRail />
+                            <div className="flex h-full min-w-0 flex-1 flex-col">
+                                <Outlet />
+                            </div>
+                        </div>
+                    )}
+                    <ToastContainer />
+                    <ReportImageViewer />
+                    <InstallPrompt />
+                    <CompanionOrb />
+                </XiaohaProvider>
             </VoiceProvider>
         </AppContextProvider>
     )

@@ -31,6 +31,7 @@ export default {
   'companion.panel.talk': "Talk",
   'companion.panel.back': "Status",
   'companion.panel.fold': "Fold, keep listening",
+  'companion.panel.connecting': 'Connecting',
   'companion.panel.standby': "Standing by",
   'companion.panel.hearing': "Listening…",
   'companion.panel.thinking': "Thinking…",
