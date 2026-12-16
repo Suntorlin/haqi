@@ -25,6 +25,8 @@ export type CallEvents = {
     look?: () => Record<string, string | number>
     /** pause_reminders. */
     pause?: (minutes: number) => void
+    /** One brain request finished: how it ended, how long it took, how many steps. */
+    consulted?: (result: { question: string; status: string; ms: number; steps: number }) => void
 }
 
 /** Hang up after this long without anyone speaking, unless the brain is still working. */

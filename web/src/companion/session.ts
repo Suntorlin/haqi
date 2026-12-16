@@ -8,6 +8,7 @@ import { VoiceCall, type CallOptions } from './call'
 import type { BrainProgress, Mark } from './cerebellum'
 import type { FaceWatch } from './face'
 import { describe as describeLook, type Wellbeing } from './wellbeing'
+import { journal, type Journal } from './journal'
 
 export type VoicePort = ReadPort & Pick<ApiClient, 'getDictationStatus' | 'transcribeAudio' | 'askCompanion' | 'resolveCompanion'>
 export type MediaPort = {
@@ -132,7 +133,11 @@ export class CompanionSession {
     private face?: FaceWatch
     private faceStart?: AbortController
     private reminders?: ReturnType<typeof setInterval>
+    private moodClock?: ReturnType<typeof setInterval>
     private lastLook = 0
+    private spokeAt?: number
+    /** Where the status page reads from. Tests pass their own. */
+    log: Journal = journal
 
     /** Turn 「看着我」 on or off. The camera runs only during a call and stops with it. */
     toggleCamera = async () => {
@@ -153,10 +158,18 @@ export class CompanionSession {
             this.face = face
             this.faceStart = undefined
             this.set({ watching: true })
+            this.log.add({ t: Date.now(), k: 'camera', a: 'on' })
             this.reminders = setInterval(() => {
                 const line = this.face?.tracker.reminder(Date.now(), new Date().getHours())
-                if (line) this.call?.aside(line)
+                if (!line) return
+                this.call?.aside(line)
+                this.log.add({ t: Date.now(), k: 'remind', why: line.includes('深夜') ? 'night' : line.includes('累') ? 'tired' : 'seated' })
             }, 30_000)
+            // One mood point a minute: the status page draws the day from these.
+            this.moodClock = setInterval(() => {
+                const w = this.face?.state()
+                if (w) this.log.add({ t: Date.now(), k: 'mood', m: w.mood, p: w.present ? 1 : 0 })
+            }, 60_000)
         } catch (error) {
             const denied = error instanceof DOMException && /NotAllowed|Security/.test(error.name)
             if (!start.signal.aborted) this.set({ cameraIssue: denied ? 'denied' : 'failed' })
@@ -170,6 +183,8 @@ export class CompanionSession {
         this.faceStart?.abort()
         this.faceStart = undefined
         clearInterval(this.reminders)
+        clearInterval(this.moodClock)
+        if (this.face) this.log.add({ t: Date.now(), k: 'camera', a: 'off' })
         this.face?.stop()
         this.face = undefined
         if (this.state.watching || this.state.wellbeing) this.set({ watching: false, wellbeing: undefined })
@@ -180,6 +195,7 @@ export class CompanionSession {
 
     endCall = () => {
         this.stopCamera()
+        if (this.call) this.log.add({ t: Date.now(), k: 'call', a: 'end' })
         const old = this.call
         this.call = undefined
         old?.close()
@@ -201,6 +217,7 @@ export class CompanionSession {
         const current = () => this.call === call
         const failed = (issue: AudioProblem, fatal: boolean) => {
             if (!current()) return
+            if (issue !== 'silent' || fatal) this.log.add({ t: Date.now(), k: 'fault', issue })
             if (fatal) this.endCall()
             else this.interrupt()
             this.set({ issue })
@@ -235,13 +252,27 @@ export class CompanionSession {
             },
             fault: failed,
             brain: progress => { if (current()) this.set({ brain: progress.length ? progress : undefined }) },
-            reconnecting: active => { if (current()) this.set({ reconnecting: active || undefined }) },
+            reconnecting: active => {
+                if (!current()) return
+                if (active && !this.state.reconnecting) this.log.add({ t: Date.now(), k: 'reconnect' })
+                this.set({ reconnecting: active || undefined })
+            },
+            consulted: result => this.log.add({ t: Date.now(), k: 'consult', q: result.question.slice(0, 80), s: result.status, ms: result.ms, steps: result.steps }),
             look: () => describeLook(this.face?.state()),
             pause: minutes => this.face?.tracker.snooze(Date.now(), minutes * 60_000),
             // 只有测试页预先放了收集数组才记录。只记事件名和时间，不记内容。
-            mark: (what: Mark, at: number) => { (window as { __xiaohaMarks?: { mark: Mark; at: number }[] }).__xiaohaMarks?.push({ mark: what, at }) }
+            mark: (what: Mark, at: number) => {
+                (window as { __xiaohaMarks?: { mark: Mark; at: number }[] }).__xiaohaMarks?.push({ mark: what, at })
+                // How fast 小哈 answers out loud: from the end of the user's sentence to the first sound.
+                if (what === 'userEnd') this.spokeAt = at
+                else if (what === 'firstAudio' && this.spokeAt !== undefined) {
+                    this.log.add({ t: Date.now(), k: 'turn', ms: Math.round(at - this.spokeAt) })
+                    this.spokeAt = undefined
+                }
+            }
         })
         this.call = call
+        this.log.add({ t: Date.now(), k: 'call', a: 'start' })
         try { await call.open() }
         catch (error) {
             failed(error instanceof AudioError ? error.issue : 'cloudFailed', true)
