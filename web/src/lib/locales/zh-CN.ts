@@ -31,6 +31,7 @@ export default {
   'companion.panel.talk': "对话",
   'companion.panel.back': "背面",
   'companion.panel.fold': "收起，继续待命",
+  'companion.panel.connecting': '连接中',
   'companion.panel.standby': "待命中",
   'companion.panel.hearing': "在听…",
   'companion.panel.thinking': "在想…",

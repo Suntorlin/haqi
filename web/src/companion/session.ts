@@ -245,7 +245,8 @@ export class CompanionSession {
         const current = () => this.call === call
         const failed = (issue: AudioProblem, fatal: boolean) => {
             if (!current()) return
-            if (issue !== 'silent' || fatal) this.log.add({ t: Date.now(), k: 'fault', issue })
+            // A long silence puts the microphone to sleep; that is not a fault and must not light the amber 「要留意」.
+            if (issue !== 'silent') this.log.add({ t: Date.now(), k: 'fault', issue })
             if (fatal) this.endCall()
             else this.interrupt()
             // A long silence is not a fault: the microphone goes to sleep until the user taps 小哈.
