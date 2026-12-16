@@ -1,4 +1,5 @@
 import { AudioError, type AudioProblem } from './audio'
+import { logSentence, seconds, uplink } from './uplink'
 import { openChannel, SentenceGate, volume, type CallChannel } from './duplex'
 import type { BrainClient, BrainProgress, Carry, CerebellumConnection, Mark } from './cerebellum'
 
@@ -23,6 +24,8 @@ export type CallEvents = {
     reconnecting?: (active: boolean) => void
     /** Answer to look_at_user: the on-device camera summary, or camera_off. */
     look?: () => Record<string, string | number>
+    /** Device state Gemini should know at the start of each connection (camera starting or on). */
+    context?: () => string | undefined
     /** pause_reminders. */
     pause?: (minutes: number) => void
     /** One brain request finished: how it ended, how long it took, how many steps. */
@@ -31,6 +34,13 @@ export type CallEvents = {
 
 /** Hang up after this long without anyone speaking, unless the brain is still working. */
 export const IDLE_HANGUP_MS = 30 * 60_000
+/** Test switch: `localStorage['xiaoha.idleMinutes'] = '1'` turns the microphone off after one quiet minute. */
+export const IDLE_KEY = 'xiaoha.idleMinutes'
+export function idleHangupMs(read: () => string | null = () => globalThis.localStorage?.getItem(IDLE_KEY) ?? null): number {
+    let minutes = NaN
+    try { minutes = Number(read()) } catch { /* Storage blocked: use the default. */ }
+    return minutes >= 1 && minutes <= 30 ? minutes * 60_000 : IDLE_HANGUP_MS
+}
 /** Waits between reconnect attempts. After the last one the call ends. */
 const BACKOFF_MS = [500, 1500, 4000, 8000, 15000]
 
@@ -61,7 +71,7 @@ export class VoiceCall {
     private kicked = () => {
         clearTimeout(this.idle)
         // 大脑还在想的时候不算冷场，不挂断。
-        this.idle = setTimeout(() => this.thinking ? this.kicked() : this.events.fault('silent', true), IDLE_HANGUP_MS)
+        this.idle = setTimeout(() => this.thinking ? this.kicked() : this.events.fault('silent', true), idleHangupMs())
     }
 
     private async connect() {
@@ -128,6 +138,7 @@ export class VoiceCall {
             commit: () => {
                 this.kicked()
                 this.cloud?.commit()
+                logSentence()
             },
             failed: long => {
                 this.cloud?.discard()
@@ -139,6 +150,7 @@ export class VoiceCall {
         channel.listen(frame => {
             if (signal.aborted) return
             const now = this.lastFrame = performance.now()
+            uplink.heard += seconds(frame)
             // Do not rerender the avatar for every 20 ms packet.
             if (now - lastLevel > 75) {
                 lastLevel = now
@@ -186,6 +198,15 @@ export class VoiceCall {
     mute() {
         this.cloud?.mute()
         this.channel?.silence()
+    }
+
+    /** Silent device state for Gemini; it does not answer it. */
+    note(text: string) { this.cloud?.note(text) }
+
+    /** A typed line from the user, sent as a text turn. */
+    type(text: string) {
+        this.kicked()
+        this.cloud?.type(text)
     }
 
     /** A line from this device for the cerebellum to say when both sides are quiet. */

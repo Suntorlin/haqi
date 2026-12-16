@@ -4,6 +4,7 @@ import type { Carry } from './cerebellum'
 type Lost = (carry: Carry, quota: boolean) => void
 const connects: { carry?: Carry; onLost: Lost; close: ReturnType<typeof vi.fn>; detach: ReturnType<typeof vi.fn> }[] = []
 let failConnect = false
+const cloud: { start: ReturnType<typeof vi.fn>; input: ReturnType<typeof vi.fn>; commit: ReturnType<typeof vi.fn> }[] = []
 const channels: { listen: (f: (s: Int16Array) => void) => void; frame?: (s: Int16Array) => void; close: ReturnType<typeof vi.fn> }[] = []
 
 vi.mock('./duplex', async importOriginal => ({
@@ -25,11 +26,14 @@ vi.mock('./cerebellum', () => ({
             detach: vi.fn((): Carry => ({ callId: 'call-1', tail: [], mailbox: [], waiting: [] }))
         }
         connects.push(entry)
-        return { start: vi.fn(), input: vi.fn(), commit: vi.fn(), discard: vi.fn(), mute: vi.fn(), close: entry.close, detach: entry.detach }
+        const connection = { start: vi.fn(), input: vi.fn(), commit: vi.fn(), discard: vi.fn(), mute: vi.fn(), close: entry.close, detach: entry.detach }
+        cloud.push(connection)
+        return connection
     })
 }))
 
-const { VoiceCall } = await import('./call')
+const { VoiceCall, IDLE_HANGUP_MS, idleHangupMs } = await import('./call')
+const { uplink } = await import('./uplink')
 
 function rig() {
     const page = { hidden: false, online: true }
@@ -45,7 +49,7 @@ function rig() {
 }
 const carry: Carry = { callId: 'call-1', tail: [{ q: '你好', a: '你好呀' }], mailbox: [], waiting: [{ question: 'q', consult: 'c1', version: 2, steps: 1 }] }
 
-afterEach(() => { vi.useRealTimers(); connects.length = 0; channels.length = 0; failConnect = false })
+afterEach(() => { vi.useRealTimers(); connects.length = 0; channels.length = 0; cloud.length = 0; failConnect = false; localStorage.clear() })
 
 describe('a call that stays up', () => {
     it('reconnects a dropped Gemini connection with the same call, keeps the microphone, gives up after five tries', async () => {
@@ -112,5 +116,47 @@ describe('a call that stays up', () => {
         expect(brain.end).toHaveBeenCalledWith('call-1')
         await vi.advanceTimersByTimeAsync(5000)
         expect(connects).toHaveLength(1)
+    })
+})
+
+describe('standby: the local gate decides what reaches Gemini', () => {
+    it('ten quiet seconds send nothing; one sentence sends its pre-roll and frames, then commits', async () => {
+        vi.useFakeTimers()
+        vi.spyOn(console, 'info').mockImplementation(() => {})
+        uplink.reset()
+        const { call, stopMic } = rig()
+        await call.open()
+        stopMic()
+        const feed = (n: number, loud: boolean) => { for (let i = 0; i < n; i++) channels[0].frame!(new Int16Array(320).fill(loud ? 3200 : 0)) }
+        feed(500, false)
+        expect(cloud[0].start).not.toHaveBeenCalled()
+        expect(cloud[0].input).not.toHaveBeenCalled()
+        // About 80 ms of voice opens the sentence, half a second of quiet closes it.
+        feed(50, true)
+        feed(25, false)
+        expect(cloud[0].start).toHaveBeenCalledOnce()
+        expect(cloud[0].commit).toHaveBeenCalledOnce()
+        // After the 4-frame onset: 46 voiced frames and the 25 quiet ones that close the sentence. Nothing before it.
+        expect(cloud[0].input).toHaveBeenCalledTimes(71)
+        expect(uplink.heard).toBeCloseTo(575 * 0.02, 5)
+        expect(uplink.sentences).toBe(1)
+        call.close()
+    })
+
+    it('turns the microphone off after the quiet limit; a test switch makes it one minute', async () => {
+        expect(idleHangupMs(() => null)).toBe(IDLE_HANGUP_MS)
+        expect(IDLE_HANGUP_MS).toBe(30 * 60_000)
+        expect(idleHangupMs(() => '1')).toBe(60_000)
+        expect(idleHangupMs(() => '0')).toBe(IDLE_HANGUP_MS)
+        expect(idleHangupMs(() => 'x')).toBe(IDLE_HANGUP_MS)
+        vi.useFakeTimers()
+        localStorage.setItem('xiaoha.idleMinutes', '1')
+        const { call, events } = rig()
+        await call.open()
+        await vi.advanceTimersByTimeAsync(59_000)
+        expect(events.fault).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(events.fault).toHaveBeenCalledWith('silent', true)
+        call.close()
     })
 })

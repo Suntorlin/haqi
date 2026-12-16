@@ -23,6 +23,7 @@ import { H01 } from '@/companion/H01'
 import { LoginPrompt } from '@/components/LoginPrompt'
 import { InstallPrompt } from '@/components/InstallPrompt'
 import { CompanionOrb } from '@/companion/CompanionOrb'
+import { XiaohaProvider } from '@/companion/xiaoha'
 import { OfflineBanner } from '@/components/OfflineBanner'
 import { SyncingBanner } from '@/components/SyncingBanner'
 import { ReconnectingBanner } from '@/components/ReconnectingBanner'
@@ -428,6 +429,7 @@ function AppInner() {
     return (
         <AppContextProvider value={{ api, token, baseUrl }}>
             <VoiceProvider>
+            <XiaohaProvider api={api}>
                 <SyncingBanner isSyncing={isSyncing} />
                 <ReconnectingBanner
                     isReconnecting={sseDisconnected && !isSyncing}
@@ -451,6 +453,7 @@ function AppInner() {
                 <ReportImageViewer />
                 <InstallPrompt />
                 <CompanionOrb />
+            </XiaohaProvider>
             </VoiceProvider>
         </AppContextProvider>
     )

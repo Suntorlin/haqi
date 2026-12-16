@@ -209,7 +209,7 @@ export function StatusView({ log, live, back, close }: {
     live?: { calling: boolean; reconnecting: boolean; watching: boolean; brainRoom: boolean }
     /** In the voice room: the back arrow to the front of 小哈. */
     back?: () => void
-    /** In the orb's sheet or popover: a close button in the same place. */
+    /** In the orb's sheet or popover: a close button in the same place. Without back or close, the panel's own bar has them. */
     close?: () => void
 }) {
     const { t } = useTranslation()
@@ -250,10 +250,10 @@ export function StatusView({ log, live, back, close }: {
                 {close ? (
                     <button type="button" onClick={close} aria-label={t('button.close')} data-orb-close
                         className="-ml-3 flex h-11 w-11 items-center justify-center" style={{ color: I2 }}><CloseIcon className="h-4 w-4" /></button>
-                ) : (
+                ) : back ? (
                     <button type="button" onClick={back} aria-label={t('companion.stats.back')}
                         className="-ml-3 flex h-11 w-11 items-center justify-center text-[15px]" style={{ color: I2 }}>‹</button>
-                )}
+                ) : <span className="h-11 w-11" aria-hidden />}
                 <button type="button" className="xb-light -mr-3 grid h-11 w-11 place-items-center" aria-label={lightLabel} aria-expanded={open}
                     data-state={warn ? 'warn' : 'ok'} onClick={() => setOpen(v => !v)}>
                     <i className={warn ? 'xb-breathe' : undefined} style={{ background: warn ? AM : CY, boxShadow: `0 0 12px ${warn ? AM : CY}` }} />
