@@ -88,7 +88,7 @@ export default {
   'companion.stats.status.failed': "failed",
   'companion.stats.status.cancelled': "cancelled",
   'companion.stats.clear': "Clear records",
-  'companion.stats.clearConfirm': "Clear all of Xiaoha's records on this device?",
+  'companion.stats.clearConfirm': "Clear all of Xiaoha's records? This clears them on all your devices.",
   'companion.stats.allGood': "All good",
   'companion.stats.issues': "{n} to check",
   'companion.roomClosed': 'Calls with Xiaoha are not set up yet.',
