@@ -123,6 +123,8 @@ export async function connectCerebellum(
     let firstAudio = false
     // 结论交回去以后，下一段声音就是小脑在转述它。只用来打点。
     let relaying = false
+    // 结论交回时小脑还在说别的：等这一轮说完，下一轮的声音才是转述。
+    let relayAfterTurn = false
     let settle: ReturnType<typeof setTimeout> | undefined
     const lifetime = setTimeout(() => events.fault('disconnected', true), 590_000)
 
@@ -195,7 +197,11 @@ export async function connectCerebellum(
                 progress()
                 return
             }
-            if (final) { mark('resultSent'); relaying = true }
+            if (final) {
+                mark('resultSent')
+                if (modelTalking) relayAfterTurn = true
+                else relaying = true
+            }
             send({ toolResponse: { functionResponses: [{
                 id: p.fnId, name: 'ask_haqi',
                 response: result,
@@ -264,6 +270,7 @@ export async function connectCerebellum(
             response = ''
             modelTalking = false
             muted = false
+            if (relayAfterTurn) { relayAfterTurn = false; relaying = true }
             flush()
         }
 
