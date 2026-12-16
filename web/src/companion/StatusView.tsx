@@ -1,94 +1,203 @@
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from '@/lib/use-translation'
-import { health, moodMinutes, moodRuns, seatedByDay, sittings, type Journal } from './journal'
+import { backside, CLOCK, FILM, hhmm, type Alert, type PinKind } from './backside'
+import type { Journal } from './journal'
 import type { Mood } from './wellbeing'
 
 /**
- * 小哈的背面：像翻过机身看它的状态屏。
- * 顶部是一块和 H01 屏幕同色的主卡；下面是心情、坐姿、近 7 天、运转体征和今天的事。
- * 数据只来自这台设备的本地记录。心情用 dataviz 校验过的 4 个分类色（浅色下两色对比偏低，
- * 所以每块都有文字和百分比）；状态色只和图标、文字一起出现。
+ * 小哈的背面（设计稿 v4）：状态灯、坐姿时钟、心情表情条、今天的事，四块，不加标题和说明。
+ * 固定深色，系统浅色主题下也一样。打开时播一次约 4 秒的开场动效，之后只留状态灯呼吸和最新表情眨眼。
+ * 数据 → 画面的映射在 backside.ts（纯函数）；这里只画。几何参数照抄设计稿 index.html。
  */
 
-const MOODS: Exclude<Mood, 'away'>[] = ['calm', 'tense', 'happy', 'tired']
+const BG = '#070C0D', INK = '#E6F0EE', I2 = '#8A9C99', I3 = '#46534F'
+const CY = '#62E6D3', AM = '#F4B03E', OFF = 'rgba(230,240,238,.07)', PAST = 'rgba(230,240,238,.16)'
+const INTRO_MS = 4200
+
 const css = `
-.xh { --page:#fff7e4; --card:#ffffff; --ink:#193235; --ink-2:#4f6467; --muted:#8a9a9c; --line:rgba(25,50,53,.10); --track:#f3ead6;
-  --screen:#10262a; --glow:#75ebdc; --screen-ink:#edfffd; --screen-2:#9fc7c3; --amber:#f76b30;
-  --calm:#2a78d6; --tense:#eb6834; --happy:#1baf7a; --tired:#eda100; --away:#e7dfcc; --seq:#2a78d6;
-  --good:#0ca30c; --warn:#fab219; --bad:#d03b3b;
-  color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-[data-theme="dark"] .xh { --page:#121417; --card:#1c1c1f; --ink:#f0efec; --ink-2:#c3c2b7; --muted:#898781; --line:rgba(255,255,255,.08); --track:#26272b;
-  --screen:#0b1d20; --calm:#3987e5; --tense:#d95926; --happy:#199e70; --tired:#c98500; --away:#2c2c2a; --seq:#3987e5; }
-.xh-card { background: var(--card); border-radius: 22px; padding: 16px; position: relative;
-  box-shadow: 0 1px 0 var(--line), 0 8px 24px -16px rgba(25,50,53,.35); }
-.xh-screen { background: radial-gradient(120% 90% at 85% 10%, rgba(117,235,220,.18), transparent 60%), var(--screen);
-  color: var(--screen-ink); border-radius: 28px; padding: 20px; position: relative; overflow: hidden;
-  box-shadow: inset 0 0 0 6px rgba(255,255,255,.04), 0 14px 30px -18px rgba(16,38,42,.9); }
-.xh-eyebrow { font-size: 12px; letter-spacing: .08em; color: var(--muted); }
-.xh-big { font-size: 40px; line-height: 1.05; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.xh-num { font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
-.xh-tip { position: absolute; pointer-events: none; transform: translate(-50%, calc(-100% - 10px)); white-space: nowrap;
-  background: var(--ink); color: var(--card); font-size: 12px; padding: 5px 9px; border-radius: 8px; z-index: 3; }
-.xh-sheet { background: #fff7e4; }
-[data-theme="dark"] .xh-sheet { background: #121417; }
-.xh-pill { display:inline-flex; align-items:center; gap:6px; border-radius:999px; padding:4px 10px; font-size:12px; }
+.xb { color:${INK}; font-family:-apple-system,"SF Pro Display","PingFang SC",system-ui,sans-serif; -webkit-font-smoothing:antialiased; color-scheme:dark; }
+.xb svg { display:block; overflow:visible; }
+.xb-light i { width:10px; height:10px; border-radius:50%; }
+.xb-breathe { animation:xb-breathe 2.4s ease-in-out infinite; }
+@keyframes xb-breathe { 0%,100% { opacity:.35; transform:scale(.85) } 50% { opacity:1; transform:scale(1.15) } }
+.xb .pop, .xb .drop, .xb .fade { opacity:var(--o,1); }
+.xb .pop { transform-box:fill-box; transform-origin:center; }
+.xb-intro .pop { opacity:0; animation:xb-pop .5s cubic-bezier(.2,1.4,.4,1) forwards; animation-delay:var(--d); }
+@keyframes xb-pop { from { opacity:0; transform:scale(.2) } to { opacity:var(--o,1); transform:scale(1) } }
+.xb-intro .drop { opacity:0; transform-box:fill-box; animation:xb-drop .45s cubic-bezier(.2,1.3,.4,1) forwards; animation-delay:var(--d); }
+@keyframes xb-drop { from { opacity:0; transform:translateY(-14px) } to { opacity:1; transform:none } }
+.xb-intro .fade { opacity:0; animation:xb-fade .5s forwards; animation-delay:var(--d); }
+@keyframes xb-fade { from { opacity:0 } to { opacity:var(--o,1) } }
+.xb .scan { display:none; }
+.xb-intro .scan { display:inline; opacity:0; animation:xb-scan 1.6s .9s cubic-bezier(.4,0,.2,1) forwards; }
+@keyframes xb-scan { 0% { opacity:.9; transform:translateX(0) } 90% { opacity:.9 } 100% { opacity:0; transform:translateX(342px) } }
+.xb .blink { transform-box:fill-box; transform-origin:center; animation:xb-blink 3.2s 2.6s infinite; }
+@keyframes xb-blink { 0%,92%,100% { transform:scaleY(1) } 95% { transform:scaleY(.15) } }
+.xb-log { display:grid; gap:16px; }
+.xb-ev { display:grid; grid-template-columns:22px 40px 1fr; gap:10px; align-items:center; font-size:14px; line-height:1.4; }
+.xb-ev .t { color:${I3}; font-size:12px; font-variant-numeric:tabular-nums; }
+.xb-ev svg { width:18px; height:18px; }
+.xb-tip { position:absolute; right:0; top:44px; z-index:2; max-width:280px; padding:8px 12px; border-radius:12px; font-size:13px; line-height:1.4;
+  background:#0F1719; box-shadow:inset 0 0 0 1px rgba(230,240,238,.09); }
+@media (prefers-reduced-motion: reduce) {
+  .xb *, .xb-intro * { animation:none !important; }
+  .xb-intro .pop, .xb-intro .drop, .xb-intro .fade { opacity:var(--o,1) !important; }
+  .xb-intro .scan { display:none; }
+}
 `
 
-type Tip = { x: number; y: number; text: string } | undefined
-const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5)
-const startOfDay = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
+type Anim = 'pop' | 'drop' | 'fade'
+const anim = (d: number, o?: number): CSSProperties => ({ ['--d' as string]: d.toFixed(3) + 's', ...(o !== undefined && { ['--o' as string]: String(o) }) })
 
-/** 小哈 on its own status screen, wearing the face for the user's current mood. */
-function Face({ mood }: { mood?: Mood }) {
-    const eyes = mood === 'happy'
-        ? <g fill="none" stroke="var(--glow)" strokeWidth="5" strokeLinecap="round"><path d="M18 32 q8 -12 16 0" /><path d="M46 32 q8 -12 16 0" /></g>
-        : mood === 'tired'
-            ? <g fill="var(--glow)"><rect x="18" y="28" width="16" height="7" rx="3.5" /><rect x="46" y="28" width="16" height="7" rx="3.5" /></g>
-            : mood === 'away' || !mood
-                ? <g fill="var(--glow)" opacity=".7"><rect x="18" y="29" width="16" height="5" rx="2.5" /><rect x="46" y="29" width="16" height="5" rx="2.5" /></g>
-                : <g fill="var(--glow)"><rect x="20" y="20" width="12" height="20" rx="6" /><rect x="48" y="20" width="12" height="20" rx="6" /></g>
-    // Tense: brows pulled down to the middle. Tired: inner ends up, a worried look, not an angry one.
-    const brows = mood === 'tense'
-        ? <g fill="var(--glow)"><rect x="17" y="12" width="17" height="4" rx="2" transform="rotate(12 25 14)" /><rect x="46" y="12" width="17" height="4" rx="2" transform="rotate(-12 55 14)" /></g>
-        : mood === 'tired'
-            ? <g fill="var(--glow)"><rect x="17" y="14" width="17" height="4" rx="2" transform="rotate(-14 25 16)" /><rect x="46" y="14" width="17" height="4" rx="2" transform="rotate(14 55 16)" /></g>
-            : null
-    const mouth = mood === 'happy' ? 'M30 46 q10 10 20 0' : mood === 'tense' || mood === 'tired' ? 'M32 50 q8 -5 16 0' : 'M32 47 q8 6 16 0'
+/* 5×7 dot numerals; the design draws 0, 1, 3 and h, the rest follow the same grid. */
+const DIGITS: Record<string, string[]> = {
+    0: ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+    1: ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+    2: ['01110', '10001', '00001', '00010', '00100', '01000', '11111'],
+    3: ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+    4: ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+    5: ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+    6: ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+    7: ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+    8: ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+    9: ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+    h: ['10000', '10000', '10110', '11001', '10001', '10001', '10001']
+}
+
+/* 小哈's pixel faces, 7 × 5. */
+const FACE: Record<Mood, string[]> = {
+    calm: ['.......', '.#...#.', '.......', '..###..', '.......'],
+    happy: ['.#...#.', '#.#.#.#', '.......', '#.....#', '.#####.'],
+    tense: ['#.....#', '.#...#.', '.......', '.#.#.#.', '#.#.#.#'],
+    tired: ['.......', '.......', '##...##', '.......', '..###..'],
+    away: ['.......', '.......', '.......', '.......', '.......']
+}
+
+/* Event pins: speech bubble = asked the brain, bell = reminder, exclamation = not answered. */
+const ICON: Record<PinKind, string[]> = {
+    ask: ['.#######.', '#.......#', '#.#.#.#.#', '#.......#', '.######..', '.#.......'],
+    rem: ['...#...', '..###..', '.#####.', '.#####.', '#######', '.......', '...#...'],
+    fail: ['.#####.', '#..#..#', '#..#..#', '#.....#', '#..#..#', '.#####.']
+}
+const ICON_COLOR: Record<PinKind, string> = { ask: CY, rem: I2, fail: AM }
+
+function Icon({ kind, x, y, pp, className, style }: { kind: PinKind; x: number; y: number; pp: number; className?: string; style?: CSSProperties }) {
     return (
-        <svg viewBox="0 0 80 64" className="h-16 w-20" aria-hidden>
-            <rect x="1" y="1" width="78" height="62" rx="18" fill="rgba(255,255,255,.04)" stroke="rgba(117,235,220,.25)" />
-            {brows}{eyes}
-            <circle cx="16" cy="44" r="4" fill="#fa9a7d" opacity=".75" /><circle cx="64" cy="44" r="4" fill="#fa9a7d" opacity=".75" />
-            <path d={mouth} fill="none" stroke="var(--glow)" strokeWidth="4" strokeLinecap="round" />
+        <g className={className} style={style}>
+            {ICON[kind].flatMap((row, ry) => [...row].map((v, rx) => v === '#'
+                ? <circle key={rx + '.' + ry} cx={x + rx * pp} cy={y + ry * pp} r={pp * 0.42} fill={ICON_COLOR[kind]} /> : null))}
+        </g>
+    )
+}
+
+function Glow({ id, sd }: { id: string; sd: number }) {
+    return (
+        <defs>
+            <filter id={id} x="-50%" y="-50%" width="200%" height="200%">
+                <feGaussianBlur stdDeviation={sd} result="b" />
+                <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+        </defs>
+    )
+}
+
+/** Sitting clock: 96 dots for 08:00–20:00, 08:00 at 12 o'clock; seated time lit, the longest sitting amber with a glow. */
+function Clock({ model, glow, label }: { model: ReturnType<typeof backside>['clock']; glow: string; label: string }) {
+    const cx = 171, cy = 150, R = 132
+    const angle = (i: number) => (-90 + 360 * i / CLOCK.dots) * Math.PI / 180
+    const lit = model.dots.filter(d => d === 'sit' || d === 'longest').length
+    const stepDelay = Math.min(0.018, 1.2 / Math.max(1, lit))
+    let k = 0
+    const dots = model.dots.map((d, i) => {
+        const a = angle(i), x = cx + R * Math.cos(a), y = cy + R * Math.sin(a)
+        if (d === 'sit' || d === 'longest') {
+            const long = d === 'longest'
+            return <circle key={i} className="pop" style={anim(0.15 + k++ * stepDelay, long ? 1 : 0.75)} cx={x} cy={y} r={3.2}
+                fill={long ? AM : CY} filter={long ? `url(#${glow})` : undefined} />
+        }
+        return <circle key={i} cx={x} cy={y} r={2} fill={d === 'past' ? PAST : OFF} />
+    })
+    // Dot numerals in the middle; the unit h in dim grey.
+    const p = 6.6, r = 2.5
+    const chars = [...model.label]
+    const total = chars.length * 5 * p + (chars.length - 1) * p
+    let x0 = cx - total / 2, n = 0
+    const numerals: ReactNode[] = []
+    chars.forEach((c, ci) => {
+        const unit = c === 'h'
+        DIGITS[c].forEach((row, ry) => [...row].forEach((v, rx) => {
+            const on = v === '1'
+            numerals.push(<circle key={`${ci}.${rx}.${ry}`} cx={x0 + rx * p + p / 2} cy={cy - 22 + ry * p} r={unit ? r * 0.8 : r}
+                fill={on ? (unit ? I2 : CY) : OFF} filter={on && !unit ? `url(#${glow})` : undefined}
+                className={on ? 'pop' : undefined} style={on ? anim(1.5 + n++ * 0.008) : undefined} />)
+        }))
+        x0 += 6 * p
+    })
+    const now = model.now !== undefined ? angle(model.now * CLOCK.dots) : undefined
+    return (
+        <svg viewBox="0 0 342 300" className="w-full" role="img" aria-label={label}>
+            <Glow id={glow} sd={2.6} />
+            {dots}
+            {now !== undefined ? (
+                <g className="fade" style={anim(1.3)}>
+                    <line x1={cx + (R - 14) * Math.cos(now)} y1={cy + (R - 14) * Math.sin(now)} x2={cx + (R + 12) * Math.cos(now)} y2={cy + (R + 12) * Math.sin(now)}
+                        stroke={INK} strokeWidth={1.5} strokeLinecap="round" />
+                </g>
+            ) : null}
+            {Array.from({ length: 12 }, (_, h) => {
+                const a = (-90 + 30 * h) * Math.PI / 180
+                return <circle key={'h' + h} cx={cx + (R - 18) * Math.cos(a)} cy={cy + (R - 18) * Math.sin(a)} r={h % 3 ? 0.8 : 1.4} fill={I3} />
+            })}
+            {numerals}
         </svg>
     )
 }
 
-function Section({ title, aside, children, tip }: { title: string; aside?: ReactNode; children: ReactNode; tip?: Tip }) {
+/** Mood film: one pixel face per 20 minutes, event pins above, hour dots and the mood share bar below. */
+function Film({ model, share, glow, label }: { model: ReturnType<typeof backside>['film']; share: ReturnType<typeof backside>['share']; glow: string; label: string }) {
+    const pw = 342 / FILM.slots, p = 3.6, y0 = 56
+    const tot = share.reduce((s, m) => s + m.minutes, 0)
+    let sx = 0
     return (
-        <section className="xh-card">
-            <div className="mb-3 flex items-baseline justify-between gap-3">
-                <h2 className="text-body font-semibold">{title}</h2>
-                {aside ? <span className="text-footnote" style={{ color: 'var(--muted)' }}>{aside}</span> : null}
-            </div>
-            {children}
-            {tip ? <span className="xh-tip" style={{ left: tip.x, top: tip.y }}>{tip.text}</span> : null}
-        </section>
-    )
-}
-
-/** A vital sign: icon + label + value, never colour alone. */
-function Vital({ ok, label, value }: { ok: boolean | undefined; label: string; value: string }) {
-    const icon = ok === undefined ? '–' : ok ? '✓' : '!'
-    const color = ok === undefined ? 'var(--muted)' : ok ? 'var(--good)' : 'var(--bad)'
-    return (
-        <div className="rounded-2xl p-3" style={{ background: 'var(--track)' }}>
-            <div className="flex items-center gap-1.5 text-footnote" style={{ color: 'var(--ink-2)' }}>
-                <span aria-hidden className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: color }}>{icon}</span>
-                {label}
-            </div>
-            <p className="mt-1 truncate text-body font-semibold tabular-nums">{value}</p>
-        </div>
+        <svg viewBox="0 0 342 150" className="w-full" role="img" aria-label={label}>
+            <Glow id={glow} sd={1.6} />
+            {model.pins.map((pin, i) => {
+                const x = pin.x * 342
+                return (
+                    <g key={pin.t + pin.kind}>
+                        <Icon kind={pin.kind} x={x - 9} y={4} pp={2.2} className="drop" style={anim(2.2 + i * 0.12)} />
+                        <line className="fade" style={anim(2.3 + i * 0.12)} x1={x} x2={x} y1={20} y2={40} stroke={ICON_COLOR[pin.kind]} strokeWidth={1} />
+                    </g>
+                )
+            })}
+            {model.moods.map((md, s) => {
+                const warn = md === 'tense' || md === 'tired', away = md === 'away'
+                const col = away ? OFF : warn ? AM : CY
+                const x0 = s * pw + (pw - 6 * p) / 2
+                const blink = s === model.nowSlot ? 'blink' : undefined
+                return (
+                    <g key={s} className="pop" style={anim(1.0 + s * 0.07, md === 'calm' ? 0.6 : 1)} data-mood={md}>
+                        <rect x={s * pw + 1.5} y={y0 - 7} width={pw - 3} height={5 * p + 14} rx={5}
+                            fill={away ? 'transparent' : 'rgba(98,230,211,.04)'}
+                            stroke={away ? 'rgba(230,240,238,.06)' : warn ? 'rgba(244,176,62,.35)' : 'rgba(98,230,211,.16)'} />
+                        {FACE[md].flatMap((row, ry) => [...row].map((v, rx) => (
+                            <circle key={rx + '.' + ry} className={blink} cx={x0 + rx * p} cy={y0 + ry * p} r={v === '#' ? 1.6 : 0.6}
+                                fill={v === '#' ? col : 'rgba(98,230,211,.08)'} filter={v === '#' && warn ? `url(#${glow})` : undefined} />
+                        )))}
+                    </g>
+                )
+            })}
+            <rect className="scan" x={0} y={46} width={2} height={5 * p + 18} fill={CY} filter={`url(#${glow})`} />
+            {model.hours.map(h => <circle key={h} cx={h * 342} cy={116} r={1.4} fill={I3} />)}
+            {share.map((m, i) => {
+                const w = Math.max(1, (m.minutes / tot) * 342 - 3)
+                const warn = m.mood === 'tense' || m.mood === 'tired'
+                const bar = <rect key={m.mood} className="fade" style={anim(2.0 + i * 0.1, m.mood === 'calm' ? 0.45 : 1)}
+                    x={sx} y={132} width={w} height={6} rx={3} fill={warn ? AM : CY} />
+                sx += w + 3
+                return bar
+            })}
+        </svg>
     )
 }
 
@@ -99,198 +208,73 @@ export function StatusView({ log, live, back }: {
 }) {
     const { t } = useTranslation()
     const version = useSyncExternalStore(log.subscribe, log.snapshot)
-    const [tip, setTip] = useState<{ card: string; tip: Tip }>()
-    const now = Date.now()
-    const data = useMemo(() => {
-        const entries = log.all()
-        const day = startOfDay(now)
-        const runs = moodRuns(entries, day, now + 60_000)
-        const sits = sittings(entries, day, now + 60_000)
-        const from = Math.min(runs[0]?.from ?? now, sits[0]?.from ?? now, now - 2 * 3600_000)
-        const lastMood = [...entries].reverse().find(e => e.k === 'mood')
-        const current = lastMood && lastMood.k === 'mood' && now - lastMood.t < 3 * 60_000 ? (lastMood.p ? lastMood.m : 'away') : undefined
-        return { runs, sits, from, current, minutes: moodMinutes(runs), week: seatedByDay(entries, now), health: health(entries, day, now + 1) }
-    }, [version, Math.floor(now / 60_000)])
-    const { runs, sits, from, current, minutes, week, health: h } = data
-    const span = Math.max(60_000, now - from)
-    const seated = sits.reduce((n, s) => n + (s.to - s.from) / 60_000, 0)
-    const longest = sits.reduce((n, s) => Math.max(n, (s.to - s.from) / 60_000), 0)
-    const show = (card: string, text: string) => (e: React.PointerEvent<Element>) => {
-        const box = e.currentTarget.closest('section')!.getBoundingClientRect()
-        setTip({ card, tip: { x: e.clientX - box.left, y: e.clientY - box.top, text } })
-    }
-    const hide = () => setTip(undefined)
-    const tipFor = (card: string) => tip?.card === card ? tip.tip : undefined
-    const fmtMin = (m: number) => {
-        const total = Math.round(m)
-        if (total < 60) return t('companion.stats.m', { m: String(total) })
-        return total % 60 ? t('companion.stats.hm', { h: String(Math.floor(total / 60)), m: String(total % 60) }) : t('companion.stats.h', { h: String(total / 60) })
-    }
-    const moodLabel = (m: Mood) => t('companion.stats.mood.' + m)
-    const W = 340
-    const x = (time: number) => ((time - from) / span) * W
+    const ids = useId().replace(/:/g, '')
+    const [intro, setIntro] = useState(() => !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    const [open, setOpen] = useState(false)
+    const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000))
+    useEffect(() => {
+        const done = setTimeout(() => setIntro(false), INTRO_MS)
+        const tick = setInterval(() => setMinute(Math.floor(Date.now() / 60_000)), 15_000)
+        return () => { clearTimeout(done); clearInterval(tick) }
+    }, [])
+    const model = useMemo(() => backside(log.all(), Date.now(), live),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [version, minute, live.calling, live.reconnecting, live.brainRoom])
 
-    // One line that says whether 小哈 is all right: everything that needs a look, counted.
-    const issues = [
-        !live.brainRoom, live.calling && live.reconnecting, h.faults.length > 0,
-        h.brain.n > h.brain.answered, Boolean(h.replyMs && h.replyMs.p50 >= 1500)
-    ].filter(Boolean).length
-    const moodTotal = MOODS.reduce((n, m) => n + minutes[m], 0)
-    const weekAvg = week.reduce((n, d) => n + d.minutes, 0) / Math.max(1, week.filter(d => d.minutes).length)
-    const maxWeek = Math.max(60, ...week.map(d => d.minutes))
-    const events = [
-        ...h.consults.map(c => ({ t: c.t, ok: c.s === 'answered', kind: 'brain' as const, text: c.q, meta: `${t('companion.stats.status.' + c.s)} · ${(c.ms / 1000).toFixed(1)}s · ${t('companion.stats.stepsN', { n: String(c.steps) })}` })),
-        ...h.reminders.map(r => ({ t: r.t, ok: true, kind: 'remind' as const, text: t('companion.stats.why.' + r.why), meta: t('companion.stats.reminded') }))
-    ].sort((a, b) => b.t - a.t).slice(0, 10)
+    const dur = (m: number) => m < 60 ? t('companion.stats.m', { m: String(m) })
+        : m % 60 ? t('companion.stats.hm', { h: String(Math.floor(m / 60)), m: String(m % 60) }) : t('companion.stats.h', { h: String(m / 60) })
+    const alertText = (a: Alert) => {
+        switch (a.kind) {
+            case 'room': return t('companion.stats.alert.room')
+            case 'line': return t('companion.stats.alert.line')
+            case 'fault': return t('companion.stats.alert.fault', { n: String(a.count), issue: t('companion.' + a.issue) })
+            case 'slow': return t('companion.stats.alert.slow', { v: (a.p50 / 1000).toFixed(1) + 's' })
+            case 'brain': return a.n === 1
+                ? t('companion.stats.alert.brainOne', { t: hhmm(a.t), status: t('companion.stats.status.' + a.status) })
+                : t('companion.stats.alert.brainMany', { n: String(a.n), t: hhmm(a.t) })
+        }
+    }
+    const warn = model.alerts.length > 0
+    const lightLabel = warn ? t('companion.stats.issues', { n: String(model.alerts.length) }) : t('companion.stats.allGood')
 
     return (
-        <div className="xh space-y-4">
+        <div className={'xb relative' + (intro ? ' xb-intro' : '')}>
             <style>{css}</style>
-            <div className="flex items-center justify-between pt-1">
-                <button type="button" onClick={back} className="xh-pill" style={{ background: 'var(--card)', color: 'var(--ink-2)', boxShadow: '0 1px 0 var(--line)' }}>
-                    ‹ {t('companion.stats.back')}
+            <div className="relative flex h-11 items-center justify-between">
+                <button type="button" onClick={back} aria-label={t('companion.stats.back')}
+                    className="-ml-3 flex h-11 w-11 items-center justify-center text-[15px]" style={{ color: I2 }}>‹</button>
+                <button type="button" className="xb-light -mr-3 grid h-11 w-11 place-items-center" aria-label={lightLabel} aria-expanded={open}
+                    data-state={warn ? 'warn' : 'ok'} onClick={() => setOpen(v => !v)}>
+                    <i className={warn ? 'xb-breathe' : undefined} style={{ background: warn ? AM : CY, boxShadow: `0 0 12px ${warn ? AM : CY}` }} />
                 </button>
-                <span className="xh-eyebrow">{t('companion.stats.today')} · {new Date(now).toLocaleDateString(undefined, { month: 'long', day: 'numeric', weekday: 'short' })}</span>
+                {open ? (
+                    <div className="xb-tip" role="status">
+                        {warn ? model.alerts.map((a, i) => <p key={i} style={{ color: AM }}>{alertText(a)}</p>) : <p style={{ color: I2 }}>{t('companion.stats.allGood')}</p>}
+                    </div>
+                ) : null}
             </div>
 
-            <section className="xh-screen" aria-label={t('companion.stats.title')}>
-                <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                        <span className="xh-pill" style={{ background: 'rgba(255,255,255,.08)', color: 'var(--screen-ink)' }}>
-                            <span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: issues ? 'var(--warn)' : 'var(--glow)', boxShadow: `0 0 8px ${issues ? 'var(--warn)' : 'var(--glow)'}` }} />
-                            {issues ? t('companion.stats.issues', { n: String(issues) }) : t('companion.stats.allGood')}
-                        </span>
-                        <p className="mt-4 text-footnote" style={{ color: 'var(--screen-2)' }}>{t('companion.stats.seated')}</p>
-                        <p className="xh-big" style={{ color: 'var(--glow)' }}>{fmtMin(seated)}</p>
-                        <p className="mt-1 text-footnote" style={{ color: 'var(--screen-2)' }}>{t('companion.stats.longest', { v: fmtMin(longest) })}</p>
-                        <p className="text-footnote" style={{ color: 'var(--screen-ink)' }}>
-                            {current ? t('companion.stats.now', { mood: t('companion.mood.' + current) }) : t('companion.stats.notWatching')}
-                        </p>
-                    </div>
-                    <Face mood={current} />
-                </div>
-                <div className="mt-5 grid grid-cols-3 gap-2 border-t pt-4" style={{ borderColor: 'rgba(255,255,255,.08)' }}>
-                    {[
-                        [t('companion.stats.calls'), String(h.calls), fmtMin(h.callMinutes)],
-                        [t('companion.stats.reply'), h.replyMs ? (h.replyMs.p50 / 1000).toFixed(2) + 's' : '–', h.replyMs ? t('companion.stats.p90', { v: (h.replyMs.p90 / 1000).toFixed(1) + 's' }) : ' '],
-                        [t('companion.stats.brain'), h.brain.n ? `${h.brain.answered}/${h.brain.n}` : '–', h.brain.p50s !== undefined ? t('companion.stats.median', { v: h.brain.p50s.toFixed(0) + 's' }) : ' ']
-                    ].map(([label, value, note]) => (
-                        <div key={label} className="min-w-0">
-                            <p className="truncate text-[11px]" style={{ color: 'var(--screen-2)' }}>{label}</p>
-                            <p className="xh-num tabular-nums">{value}</p>
-                            <p className="truncate text-[11px]" style={{ color: 'var(--screen-2)' }}>{note}</p>
+            <Clock model={model.clock} glow={ids + 'g1'}
+                label={t('companion.stats.clockLabel', { v: dur(model.clock.seatedMin), l: dur(model.clock.longestMin) })} />
+
+            <div className="h-9" />
+            <Film model={model.film} share={model.share} glow={ids + 'g2'} label={t('companion.stats.film')} />
+
+            <div className="h-9" />
+            <div className="xb-log">
+                {model.events.map((e, i) => {
+                    const text = e.kind === 'rem' ? t('companion.stats.why.' + e.why) : e.q
+                    return (
+                        <div key={e.t + e.kind} className="xb-ev fade" style={{ ...anim(2.6 + Math.min(i, 8) * 0.1), color: e.kind === 'fail' ? AM : undefined }} data-kind={e.kind}>
+                            <svg viewBox="-1 -1 20 16" aria-hidden><Icon kind={e.kind} x={0} y={0} pp={2} /></svg>
+                            <span className="t">{hhmm(e.t)}</span>
+                            <span className="min-w-0 break-words">{text}</span>
                         </div>
-                    ))}
-                </div>
-            </section>
-
-            <Section title={t('companion.stats.moodTitle')} aside={t('companion.stats.guess')} tip={tipFor('mood')}>
-                {moodTotal ? (
-                    <div className="mb-4">
-                        {/* One whole, split by mood: share printed where it fits, names in the legend below. */}
-                        <div className="flex h-9 w-full gap-[2px] overflow-hidden rounded-xl" role="img" aria-label={t('companion.stats.mix')}>
-                            {MOODS.filter(m => minutes[m]).map(m => {
-                                const share = minutes[m] / moodTotal
-                                return (
-                                    <div key={m} className="flex items-center justify-center text-[12px] font-semibold"
-                                        style={{ width: `${share * 100}%`, background: `var(--${m})`, color: m === 'tired' ? '#0b0b0b' : '#fff' }}
-                                        onPointerEnter={show('mood', `${moodLabel(m)} · ${fmtMin(minutes[m])}`)} onPointerDown={show('mood', `${moodLabel(m)} · ${fmtMin(minutes[m])}`)} onPointerLeave={hide}>
-                                        {share >= 0.12 ? Math.round(share * 100) + '%' : ''}
-                                    </div>
-                                )
-                            })}
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-footnote" style={{ color: 'var(--ink-2)' }}>
-                            {MOODS.map(m => <span key={m} className="flex items-center gap-1.5">
-                                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: `var(--${m})` }} />{moodLabel(m)} <span style={{ color: 'var(--muted)' }}>{fmtMin(minutes[m])}</span></span>)}
-                        </div>
-                    </div>
-                ) : <p className="mb-3 text-footnote" style={{ color: 'var(--muted)' }}>{t('companion.stats.noMood')}</p>}
-                <svg viewBox={`0 0 ${W} 74`} className="w-full" role="img" aria-label={t('companion.stats.dayline')} onPointerLeave={hide}>
-                    <rect x={0} y={6} width={W} height={22} rx={11} fill="var(--track)" />
-                    {runs.map(r => {
-                        const label = `${hhmm(r.from)}–${hhmm(r.to)} · ${moodLabel(r.mood)} · ${fmtMin((r.to - r.from) / 60_000)}`
-                        return <rect key={'m' + r.from} x={x(r.from) + 1} y={6} width={Math.max(3, x(r.to) - x(r.from) - 2)} height={22} rx={8}
-                            fill={`var(--${r.mood})`} onPointerEnter={show('mood', label)} onPointerDown={show('mood', label)} />
-                    })}
-                    {sits.map(s => {
-                        const label = `${hhmm(s.from)}–${hhmm(s.to)} · ${t('companion.stats.sat')} ${fmtMin((s.to - s.from) / 60_000)}`
-                        return <g key={'s' + s.from} onPointerEnter={show('mood', label)} onPointerDown={show('mood', label)}>
-                            <rect x={x(s.from) + 1} y={38} width={Math.max(3, x(s.to) - x(s.from) - 2)} height={6} rx={3} fill="var(--ink)" opacity={0.75} />
-                            <rect x={x(s.from)} y={32} width={Math.max(8, x(s.to) - x(s.from))} height={18} fill="transparent" />
-                        </g>
-                    })}
-                    {[0, 0.5, 1].map(f => (
-                        <text key={f} x={f * W} y={66} fontSize={10} fill="var(--muted)" textAnchor={f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}>
-                            {f === 1 ? t('companion.stats.nowShort') : hhmm(from + span * f)}
-                        </text>
-                    ))}
-                </svg>
-                <p className="text-[11px]" style={{ color: 'var(--muted)' }}>{t('companion.stats.daylineNote')}</p>
-            </Section>
-
-            <Section title={t('companion.stats.weekTitle')} aside={t('companion.stats.avg', { v: fmtMin(weekAvg) })} tip={tipFor('week')}>
-                <svg viewBox={`0 0 ${W} 132`} className="w-full" role="img" aria-label={t('companion.stats.weekTitle')} onPointerLeave={hide}>
-                    {week.map((d, i) => {
-                        const band = W / week.length
-                        const cx = band * i + band / 2
-                        const h = (d.minutes / maxWeek) * 96
-                        const today = i === week.length - 1
-                        const label = `${new Date(d.day).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric', weekday: 'short' })} · ${fmtMin(d.minutes)}`
-                        return (
-                            <g key={d.day} onPointerEnter={show('week', label)} onPointerDown={show('week', label)}>
-                                <rect x={cx - 11} y={8} width={22} height={96} rx={11} fill="var(--track)" />
-                                {h > 0 ? <rect x={cx - 11} y={104 - Math.max(h, 22)} width={22} height={Math.max(h, 22)} rx={11}
-                                    fill={today ? 'var(--amber)' : 'var(--seq)'} opacity={today ? 1 : 0.85} /> : null}
-                                <text x={cx} y={124} fontSize={11} textAnchor="middle" fill={today ? 'var(--ink)' : 'var(--muted)'} fontWeight={today ? 700 : 400}>
-                                    {today ? t('companion.stats.todayShort') : new Date(d.day).toLocaleDateString(undefined, { weekday: 'narrow' })}
-                                </text>
-                                <rect x={band * i} y={0} width={band} height={110} fill="transparent" />
-                            </g>
-                        )
-                    })}
-                    {weekAvg > 0 ? <line x1={4} x2={W - 4} y1={104 - (weekAvg / maxWeek) * 96} y2={104 - (weekAvg / maxWeek) * 96}
-                        stroke="var(--ink)" strokeOpacity={0.35} strokeDasharray="3 4" /> : null}
-                </svg>
-            </Section>
-
-            <Section title={t('companion.stats.healthTitle')} aside={issues ? t('companion.stats.issues', { n: String(issues) }) : t('companion.stats.allGood')}>
-                <div className="grid grid-cols-2 gap-2">
-                    <Vital ok={live.brainRoom} label={t('companion.stats.room')} value={t(live.brainRoom ? 'companion.stats.on' : 'companion.stats.off')} />
-                    <Vital ok={live.calling ? !live.reconnecting : undefined} label={t('companion.stats.line')}
-                        value={t(live.calling ? live.reconnecting ? 'companion.stats.reconnecting' : 'companion.stats.connected' : 'companion.stats.idle')} />
-                    <Vital ok={live.watching ? true : undefined} label={t('companion.stats.camera')} value={t(live.watching ? 'companion.stats.on' : 'companion.stats.off')} />
-                    <Vital ok={h.reconnects <= 20} label={t('companion.stats.reconnects')} value={String(h.reconnects)} />
-                    <Vital ok={!h.faults.length} label={t('companion.stats.faults')}
-                        value={h.faults.length ? h.faults.map(f => `${t('companion.' + f.issue)}×${f.count}`).join(' ') : t('companion.stats.none')} />
-                    <Vital ok={h.brain.n ? h.brain.answered === h.brain.n : undefined} label={t('companion.stats.brain')}
-                        value={h.brain.n ? `${h.brain.answered}/${h.brain.n} · ${t('companion.stats.steps', { n: String(h.brain.steps ?? 0) })}` : '–'} />
-                </div>
-            </Section>
-
-            <Section title={t('companion.stats.eventsTitle')}>
-                {events.length ? (
-                    <ol className="relative ml-1 space-y-3 border-l pl-4" style={{ borderColor: 'var(--line)' }}>
-                        {events.map(e => (
-                            <li key={e.kind + e.t} className="relative">
-                                <span aria-hidden className="absolute -left-[21px] top-1 inline-flex h-3 w-3 rounded-full ring-4"
-                                    style={{ background: e.kind === 'remind' ? 'var(--amber)' : e.ok ? 'var(--seq)' : 'var(--bad)', ['--tw-ring-color' as string]: 'var(--card)' }} />
-                                <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                                    {hhmm(e.t)} · {t(e.kind === 'remind' ? 'companion.stats.kindRemind' : 'companion.stats.kindBrain')}
-                                </p>
-                                <p className="break-words text-footnote">{e.text}</p>
-                                <p className="text-[11px]" style={{ color: e.ok ? 'var(--ink-2)' : 'var(--bad)' }}>{e.ok ? '' : '! '}{e.meta}</p>
-                            </li>
-                        ))}
-                    </ol>
-                ) : <p className="text-footnote" style={{ color: 'var(--muted)' }}>{t('companion.stats.noEvents')}</p>}
-            </Section>
-
-            <div className="flex items-center justify-between gap-3 px-1">
-                <p className="text-[11px]" style={{ color: 'var(--muted)' }}>{t('companion.stats.privacy')}</p>
-                <button type="button" className="xh-pill shrink-0" style={{ color: 'var(--ink-2)', boxShadow: 'inset 0 0 0 1px var(--line)' }}
-                    onClick={() => { if (confirm(t('companion.stats.clearConfirm'))) log.clear() }}>{t('companion.stats.clear')}</button>
+                    )
+                })}
             </div>
         </div>
     )
 }
+
+export const BACKSIDE_BG = BG

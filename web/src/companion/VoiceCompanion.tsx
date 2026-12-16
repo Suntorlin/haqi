@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import type { CallOptions } from './call'
 import type { BrainProgress } from './cerebellum'
 import { empathy, type Wellbeing } from './wellbeing'
-import { StatusView } from './StatusView'
+import { BACKSIDE_BG, StatusView } from './StatusView'
 import type { ApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -141,9 +141,9 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
             </div>
             <Description className="sr-only">{t(preview ? 'companion.previewPrivacy' : 'companion.privacy')}</Description>
             {stats ? (
-                // The back of 小哈: a full-screen sheet with its own scroll, over the room.
-                <div className="xh-sheet fixed inset-0 z-20 overflow-y-auto">
-                    <div className="mx-auto w-full max-w-lg px-5 pt-[max(12px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))]">
+                // The back of 小哈: a full-screen sheet with its own scroll, over the room. Always dark, like the design.
+                <div className="fixed inset-0 z-20 overflow-y-auto" style={{ background: `radial-gradient(420px 380px at 50% 230px, rgba(98,230,211,.08), transparent 70%) local, ${BACKSIDE_BG}` }}>
+                    <div className="mx-auto w-full max-w-[390px] px-6 pt-[max(16px,env(safe-area-inset-top))] pb-[max(40px,env(safe-area-inset-bottom))]">
                         <StatusView log={room.log} back={() => setStats(false)}
                             live={{ calling: Boolean(calling), reconnecting: Boolean(reconnecting), watching: Boolean(watching), brainRoom }} />
                     </div>
