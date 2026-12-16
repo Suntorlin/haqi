@@ -5,6 +5,7 @@ import { empathy, type Wellbeing } from './wellbeing'
 import { BACKSIDE_BG, StatusView } from './StatusView'
 import type { ApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { FitText } from '@/components/ui/FitText'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/IconButton'
 import { StatusMessage } from '@/components/ui/StatusText'
@@ -216,9 +217,8 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview, legac
                                 </p>
                                 {!expanded && result.receipt?.area === 'attention' && result.receipt.outcome === 'read'
                                     && result.receipt.rows.length === 1 ? (
-                                    <p className="line-clamp-2 w-full break-words text-center text-body text-[var(--social-fg-muted)]">
-                                        {result.receipt.rows[0].label}
-                                    </p>
+                                    <FitText kind="preview" lines={2} text={result.receipt.rows[0].label}
+                                        className="w-full text-center text-body text-[var(--social-fg-muted)]" />
                                 ) : null}
                                 <div className="flex items-center justify-center gap-1 empty:hidden">
                                     {!proposing ? (
