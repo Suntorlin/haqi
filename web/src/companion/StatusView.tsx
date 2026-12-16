@@ -294,3 +294,4 @@ export function StatusView({ log, live, back, close }: {
 }
 
 export const BACKSIDE_BG = BG
+export const BACKSIDE_ACCENT = CY

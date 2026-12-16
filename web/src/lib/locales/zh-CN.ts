@@ -52,6 +52,7 @@ export default {
   'companion.stats.clearConfirm': "清空这台设备上小哈的全部记录？",
   'companion.stats.allGood': "一切正常",
   'companion.stats.issues': "有 {n} 项要留意",
+  'companion.roomClosed': '小哈的通话还没开通。',
   'companion.brainOff': '大脑房间没开。请检查预览服务的 Gemini 密钥和大脑员工设置。',
   'companion.openBrain': '连上 HAQI 大脑',
   'companion.brain': '大脑',

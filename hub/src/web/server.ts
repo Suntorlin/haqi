@@ -7,6 +7,7 @@ import { configuration } from '../configuration'
 import { PROTOCOL_VERSION } from '@hapi/protocol'
 import type { SyncEngine } from '../sync/syncEngine'
 import { createAuthMiddleware, type WebAppEnv } from './middleware/auth'
+import { brainRoomOptionsFromEnv, createBrainRoomRoutes } from './routes/brainRoom'
 import { createAuthRoutes } from './routes/auth'
 import { createBindRoutes } from './routes/bind'
 import { createEventsRoutes } from './routes/events'
@@ -157,6 +158,11 @@ function createWebApp(options: {
     app.route('/api', createGitRoutes(options.getSyncEngine))
     app.route('/api', createPushRoutes(options.store, options.vapidPublicKey))
     app.route('/api', createVoiceRoutes(async (path, init) => app.request(path, init)))
+    app.route('/api', createBrainRoomRoutes({
+        jwtSecret: options.jwtSecret,
+        dispatch: async (path, init) => app.request(path, init),
+        ...brainRoomOptionsFromEnv()
+    }))
     app.route('/api', createUsageRoutes())
     app.route('/api', createGroupsRoutes(options.getSyncEngine))
     app.route('/api', createReviewLoopsRoutes(options.getSyncEngine))

@@ -67,7 +67,7 @@ const inventory = {
     ],
     voice: [
         'askCompanion', 'resolveCompanion', 'getDictationStatus', 'sendDictationChunk', 'transcribeAudio',
-        'fetchVoiceToken'
+        'fetchVoiceToken', 'voiceRoomFetch'
     ],
     settings: [
         'authenticate', 'bind', 'getExperimentalSettings', 'updateExperimentalSettings',

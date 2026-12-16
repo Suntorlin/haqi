@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { resolve } from 'node:path'
 import { createRequire } from 'node:module'
+import { faceAssets } from './vite.face'
 
 const require = createRequire(import.meta.url)
 const base = process.env.VITE_BASE_URL || '/'
@@ -56,6 +57,8 @@ export default defineConfig({
         }
     },
     plugins: [
+        // 「看着我」 in the brain room: the on-device face runtime and model, served from /assets/face.
+        faceAssets(resolve(__dirname, 'dist')),
         react(),
         VitePWA({
             registerType: 'autoUpdate',

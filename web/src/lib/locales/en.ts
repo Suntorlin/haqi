@@ -52,6 +52,7 @@ export default {
   'companion.stats.clearConfirm': "Clear all of Xiaoha's records on this device?",
   'companion.stats.allGood': "All good",
   'companion.stats.issues': "{n} to check",
+  'companion.roomClosed': 'Calls with Xiaoha are not set up yet.',
   'companion.brainOff': 'The brain room is off. Check the Gemini key and the brain employee of the preview service.',
   'companion.openBrain': 'Connect the HAQI brain',
   'companion.brain': 'Brain',

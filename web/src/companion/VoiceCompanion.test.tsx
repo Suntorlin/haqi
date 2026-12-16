@@ -22,9 +22,10 @@ function setup(standalone = false) {
         getTask: vi.fn(async () => { throw Error() }),
         getSession: vi.fn(async () => { throw Error() }),
         getDictationStatus: vi.fn(async () => ({ available: true })),
-        transcribeAudio: vi.fn(async () => ({ text: '现在有多少个会话在工作？' }))
+        transcribeAudio: vi.fn(async () => ({ text: '现在有多少个会话在工作？' })),
+        voiceRoomFetch: vi.fn(async (_path: string, _init: RequestInit) => new Response(null, { status: 404 }))
     }
-    const room = <VoiceRoom api={api} scope={{ kind: 'overview' }} standalone={standalone} close={vi.fn()} />
+    const room = <VoiceRoom legacy api={api} scope={{ kind: 'overview' }} standalone={standalone} close={vi.fn()} />
     const view = render(<I18nProvider>{standalone ? room : <Dialog open>{room}</Dialog>}</I18nProvider>)
     return { api, view }
 }
@@ -414,10 +415,57 @@ describe('token refresh', () => {
         await submit('你在什么环境上运行？')
         await screen.findByText('自然对话回答')
         const fresh = { ...first.api, askCompanion: vi.fn(async () => ({ text: '新客户端回答' })) }
-        first.view.rerender(<I18nProvider><Dialog open><VoiceRoom api={fresh} scope={{ kind: 'overview' }} close={vi.fn()} /></Dialog></I18nProvider>)
+        first.view.rerender(<I18nProvider><Dialog open><VoiceRoom legacy api={fresh} scope={{ kind: 'overview' }} close={vi.fn()} /></Dialog></I18nProvider>)
         expect(screen.getByText('自然对话回答')).toBeTruthy()
         await submit('再说一次你在哪里运行？')
         await screen.findByText('新客户端回答')
         expect(first.api.askCompanion).toHaveBeenCalledOnce()
+    })
+})
+
+describe('brain room on every entry', () => {
+    function brainSetup(open: boolean) {
+        const voiceRoomFetch = vi.fn(async (path: string, _init: RequestInit) => path === '/api/voice/room'
+            ? Response.json({ brain: open })
+            : path === '/api/voice/live-token' ? Response.json({ name: 'auth_tokens/example' }) : new Response(null, { status: 404 }))
+        const api = {
+            resolveCompanion: vi.fn(), askCompanion: vi.fn(), getTasks: vi.fn(), getSessions: vi.fn(), getTask: vi.fn(),
+            getSession: vi.fn(), getDictationStatus: vi.fn(), transcribeAudio: vi.fn(), voiceRoomFetch
+        }
+        render(<I18nProvider><Dialog open><VoiceRoom api={api as never} scope={{ kind: 'session', id: 's1' }} close={vi.fn()} /></Dialog></I18nProvider>)
+        return { api, voiceRoomFetch }
+    }
+
+    it('opens the brain room by default: no typing, no single-turn model call', async () => {
+        const startCall = vi.spyOn(CompanionSession.prototype, 'startCall').mockResolvedValue(undefined)
+        const { api, voiceRoomFetch } = brainSetup(true)
+        await waitFor(() => expect(voiceRoomFetch).toHaveBeenCalledWith('/api/voice/room', expect.anything()))
+        expect(screen.queryByRole('button', { name: '打字' })).toBeNull()
+        const start = screen.getByRole('button', { name: /同意并直连 Google/ })
+        await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
+        await act(async () => { fireEvent.click(start) })
+        expect(startCall).toHaveBeenCalledOnce()
+        const options = startCall.mock.calls[0][0]
+        expect(options.engine).toBe('brain')
+        // The live token comes from this Hub, with the app login, not the preview marker.
+        expect(await options.brain.ticket!(new AbortController().signal)).toBe('auth_tokens/example')
+        expect(voiceRoomFetch).toHaveBeenCalledWith('/api/voice/live-token', expect.objectContaining({ method: 'POST' }))
+        const init = voiceRoomFetch.mock.calls.find(c => c[0] === '/api/voice/live-token')![1]
+        expect(new Headers(init.headers).get('x-companion-room')).toBe('brain')
+        expect(new Headers(init.headers).get('authorization')).toBeNull()
+        expect(api.askCompanion).not.toHaveBeenCalled()
+        startCall.mockRestore()
+    })
+
+    it('says so when the Hub has no brain room, and does not start', async () => {
+        const startCall = vi.spyOn(CompanionSession.prototype, 'startCall')
+        const { api } = brainSetup(false)
+        await screen.findByText('小哈的通话还没开通。')
+        const start = screen.getByRole('button', { name: /同意并直连 Google/ }) as HTMLButtonElement
+        expect(start.disabled).toBe(true)
+        fireEvent.click(start)
+        expect(startCall).not.toHaveBeenCalled()
+        expect(api.askCompanion).not.toHaveBeenCalled()
+        startCall.mockRestore()
     })
 })

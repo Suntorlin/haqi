@@ -10,7 +10,7 @@ import type { FaceWatch } from './face'
 import { describe as describeLook, type Wellbeing } from './wellbeing'
 import { journal, type Journal } from './journal'
 
-export type VoicePort = ReadPort & Pick<ApiClient, 'getDictationStatus' | 'transcribeAudio' | 'askCompanion' | 'resolveCompanion'>
+export type VoicePort = ReadPort & Pick<ApiClient, 'getDictationStatus' | 'transcribeAudio' | 'askCompanion' | 'resolveCompanion' | 'voiceRoomFetch'>
 export type MediaPort = {
     capture: typeof capture
     speak: typeof speak
