@@ -1,11 +1,16 @@
 import type { Mood } from './wellbeing'
 
 /**
- * 小哈的运行记录，只存在这台设备的浏览器里（localStorage），给「小哈的状态」页面画图用。
+ * 小哈的运行记录，存在本机 HAQI Hub 里（/api/companion/journal），给「小哈的状态」页面画图用。
+ * 同一账号在任何设备、浏览器打开都看到同一份。只发到本站 /api，不发给第三方。
  * 心情每分钟记一个点（只在「看着我」开着时）；通话、重连、出错、应声延迟、大脑问答、提醒各记一条。
- * 不上传。保留 14 天，最多 20000 条。页面上可以一键清空。
+ * 保留 14 天，最多 20000 条。页面上可以一键清空，Hub 上的也一起清。
+ *
+ * 写：先进内存和本地待传队列（localStorage），5 秒内合并或满 50 条一起上传；失败或离线留在队列，
+ * 联网、下次记录或 30 秒后再传。每条带 id，Hub 按 id 去重，重传不会多出来。
+ * 读：连上 Hub 时读一次；状态页开着时每 60 秒读一次，再并上还没传上去的。
  */
-export type Entry =
+type Kind =
     | { t: number; k: 'mood'; m: Mood; p: 0 | 1 }
     | { t: number; k: 'call'; a: 'start' | 'end' }
     | { t: number; k: 'reconnect' }
@@ -14,47 +19,177 @@ export type Entry =
     | { t: number; k: 'consult'; q: string; s: string; ms: number; steps: number }
     | { t: number; k: 'remind'; why: 'seated' | 'tired' | 'night' }
     | { t: number; k: 'camera'; a: 'on' | 'off' }
+export type Entry = Kind & { id?: string }
+
+/** The Hub's journal endpoints (ApiClient in the app, a fake in tests). */
+export type JournalRemote = {
+    list(from: number, to: number): Promise<{ entries: Entry[] }>
+    save(entries: Entry[]): Promise<unknown>
+    clear(): Promise<unknown>
+}
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
-const STORAGE_NAME = 'xiaoha.journal.v1'
+/** Before the Hub kept the journal: the whole journal on this device. Read once, moved into the outbox. */
+const LEGACY = 'xiaoha.journal.v1'
+const OUTBOX = 'xiaoha.journal.outbox.v1'
+/** Set while a clear has not reached the Hub yet; the Hub is cleared before anything new is sent. */
+const CLEARING = 'xiaoha.journal.clearing.v1'
 const KEEP_MS = 14 * 86_400_000
 const MAX = 20_000
+const BATCH = 50
+const WAIT_MS = 5_000
+const RETRY_MS = 30_000
+const REFRESH_MS = 60_000
+const POST_MAX = 2_000
+
+const newId = () => globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2)
+const valid = (raw: unknown): Entry[] => Array.isArray(raw)
+    ? raw.filter((e): e is Entry => Boolean(e) && typeof e.t === 'number' && typeof e.k === 'string') : []
+
+/** Oldest first, one per id, nothing older than 14 days before the newest, at most MAX. */
+function tidy(list: Entry[]): Entry[] {
+    const byId = new Map<string, Entry>()
+    for (const e of list) byId.set(e.id!, e)
+    const out = [...byId.values()].sort((a, b) => a.t - b.t)
+    const newest = out.at(-1)?.t ?? 0
+    let drop = 0
+    while (drop < out.length && (out[drop].t < newest - KEEP_MS || out.length - drop > MAX)) drop++
+    return drop ? out.slice(drop) : out
+}
 
 export class Journal {
     private entries?: Entry[]
+    private queue?: Entry[]
     private listeners = new Set<() => void>()
     private version = 0
+    private remote: JournalRemote | null = null
+    private chain: Promise<void> = Promise.resolve()
+    private timer?: ReturnType<typeof setTimeout>
+    private poll?: ReturnType<typeof setInterval>
+    private followers = 0
+    private clears = 0
 
-    constructor(private readonly store: Store | undefined = globalThis.localStorage) {}
+    constructor(private readonly store: Store | undefined = globalThis.localStorage) {
+        globalThis.addEventListener?.('online', () => { void this.flush() })
+    }
+
+    private read(key: string): Entry[] {
+        try { return valid(JSON.parse(this.store?.getItem(key) ?? '[]')) } catch { return [] }
+    }
+
+    private save(): boolean {
+        try { this.store?.setItem(OUTBOX, JSON.stringify(this.outbox())); return true } catch { return false /* Full storage: keep it in memory for this visit. */ }
+    }
+
+    private notify() {
+        this.version++
+        for (const listener of this.listeners) listener()
+    }
+
+    /** Entries not yet on the Hub. On first use, the old device-only journal moves in here with ids. */
+    private outbox(): Entry[] {
+        if (this.queue) return this.queue
+        const queue = this.read(OUTBOX).map(e => e.id ? e : { ...e, id: newId() })
+        const legacy = this.read(LEGACY)
+        this.queue = tidy([...queue, ...legacy.map(e => ({ ...e, id: e.id ?? newId() }))])
+        // Ids are fixed once written, so a retry after a lost reply cannot make a second copy.
+        if (legacy.length ? this.save() : true) this.store?.removeItem(LEGACY)
+        return this.queue
+    }
 
     private load(): Entry[] {
-        if (this.entries) return this.entries
-        try {
-            const raw = JSON.parse(this.store?.getItem(STORAGE_NAME) ?? '[]')
-            this.entries = Array.isArray(raw) ? raw.filter(e => e && typeof e.t === 'number' && typeof e.k === 'string') : []
-        } catch { this.entries = [] }
-        return this.entries
+        return this.entries ??= [...this.outbox()]
     }
 
     add(entry: Entry) {
-        const entries = this.load()
-        entries.push(entry)
-        const cutoff = entry.t - KEEP_MS
-        let drop = 0
-        while (drop < entries.length && (entries[drop].t < cutoff || entries.length - drop > MAX)) drop++
-        if (drop) entries.splice(0, drop)
-        try { this.store?.setItem(STORAGE_NAME, JSON.stringify(entries)) } catch { /* Full storage: keep it in memory for this visit. */ }
-        this.version++
-        for (const listener of this.listeners) listener()
+        const e: Entry = entry.id ? entry : { ...entry, id: newId() }
+        this.entries = tidy([...this.load(), e])
+        this.queue = tidy([...this.outbox(), e])
+        this.save()
+        this.notify()
+        if (this.queue.length >= BATCH) void this.flush()
+        else this.timer ??= setTimeout(() => { void this.flush() }, WAIT_MS)
     }
 
     all(): readonly Entry[] { return this.load() }
 
     clear() {
         this.entries = []
-        this.store?.removeItem(STORAGE_NAME)
-        this.version++
-        for (const listener of this.listeners) listener()
+        this.queue = []
+        this.clears++
+        this.save()
+        try { this.store?.setItem(CLEARING, String(Date.now())) } catch { /* Full storage: still cleared on the Hub this visit. */ }
+        this.store?.removeItem(LEGACY)
+        this.notify()
+        void this.flush()
+    }
+
+    /** The app calls this when the user signs in (a remote) or out (null). */
+    connect(remote: JournalRemote | null) {
+        this.remote = remote
+        if (remote) void this.refresh()
+    }
+
+    /** The status page: read from the Hub now and every minute while it is open. Returns the stop. */
+    follow = () => {
+        if (this.followers++ === 0) {
+            void this.refresh()
+            this.poll = setInterval(() => { void this.refresh() }, REFRESH_MS)
+        }
+        return () => { if (--this.followers === 0) clearInterval(this.poll) }
+    }
+
+    /** Send what is waiting. Runs one at a time, so a clear never lands before an earlier upload. */
+    flush(): Promise<void> {
+        return this.enqueue(() => this.push())
+    }
+
+    /** Send what can be sent, then read the last 14 days from the Hub and add what is still waiting. */
+    refresh(): Promise<void> {
+        return this.enqueue(async () => {
+            await this.push()
+            const remote = this.remote
+            // Not signed in, or a clear has not reached the Hub: show only what is on this device.
+            if (!remote || this.store?.getItem(CLEARING)) return
+            const clears = this.clears
+            const now = Date.now()
+            let got: Entry[]
+            try { got = valid((await remote.list(now - KEEP_MS, now + 60_000)).entries).filter(e => typeof e.id === 'string') } catch { return }
+            // A clear while the answer was on its way: the answer is stale.
+            if (clears !== this.clears || this.store?.getItem(CLEARING)) return
+            this.entries = tidy([...got, ...this.outbox()])
+            this.notify()
+        })
+    }
+
+    private enqueue(job: () => Promise<unknown>): Promise<void> {
+        this.chain = this.chain.then(job).then(() => {}, () => {})
+        return this.chain
+    }
+
+    /** True when nothing is left to send. */
+    private async push(): Promise<boolean> {
+        clearTimeout(this.timer)
+        this.timer = undefined
+        const remote = this.remote
+        if (!remote) return false
+        try {
+            if (this.store?.getItem(CLEARING)) {
+                await remote.clear()
+                this.store.removeItem(CLEARING)
+            }
+            while (this.outbox().length) {
+                const batch = this.outbox().slice(0, POST_MAX)
+                await remote.save(batch)
+                const sent = new Set(batch.map(e => e.id))
+                this.queue = this.outbox().filter(e => !sent.has(e.id))
+                this.save()
+            }
+            return true
+        } catch {
+            this.timer ??= setTimeout(() => { void this.flush() }, RETRY_MS)
+            return false
+        }
     }
 
     subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }

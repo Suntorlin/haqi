@@ -1549,6 +1549,19 @@ export class ApiClient {
         })
     }
 
+    /** 小哈的运行记录，存在本机 Hub（见 companion/journal.ts）。 */
+    async getCompanionJournal<E>(from: number, to: number): Promise<{ entries: E[] }> {
+        return await this.request(`/api/companion/journal?from=${from}&to=${to}`, { cache: 'no-store' })
+    }
+
+    async saveCompanionJournal<E>(entries: E[]): Promise<{ saved: number }> {
+        return await this.request('/api/companion/journal', { method: 'POST', body: JSON.stringify({ entries }) })
+    }
+
+    async clearCompanionJournal(): Promise<{ deleted: number }> {
+        return await this.request('/api/companion/journal', { method: 'DELETE' })
+    }
+
     /**
      * The brain room (Gemini cerebellum + HAQI brain) on this Hub: /api/voice/room, live-token, brain*.
      * Same login and token refresh as every other call, but the caller reads the status itself (410 closed, 429 busy).
