@@ -7,6 +7,8 @@
 }
 
 :root {
+  /* Room the 小哈 orb needs under the last row of a scroll area: orb 52 + gap 12 (companion/orbPosition.ts). */
+  --orb-clearance: 64px;
   /* Spaces §8 motion tokens (spaces-design-system/tokens.css). */
   --dur-exit: 200ms;
   --dur-state: 250ms;

@@ -347,7 +347,7 @@ export function HappyThread(props: {
                             isSocial ? 'social-chat outline-none' : ''
                         )}
                     >
-                        <div ref={contentRef} className={`mx-auto w-full max-w-content min-w-0 ${isSocial ? 'px-4 pt-4' : isCompact ? 'px-2 pt-2' : 'px-3 pt-3'}`} style={composerPadding(isSocial ? '1.25rem' : isCompact ? '0.5rem' : '0.75rem')}>
+                        <div ref={contentRef} className={`mx-auto w-full max-w-content min-w-0 ${isSocial ? 'px-4 pt-4' : isCompact ? 'px-2 pt-2' : 'px-3 pt-3'}`} style={composerPadding(`calc(${isSocial ? '1.25rem' : isCompact ? '0.5rem' : '0.75rem'} + var(--orb-clearance))`)}>
                             {showSkeleton ? (
                                 <MessageSkeleton />
                             ) : (

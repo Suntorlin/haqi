@@ -1638,7 +1638,7 @@ function GroupBriefTurnDetailList(props: {
                         }}
                     />
                 ),
-                Footer: () => <div className="h-2" />
+                Footer: () => <div className="h-[calc(0.5rem+var(--orb-clearance))]" />
             }}
             itemContent={(index, message) => (
                 <TimelineBubble
@@ -1959,7 +1959,7 @@ function GroupBriefTurnList(props: {
                                         }}
                                     />
                                 ),
-                                Footer: () => <div className="h-3" />
+                                Footer: () => <div className="h-[calc(0.75rem+var(--orb-clearance))]" />
                             }}
                             itemContent={(_index, turn) => {
                                 const isOpen = turn.status === 'open'

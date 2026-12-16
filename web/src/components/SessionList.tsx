@@ -297,6 +297,11 @@ const SessionListScroller = forwardRef<HTMLDivElement, React.ComponentProps<'div
     }
 )
 
+/** Room under the last row, so the 小哈 orb never covers it when the list is scrolled to the end. */
+function OrbClearance() {
+    return <div aria-hidden className="h-[var(--orb-clearance)]" />
+}
+
 function ListHeader(props: { context?: ListHeaderContext }) {
     return <>{props.context?.header ?? null}</>
 }
@@ -308,6 +313,7 @@ function ListEmptyPlaceholder(props: { context?: ListHeaderContext }) {
 const FEED_VIRTUOSO_COMPONENTS = {
     Scroller: SessionListScroller,
     Header: ListHeader,
+    Footer: OrbClearance,
     EmptyPlaceholder: ListEmptyPlaceholder
 }
 
@@ -1582,7 +1588,8 @@ export function SessionList(props: {
                             context={listHeaderContext}
                             components={{
                                 Scroller: SessionListScroller,
-                                Header: ListHeader
+                                Header: ListHeader,
+                                Footer: OrbClearance
                             }}
                             computeItemKey={(index, row) => (
                                 // Folding employees can shrink the rows under Virtuoso's initial count for one render.
