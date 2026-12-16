@@ -39,7 +39,10 @@ function fakeBrain() {
         },
         wait: (id, _since, signal) => new Promise((resolve, reject) => {
             waiting.set(id, resolve)
-            signal.addEventListener('abort', () => reject(Error('aborted')), { once: true })
+            signal.addEventListener('abort', () => {
+                if (waiting.get(id) === resolve) waiting.delete(id)
+                reject(Error('aborted'))
+            }, { once: true })
         }),
         cancel: vi.fn(),
         end: callId => { ended.push(callId) }
@@ -55,7 +58,7 @@ function fakeBrain() {
     return { brain, asked, ended, release, waiting }
 }
 
-async function open(now = { t: 0 }) {
+async function open(now = { t: 0 }, extra: Partial<Parameters<typeof connectCerebellum>[4]> = {}, b = fakeBrain()) {
     const wire = new Wire()
     const events = {
         began: vi.fn(), level: vi.fn(), speaking: () => false, heard: vi.fn(), listening: vi.fn(),
@@ -63,18 +66,17 @@ async function open(now = { t: 0 }) {
     } satisfies CallEvents
     let remaining = 0
     const channel: CallChannel = {
-        enqueue: vi.fn(), silence: vi.fn(() => { remaining = 0 }), listen: vi.fn(), remaining: () => remaining, close: vi.fn()
+        enqueue: vi.fn(), silence: vi.fn(() => { remaining = 0 }), listen: vi.fn(), remaining: () => remaining, output: () => 0, close: vi.fn()
     }
-    const b = fakeBrain()
     const controller = new AbortController()
     const pending = connectCerebellum(channel, events, controller.signal, b.brain, {
-        ticket: async () => 'auth_tokens/example', now: () => now.t, socket: () => wire as unknown as WebSocket
+        ticket: async () => 'auth_tokens/example', now: () => now.t, socket: () => wire as unknown as WebSocket, ...extra
     })
     await vi.waitFor(() => expect(wire.onopen).toBeDefined())
     wire.onopen!()
     wire.packet({ setupComplete: {} })
     const connection = await pending
-    return { wire, events, channel, connection, controller, now, setRemaining: (v: number) => { remaining = v }, ...b }
+    return { ...b, wire, events, channel, connection, controller, now, setRemaining: (v: number) => { remaining = v } }
 }
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -84,7 +86,7 @@ describe('cerebellum: Gemini Live as the fast layer, HAQI as the brain', () => {
         const { wire, connection } = await open()
         expect(wire.sent[0]).toEqual({ setup: companionBrainSetup })
         expect(companionBrainSetup.generationConfig.thinkingConfig.thinkingLevel).toBe('MINIMAL')
-        expect(companionBrainSetup.tools[0].functionDeclarations.map(f => f.name)).toEqual(['ask_haqi'])
+        expect(companionBrainSetup.tools[0].functionDeclarations.map(f => f.name)).toEqual(['ask_haqi', 'look_at_user', 'pause_reminders'])
         connection.close()
     })
 
@@ -178,5 +180,70 @@ describe('cerebellum: Gemini Live as the fast layer, HAQI as the brain', () => {
         await vi.waitFor(() => expect(waiting.has('c1')).toBe(true))
         expect(asked[0].tail).toEqual([{ q: '你好', a: '你好呀。' }])
         connection.close()
+    })
+
+    it('a dropped connection hands over the call: same id, tail and the brain request still running', async () => {
+        const lost = vi.fn()
+        const first = await open({ t: 0 }, { onLost: lost })
+        first.connection.start([])
+        first.wire.packet({ serverContent: { inputTranscription: { text: '你好' } } })
+        first.connection.commit()
+        first.wire.packet({ toolCall: { functionCalls: [{ id: 'f1', name: 'ask_haqi', args: { question: '任务进度' } }] } })
+        await vi.waitFor(() => expect(first.waiting.has('c1')).toBe(true))
+        first.wire.onclose?.({ code: 1006 })
+        expect(first.events.fault).not.toHaveBeenCalled()
+        expect(first.ended).toEqual([])
+        const [carry, quota] = lost.mock.calls[0]
+        expect(quota).toBe(false)
+        expect(carry.waiting).toEqual([{ question: '任务进度', consult: 'c1', version: 1, steps: 0 }])
+        // The next connection keeps waiting on the same request and reads the answer out when quiet.
+        const second = await open({ t: 0 }, { carry }, first)
+        await vi.waitFor(() => expect(first.waiting.has('c1')).toBe(true))
+        first.release('c1', { status: 'answered', instruction: '3 个任务在跑。' })
+        await vi.waitFor(() => expect(second.wire.texts()).toEqual(['【HAQI 回复】刚才问的「任务进度」：3 个任务在跑。']))
+        expect(first.asked).toHaveLength(1)
+        second.connection.close()
+        expect(first.ended).toEqual([carry.callId])
+    })
+
+    it('retires before Google\'s limit and on goAway, at a quiet moment', async () => {
+        vi.useFakeTimers()
+        const lost = vi.fn()
+        const { wire, connection, setRemaining } = await open({ t: 0 }, { onLost: lost, lifetimeMs: 1000 })
+        connection.start([])
+        await vi.advanceTimersByTimeAsync(1500)
+        expect(lost).not.toHaveBeenCalled()
+        connection.commit()
+        setRemaining(0)
+        await vi.advanceTimersByTimeAsync(600)
+        expect(lost).toHaveBeenCalledOnce()
+        expect(wire.readyState).toBe(3)
+        const again = await open({ t: 0 }, { onLost: lost })
+        again.wire.packet({ goAway: { timeLeft: '5s' } })
+        await vi.advanceTimersByTimeAsync(600)
+        expect(lost).toHaveBeenCalledTimes(2)
+    })
+
+    it('answers the camera tools on the device, without the brain; a rest reminder waits for quiet', async () => {
+        vi.useFakeTimers()
+        const look = vi.fn(() => ({ status: 'ok', instruction: '看起来挺平静，已连续坐了 12 分钟。' }))
+        const pause = vi.fn()
+        const r = await open()
+        Object.assign(r.events, { look, pause })
+        r.wire.packet({ toolCall: { functionCalls: [{ id: 'l1', name: 'look_at_user', args: {} }, { id: 'p1', name: 'pause_reminders', args: { minutes: 999 } }] } })
+        expect(r.wire.responses()).toEqual([
+            { id: 'l1', name: 'look_at_user', response: { status: 'ok', instruction: '看起来挺平静，已连续坐了 12 分钟。' }, scheduling: 'WHEN_IDLE' },
+            { id: 'p1', name: 'pause_reminders', response: { status: 'ok', instruction: '好的，240 分钟内不再提醒休息。' }, scheduling: 'WHEN_IDLE' }
+        ])
+        expect(pause).toHaveBeenCalledWith(240)
+        expect(r.asked).toHaveLength(0)
+        r.connection.start([])
+        r.connection.aside('【身体信号】用户已连续坐了 50 分钟。')
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(r.wire.texts()).toEqual([])
+        r.connection.commit()
+        await vi.advanceTimersByTimeAsync(500)
+        expect(r.wire.texts()).toEqual(['【身体信号】用户已连续坐了 50 分钟。'])
+        r.connection.close()
     })
 })

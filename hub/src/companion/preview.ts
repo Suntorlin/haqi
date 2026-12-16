@@ -114,9 +114,10 @@ export function previewHub(port: number, loadCredential: () => Promise<string>):
 
 const permissions = {
     'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
-    'Permissions-Policy': 'microphone=(self), camera=(), geolocation=()',
+    // The camera is for 「看着我」: frames are analysed on the device and never sent.
+    'Permissions-Policy': 'microphone=(self), camera=(self), geolocation=()',
     'Referrer-Policy': 'no-referrer',
-    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
 }
 const json = (data: unknown) => Response.json(data, { headers: permissions })
 const fail = (status = 404) => new Response(null, { status, headers: permissions })
@@ -200,7 +201,7 @@ export function createPreview(config: Config) {
             })
             if (pathname === '/') return new Response(null, { status: 302, headers: { ...permissions, location: '/share/voice' } })
             const file = entry.test(pathname) ? 'companion.html'
-                : /^\/(?:icon\.svg|assets\/[\w.-]+\.(?:js|css|woff2?|svg|png))$/.test(pathname) ? pathname.slice(1) : null
+                : /^\/(?:icon\.svg|assets\/[\w.-]+\.(?:js|css|woff2?|svg|png)|assets\/face\/[\w.-]+\.(?:js|wasm|task))$/.test(pathname) ? pathname.slice(1) : null
             if (!file) return fail()
             const asset = Bun.file(join(config.site, file))
             if (!await asset.exists()) return fail()

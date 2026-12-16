@@ -6,6 +6,8 @@ import { readWork, type ReadPort } from './haqi'
 import { Embodiment, type DevicePort, type Mode } from './device'
 import { VoiceCall, type CallOptions } from './call'
 import type { BrainProgress, Mark } from './cerebellum'
+import type { FaceWatch } from './face'
+import { describe as describeLook, type Wellbeing } from './wellbeing'
 
 export type VoicePort = ReadPort & Pick<ApiClient, 'getDictationStatus' | 'transcribeAudio' | 'askCompanion' | 'resolveCompanion'>
 export type MediaPort = {
@@ -30,6 +32,13 @@ type State = {
     readAloud: boolean
     /** 大脑房间：还在等 HAQI 回复的问题。 */
     brain?: BrainProgress[]
+    /** The call lost its connection or microphone and is getting them back. */
+    reconnecting?: boolean
+    /** 「看着我」 is on: the front camera is analysed on this device. */
+    watching?: boolean
+    /** Coarse on-device reading of the user's face. Never leaves the browser except as one line. */
+    wellbeing?: Wellbeing
+    cameraIssue?: 'denied' | 'failed'
 }
 const initial: State = { stage: 'idle', mode: 'idle', voicing: false, level: 0, transcript: '', loop: false, barge: false, armed: false, readAloud: true }
 const browser: MediaPort = { capture, speak, visible: () => !document.hidden }
@@ -120,12 +129,62 @@ export class CompanionSession {
         this.set({ turn: undefined, barge: false, loop: false, issue: uncertain ? 'uncertain' : offline ? 'failed' : undefined })
     }
 
+    private face?: FaceWatch
+    private faceStart?: AbortController
+    private reminders?: ReturnType<typeof setInterval>
+    private lastLook = 0
+
+    /** Turn 「看着我」 on or off. The camera runs only during a call and stops with it. */
+    toggleCamera = async () => {
+        if (this.state.watching || this.faceStart) { this.stopCamera(); return }
+        if (!this.call) return
+        const start = this.faceStart = new AbortController()
+        this.set({ cameraIssue: undefined })
+        try {
+            const { watchFace } = await import('./face')
+            const face = await watchFace(w => {
+                // Repaint at most twice a second; the mood itself changes far more slowly.
+                const now = Date.now()
+                if (now - this.lastLook < 500 && w.mood === this.state.wellbeing?.mood) return
+                this.lastLook = now
+                this.set({ wellbeing: w })
+            }, start.signal)
+            if (start.signal.aborted || !this.call) { face.stop(); return }
+            this.face = face
+            this.faceStart = undefined
+            this.set({ watching: true })
+            this.reminders = setInterval(() => {
+                const line = this.face?.tracker.reminder(Date.now(), new Date().getHours())
+                if (line) this.call?.aside(line)
+            }, 30_000)
+        } catch (error) {
+            const denied = error instanceof DOMException && /NotAllowed|Security/.test(error.name)
+            if (!start.signal.aborted) this.set({ cameraIssue: denied ? 'denied' : 'failed' })
+            if (this.faceStart === start) this.faceStart = undefined
+        }
+    }
+
+    cameraStream() { return this.face?.stream }
+
+    private stopCamera() {
+        this.faceStart?.abort()
+        this.faceStart = undefined
+        clearInterval(this.reminders)
+        this.face?.stop()
+        this.face = undefined
+        if (this.state.watching || this.state.wellbeing) this.set({ watching: false, wellbeing: undefined })
+    }
+
+    /** Loudness of the voice playing now, for the avatar's mouth. */
+    voiceLevel = () => this.call?.outputLevel() ?? 0
+
     endCall = () => {
+        this.stopCamera()
         const old = this.call
         this.call = undefined
         old?.close()
         this.interrupt()
-        if (this.state.calling || this.state.brain) this.set({ calling: false, brain: undefined })
+        if (this.state.calling || this.state.brain) this.set({ calling: false, brain: undefined, reconnecting: undefined })
     }
 
     quiet = () => {
@@ -176,6 +235,9 @@ export class CompanionSession {
             },
             fault: failed,
             brain: progress => { if (current()) this.set({ brain: progress.length ? progress : undefined }) },
+            reconnecting: active => { if (current()) this.set({ reconnecting: active || undefined }) },
+            look: () => describeLook(this.face?.state()),
+            pause: minutes => this.face?.tracker.snooze(Date.now(), minutes * 60_000),
             // 只有测试页预先放了收集数组才记录。只记事件名和时间，不记内容。
             mark: (what: Mark, at: number) => { (window as { __xiaohaMarks?: { mark: Mark; at: number }[] }).__xiaohaMarks?.push({ mark: what, at }) }
         })

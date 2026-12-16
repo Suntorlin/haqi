@@ -126,28 +126,52 @@ export function mountH01(host: HTMLSpanElement, frame: () => H01Frame, onLost: (
     let last = ''
     let raf = 0
     let prev = -100
+    // Living details: where the eyes look, when they blink, how wide the mouth opens.
+    const eye = { x: 0, y: 0 }
+    let wander = { x: 0, y: 0, until: 0 }
+    let blinkAt = 2
+    let blinkTwice = false
+    let mouth = 0
     function paint(time: number) {
-        const { mode, level, board, caption, yaw } = frame()
+        const { mode, level, board, caption, yaw, gaze, expression, voice } = frame()
         const listening = mode === 'listening'
         const talking = mode === 'speaking'
         const waiting = mode === 'thinking'
         const resting = mode === 'unavailable'
         const t = calm.matches ? 0 : time / 1000
-        const blink = resting || t % 4.4 > 4.25
-        const beat = talking ? 0.55 + 0.34 * Math.sin(t * 19) : listening ? Math.round(level * 10) / 10 : 0
+        // Blink every 2.5–5.5 s, sometimes twice; shut while resting.
+        if (t > blinkAt + (blinkTwice ? 0.42 : 0.16)) {
+            blinkTwice = Math.random() < 0.2
+            blinkAt = t + 2.5 + Math.random() * 3
+        }
+        const inBlink = (from: number) => t >= from && t < from + 0.13
+        const blink = resting || (!calm.matches && (inBlink(blinkAt) || (blinkTwice && inBlink(blinkAt + 0.26))))
+        // Look at the user when the camera sees them; otherwise let the eyes wander a little.
+        if (!gaze && t > wander.until) wander = { x: (Math.random() - 0.5) * 0.8, y: (Math.random() - 0.5) * 0.5, until: t + 1.5 + Math.random() * 2.5 }
+        const target = waiting ? { x: 0.55, y: -0.6 } : gaze ?? wander
+        eye.x += (target.x - eye.x) * 0.25
+        eye.y += (target.y - eye.y) * 0.25
+        const heard = voice ? voice() : 0
+        mouth += ((talking ? Math.max(0.15, heard) : 0) - mouth) * 0.5
+        const beat = talking ? mouth : listening ? Math.round(level * 10) / 10 : 0
         const light = waiting ? colour('waiting') : resting ? colour('asleep') : colour('accent')
-        root.rotation.y = yaw
-        head.rotation.y = waiting ? 0.15 * Math.sin(t * 3) : 0
+        const happy = expression === 'happy' && !resting
+        const concerned = expression === 'concerned' && !resting
+        root.rotation.y = yaw + (gaze ? gaze.x * 0.22 : 0)
+        root.scale.y = 1 + (calm.matches ? 0 : 0.006 * Math.sin(t * 1.7))
+        head.rotation.y = waiting ? 0.15 * Math.sin(t * 3) : eye.x * 0.08
         head.rotation.x = resting
             ? 0.14
             : listening
               ? -0.08 - beat * 0.06
               : talking
-                ? 0.06 * Math.sin(t * 9)
-                : -0.025 * Math.sin(t * 1.6)
-        head.rotation.z = listening ? 0.09 : waiting ? -0.09 : 0.016 * Math.sin(t * 1.4)
+                ? 0.04 * Math.sin(t * 7) + eye.y * 0.05
+                : -0.025 * Math.sin(t * 1.6) + eye.y * 0.06
+        head.rotation.z = listening ? 0.09 : waiting ? -0.09 : concerned ? -0.06 : 0.016 * Math.sin(t * 1.4)
         lamp.color.set(light)
-        const key = [mode, blink, board, caption, beat, waiting ? Math.floor(t * 3) % 3 : 0].join(':')
+        const ex = Math.round(eye.x * 14)
+        const ey = Math.round(eye.y * 9)
+        const key = [mode, blink, board, caption, Math.round(beat * 20), ex, ey, expression, waiting ? Math.floor(t * 3) % 3 : 0].join(':')
         if (key !== last) {
             last = key
             const pill = (x: number, y: number, w: number, h: number, fill: string) => {
@@ -155,6 +179,14 @@ export function mountH01(host: HTMLSpanElement, frame: () => H01Frame, onLost: (
                 ctx.beginPath()
                 ctx.roundRect(x - w / 2, y - h / 2, w, h, Math.min(w, h) / 2)
                 ctx.fill()
+            }
+            const stroke = (width: number, draw: () => void) => {
+                ctx.lineWidth = width
+                ctx.lineCap = 'round'
+                ctx.strokeStyle = light
+                ctx.beginPath()
+                draw()
+                ctx.stroke()
             }
             ctx.fillStyle = colour('screen')
             ctx.fillRect(0, 0, 320, 240)
@@ -164,21 +196,31 @@ export function mountH01(host: HTMLSpanElement, frame: () => H01Frame, onLost: (
                 ctx.textAlign = 'center'
                 ctx.fillText(caption, 160, 111, 268)
             } else {
-                for (const x of [97, 223]) {
-                    pill(x, 92, 36, blink ? 10 : listening ? 76 : 64, light)
-                    if (!blink) pill(x + 5, 74, 10, 13, colour('white'))
-                    if (!resting) pill(x, 146, 37, 8, colour('cheek'))
+                for (const [i, x0] of [[-1, 97], [1, 223]] as const) {
+                    const x = x0 + ex
+                    const y = 92 + ey
+                    // Brows: raised when listening or happy, inner ends up when concerned, one up while thinking.
+                    const lift = listening ? 6 : happy ? 8 : 0
+                    const tilt = concerned ? i * -0.28 : waiting && i > 0 ? -0.18 : 0
+                    if (!resting) {
+                        ctx.save()
+                        ctx.translate(x, 46 + ey * 0.6 - lift - (waiting && i > 0 ? 6 : 0))
+                        ctx.rotate(tilt)
+                        pill(0, 0, 40, 7, light)
+                        ctx.restore()
+                    }
+                    if (blink) pill(x, y + 4, 38, 8, light)
+                    else if (happy && !talking) stroke(9, () => { ctx.moveTo(x - 18, y + 8); ctx.quadraticCurveTo(x, y - 18, x + 18, y + 8) })
+                    else {
+                        pill(x, y, 36, concerned ? 52 : listening ? 76 : 64, light)
+                        pill(x + 5 + ex * 0.3, y - 18 + ey * 0.3, 10, 13, colour('white'))
+                    }
+                    if (!resting) pill(x0, 146, happy ? 44 : 37, happy ? 11 : 8, colour('cheek'))
                 }
-                if (talking) pill(160, 133, 31, 12 + beat * 24, light)
-                else {
-                    ctx.lineWidth = 7
-                    ctx.lineCap = 'round'
-                    ctx.strokeStyle = light
-                    ctx.beginPath()
-                    ctx.moveTo(141, 123)
-                    ctx.quadraticCurveTo(160, resting ? 123 : 148, 179, 123)
-                    ctx.stroke()
-                }
+                if (talking) pill(160, 133, 34 - mouth * 6, 10 + mouth * 34, light)
+                else if (happy) stroke(7, () => { ctx.moveTo(136, 122); ctx.quadraticCurveTo(160, 156, 184, 122) })
+                else if (concerned) stroke(6, () => { ctx.moveTo(146, 132); ctx.quadraticCurveTo(160, 123, 174, 132) })
+                else stroke(7, () => { ctx.moveTo(141, 123); ctx.quadraticCurveTo(160, resting ? 123 : 148, 179, 123) })
             }
             if (listening || talking) {
                 for (let i = -4; i <= 4; i++) pill(160 + i * 15, 190, 8, 8 + (1 - Math.abs(i) / 5) * 42 * beat, light)

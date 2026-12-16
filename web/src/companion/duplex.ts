@@ -7,6 +7,8 @@ export type CallChannel = {
     enqueue: (pcm: Int16Array, rate: number) => void
     silence: () => void
     remaining: () => number
+    /** Loudness of the audio playing now, 0–1. */
+    output: () => number
     close: () => void
 }
 
@@ -38,6 +40,11 @@ export async function openChannel(signal: AbortSignal): Promise<CallChannel> {
     let closed = false
     let tail = 0
     const playing = new Set<AudioBufferSourceNode>()
+    // Measures what the speaker plays, so the avatar's mouth follows the real voice.
+    const meter = context.createAnalyser()
+    meter.fftSize = 512
+    meter.connect(context.destination)
+    const samples = new Float32Array(meter.fftSize)
     function silence() {
         for (const source of playing) {
             try { source.stop() } catch { /* Already ended. */ }
@@ -64,7 +71,7 @@ export async function openChannel(signal: AbortSignal): Promise<CallChannel> {
         if (closed) return
         const node = context.createBufferSource()
         node.buffer = buffer
-        node.connect(context.destination)
+        node.connect(meter)
         node.onended = () => {
             playing.delete(node)
             node.disconnect()
@@ -104,6 +111,13 @@ export async function openChannel(signal: AbortSignal): Promise<CallChannel> {
                 schedule(buffer)
             },
             remaining: () => Math.max(0, tail - context.currentTime),
+            output() {
+                if (closed || !playing.size) return 0
+                meter.getFloatTimeDomainData(samples)
+                let sum = 0
+                for (const v of samples) sum += v * v
+                return Math.min(1, Math.sqrt(sum / samples.length) * 4)
+            },
             silence, close
         }
     } catch (error) {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { CallOptions } from './call'
 import type { BrainProgress } from './cerebellum'
+import { empathy, type Wellbeing } from './wellbeing'
 import type { ApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -9,7 +10,7 @@ import { StatusText } from '@/components/ui/StatusText'
 import { Switch } from '@/components/ui/Switch'
 import { TextField } from '@/components/ui/TextField'
 import {
-    ChatBubbleIcon, ChevronDownIcon, CloseIcon, MicIcon, MicWaveIcon,
+    ChatBubbleIcon, ChevronDownIcon, CloseIcon, EyeIcon, MicIcon, MicWaveIcon,
     MoreHorizontalIcon, SendArrowIcon, SpeakerIcon, StopSquareIcon
 } from '@/components/mobile/icons'
 import { useTranslation } from '@/lib/use-translation'
@@ -57,7 +58,8 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
         get: (_, key) => (...args: unknown[]) => (latest.current as unknown as Record<PropertyKey, (...a: unknown[]) => unknown>)[key](...args)
     }), [])
     const room = useMemo(() => new CompanionSession(port, scope), [port, keyFor(scope)])
-    const { stage, mode, turn, transcript, issue, loop, barge, armed, readAloud, level, calling, brain } =
+    const { stage, mode, turn, transcript, issue, loop, barge, armed, readAloud, level, calling, brain, reconnecting,
+        watching, wellbeing, cameraIssue } =
         useSyncExternalStore(room.subscribe, room.snapshot)
     const [draft, setDraft] = useState('')
     const [typing, setTyping] = useState(false)
@@ -75,8 +77,10 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
         setSettings(false)
         window.speechSynthesis?.getVoices()
         const hide = () => room.reset()
-        const hidden = () => { if (document.hidden) hide() }
-        const offline = () => room.reset(true)
+        // A call stays up in the background and across a lost network; it reconnects by itself.
+        // Only the hang-up button, closing the page or a long silence ends it.
+        const hidden = () => { if (document.hidden && !room.snapshot().calling) hide() }
+        const offline = () => { if (!room.snapshot().calling) room.reset(true) }
         document.addEventListener('visibilitychange', hidden)
         window.addEventListener('pagehide', hide)
         window.addEventListener('offline', offline)
@@ -100,7 +104,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     const Title = standalone ? 'h1' : DialogTitle
     const Description = standalone ? 'p' : DialogDescription
     const pending = stage === 'transcribing' || stage === 'checking' || stage === 'chatting'
-    const status = armed ? 'armed' : listening ? 'listening' : stage === 'starting'
+    const status = reconnecting ? 'reconnecting' : armed ? 'armed' : listening ? 'listening' : stage === 'starting'
         ? brainRoom ? 'realtimeConnecting' : 'starting' : undefined
     const action = submitting ? 'submitting' : listening ? 'finish' : speaking ? 'interrupt' : busy ? 'cancel' : 'start'
 
@@ -157,7 +161,13 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
             ) : (
                 <>
                     <div className="flex shrink-0 grow flex-col items-center justify-center gap-3">
-                        <H01 mode={mode} level={level} large={standalone && !typing} compact={expanded} />
+                        <div className="relative w-full">
+                            <H01 mode={mode} level={level} large={standalone && !typing} compact={expanded} voice={room.voiceLevel}
+                                gaze={watching && wellbeing?.present ? wellbeing.gaze : undefined} expression={empathy(watching ? wellbeing?.mood : undefined)} />
+                            {watching ? <SelfView stream={room.cameraStream()} /> : null}
+                        </div>
+                        {watching && wellbeing ? <MoodLine wellbeing={wellbeing} /> : null}
+                        {cameraIssue ? <StatusText tone="caution" className="text-center text-footnote">{t('companion.camera.' + cameraIssue)}</StatusText> : null}
                         <div role="status" className="text-center text-body text-[var(--social-fg-muted)] empty:hidden">
                             {status ? t('companion.' + status) : pending ? <WaitCue /> : calling
                                 ? t(speaking ? 'companion.cutIn' : 'companion.listening') : null}
@@ -210,10 +220,15 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                             <Button size="lg" className="min-w-44" onClick={room.endCall}>
                                 <StopSquareIcon className="h-5 w-5" />{t('companion.hangup')}
                             </Button>
-                            {speaking || pending ? <Button variant="ghost" onClick={room.quiet}>{t('companion.quiet')}</Button>
-                                : brainRoom ? null : <Button variant="ghost" onClick={() => { room.endCall(); setTyping(true) }}>
-                                    <ChatBubbleIcon className="h-4 w-4" />{t('companion.keyboard')}
-                                </Button>}
+                            <div className="flex items-center gap-1">
+                                {speaking || pending ? <Button variant="ghost" onClick={room.quiet}>{t('companion.quiet')}</Button>
+                                    : brainRoom ? null : <Button variant="ghost" onClick={() => { room.endCall(); setTyping(true) }}>
+                                        <ChatBubbleIcon className="h-4 w-4" />{t('companion.keyboard')}
+                                    </Button>}
+                                {brainRoom ? <Button variant="ghost" aria-pressed={Boolean(watching)} onClick={() => void room.toggleCamera()}>
+                                    <EyeIcon className="h-4 w-4" />{t(watching ? 'companion.camera.off' : 'companion.camera.on')}
+                                </Button> : null}
+                            </div>
                         </div>
                     ) : typing && (!busy || speaking) ? (
                         <form className="flex shrink-0 items-center gap-2" onSubmit={e => {
@@ -336,5 +351,32 @@ function BrainLine({ item }: { item: BrainProgress }) {
             <p className="break-words">{t('companion.brainWaiting', { question: item.question })}</p>
             <p>{t('companion.brainSteps', { steps: String(item.steps), seconds: String(seconds) })}</p>
         </div>
+    )
+}
+
+/** The user's own camera, small and mirrored, so it is always visible that the camera is on. */
+function SelfView({ stream }: { stream?: MediaStream }) {
+    const { t } = useTranslation()
+    const video = useRef<HTMLVideoElement>(null)
+    useEffect(() => {
+        const element = video.current
+        if (!element || !stream) return
+        element.srcObject = stream
+        void element.play().catch(() => {})
+        return () => { element.srcObject = null }
+    }, [stream])
+    return (
+        <video ref={video} muted playsInline aria-label={t('companion.camera.preview')}
+            className="absolute bottom-1 left-1 h-14 w-14 -scale-x-100 rounded-full border-2 border-[var(--social-surface)] object-cover shadow" />
+    )
+}
+
+/** What 小哈 reads from the camera, in the same rough words it would say. */
+function MoodLine({ wellbeing }: { wellbeing: Wellbeing }) {
+    const { t } = useTranslation()
+    return (
+        <p className="text-center text-footnote text-[var(--social-fg-muted)]" role="status">
+            {t('companion.mood.' + wellbeing.mood)}{wellbeing.present && wellbeing.seatedMinutes > 0 ? ' · ' + t('companion.mood.seated', { minutes: String(wellbeing.seatedMinutes) }) : ''}
+        </p>
     )
 }

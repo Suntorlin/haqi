@@ -1,6 +1,6 @@
 import { AudioError, type AudioProblem } from './audio'
 import { openChannel, SentenceGate, volume, type CallChannel } from './duplex'
-import type { BrainClient, BrainProgress, CerebellumConnection, Mark } from './cerebellum'
+import type { BrainClient, BrainProgress, Carry, CerebellumConnection, Mark } from './cerebellum'
 
 /** The only call room: Gemini Live is the cerebellum, the HAQI 小哈 session is the brain. */
 export type CallOptions = { engine: 'brain'; brain: BrainClient }
@@ -19,8 +19,24 @@ export type CallEvents = {
     brain?: (progress: BrainProgress[]) => void
     /** Per-turn latency marks (performance.now). */
     mark?: (mark: Mark, at: number) => void
+    /** The call is reconnecting (true) or back (false). The brain keeps working meanwhile. */
+    reconnecting?: (active: boolean) => void
+    /** Answer to look_at_user: the on-device camera summary, or camera_off. */
+    look?: () => Record<string, string | number>
+    /** pause_reminders. */
+    pause?: (minutes: number) => void
 }
 
+/** Hang up after this long without anyone speaking, unless the brain is still working. */
+export const IDLE_HANGUP_MS = 30 * 60_000
+/** Waits between reconnect attempts. After the last one the call ends. */
+const BACKOFF_MS = [500, 1500, 4000, 8000, 15000]
+
+/**
+ * One call that stays up while the user switches pages. It hangs up only on the hang-up button,
+ * on page unload, or after a long silence. A dropped or retired Gemini connection, or a page the
+ * phone froze, is reconnected with the same call id, so unfinished brain requests still arrive.
+ */
 export class VoiceCall {
     readonly controller = new AbortController()
     private channel?: CallChannel
@@ -28,30 +44,76 @@ export class VoiceCall {
     private idle?: ReturnType<typeof setTimeout>
     private cloud?: CerebellumConnection
     private watch?: ReturnType<typeof setTimeout>
+    private retry?: ReturnType<typeof setTimeout>
     private thinking = 0
+    private carry?: Carry
+    private attempts = 0
+    private lastFrame = 0
+    private reopening = false
 
-    constructor(readonly options: CallOptions, private events: CallEvents) {}
+    constructor(readonly options: CallOptions, private events: CallEvents,
+        private readonly page: { hidden: () => boolean; online: () => boolean } = {
+            hidden: () => document.hidden, online: () => navigator.onLine !== false
+        }) {}
 
     private kicked = () => {
         clearTimeout(this.idle)
         // 大脑还在想的时候不算冷场，不挂断。
-        this.idle = setTimeout(() => this.thinking ? this.kicked() : this.events.fault('silent', true), 90_000)
+        this.idle = setTimeout(() => this.thinking ? this.kicked() : this.events.fault('silent', true), IDLE_HANGUP_MS)
     }
 
-    async open() {
+    private async connect() {
         const { signal } = this.controller
-        this.watch = setTimeout(() => this.events.fault('disconnected', true), 20_000)
-        const channel = this.channel = await openChannel(signal)
-        signal.throwIfAborted()
         const { connectCerebellum } = await import('./cerebellum')
         signal.throwIfAborted()
-        this.cloud = await connectCerebellum(channel, {
+        this.cloud = await connectCerebellum(this.channel!, {
             ...this.events,
             brain: progress => {
                 this.thinking = progress.length
                 this.events.brain?.(progress)
             }
-        }, signal, this.options.brain)
+        }, signal, this.options.brain, { carry: this.carry, onLost: (carry, quota) => this.lost(carry, quota) })
+        this.carry = undefined
+        this.attempts = 0
+        this.events.reconnecting?.(false)
+    }
+
+    /** The Gemini connection dropped or retired. Keep the microphone; get a new connection. */
+    private lost(carry: Carry, quota: boolean) {
+        this.cloud = undefined
+        this.carry = carry
+        if (this.controller.signal.aborted) return
+        if (quota || this.attempts >= BACKOFF_MS.length) {
+            this.events.fault(quota ? 'cloudLimit' : 'disconnected', true)
+            return
+        }
+        this.events.reconnecting?.(true)
+        const delay = BACKOFF_MS[this.attempts++]
+        clearTimeout(this.retry)
+        this.retry = setTimeout(() => {
+            // Offline or frozen in the background: try again when it can work.
+            if (!this.page.online()) { this.attempts--; this.lost(this.carry!, false); return }
+            void this.connect().catch(() => {
+                if (!this.controller.signal.aborted && this.carry) this.lost(this.carry, false)
+            })
+        }, delay)
+    }
+
+    async open() {
+        const { signal } = this.controller
+        this.watch = setTimeout(() => this.events.fault('disconnected', true), 20_000)
+        await this.openChannel()
+        await this.connect()
+        signal.throwIfAborted()
+        clearTimeout(this.watch)
+        this.kicked()
+        this.watch = setTimeout(this.check, 1500)
+        this.events.listening()
+    }
+
+    private async openChannel() {
+        const { signal } = this.controller
+        const channel = this.channel = await openChannel(signal)
         signal.throwIfAborted()
         // Gemini hears the raw audio; the gate only decides where a turn starts and ends.
         const gate = this.gate = new SentenceGate({
@@ -70,19 +132,11 @@ export class VoiceCall {
                 this.events.fault(long ? 'tooLong' : 'silent', false)
             }
         })
-        clearTimeout(this.watch)
-        this.kicked()
         let lastLevel = 0
-        let lastFrame = performance.now()
-        const check = () => {
-            if (signal.aborted) return
-            if (performance.now() - lastFrame > 3500) this.events.fault('disconnected', true)
-            else this.watch = setTimeout(check, 1500)
-        }
-        this.watch = setTimeout(check, 1500)
+        this.lastFrame = performance.now()
         channel.listen(frame => {
             if (signal.aborted) return
-            const now = lastFrame = performance.now()
+            const now = this.lastFrame = performance.now()
             // Do not rerender the avatar for every 20 ms packet.
             if (now - lastLevel > 75) {
                 lastLevel = now
@@ -90,7 +144,41 @@ export class VoiceCall {
             }
             gate.push(frame, this.events.speaking() || channel.remaining() > 0)
         })
-        this.events.listening()
+    }
+
+    /** The microphone went quiet. In the background that is the phone freezing the page: wait.
+     * Back in the foreground, reopen the microphone and the connection with the same call. */
+    private check = () => {
+        if (this.controller.signal.aborted) return
+        const stalled = performance.now() - this.lastFrame > 3500
+        if (stalled && !this.page.hidden() && !this.reopening) void this.reopen()
+        this.watch = setTimeout(this.check, 1500)
+    }
+
+    private async reopen() {
+        this.reopening = true
+        this.events.reconnecting?.(true)
+        try {
+            clearTimeout(this.retry)
+            // The connection plays into the old speaker channel, so both are replaced together.
+            const carry = this.detach()
+            if (carry) this.carry = carry
+            this.gate?.close()
+            this.channel?.close()
+            this.channel = undefined
+            await this.openChannel()
+            await this.connect()
+            this.kicked()
+        } catch (error) {
+            if (!this.controller.signal.aborted) this.events.fault(error instanceof AudioError ? error.issue : 'disconnected', true)
+        } finally { this.reopening = false }
+    }
+
+    /** Close the Gemini connection without ending the call on the brain desk. */
+    private detach(): Carry | undefined {
+        const cloud = this.cloud
+        this.cloud = undefined
+        return cloud?.detach()
     }
 
     mute() {
@@ -98,12 +186,21 @@ export class VoiceCall {
         this.channel?.silence()
     }
 
+    /** A line from this device for the cerebellum to say when both sides are quiet. */
+    aside(text: string) { this.cloud?.aside(text) }
+
+    /** Loudness of what is playing now, 0–1, for the avatar's mouth. */
+    outputLevel() { return this.channel?.output() ?? 0 }
+
     close() {
         clearTimeout(this.idle)
         clearTimeout(this.watch)
+        clearTimeout(this.retry)
         this.gate?.close()
         this.controller.abort()
         this.cloud?.close()
+        // A call that was between connections still owns brain requests: release them.
+        if (!this.cloud && this.carry) this.options.brain.end(this.carry.callId)
         this.channel?.close()
     }
 }
