@@ -141,8 +141,13 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
             </div>
             <Description className="sr-only">{t(preview ? 'companion.previewPrivacy' : 'companion.privacy')}</Description>
             {stats ? (
-                <StatusView log={room.log} back={() => setStats(false)}
-                    live={{ calling: Boolean(calling), reconnecting: Boolean(reconnecting), watching: Boolean(watching), brainRoom }} />
+                // The back of 小哈: a full-screen sheet with its own scroll, over the room.
+                <div className="xh-sheet fixed inset-0 z-20 overflow-y-auto">
+                    <div className="mx-auto w-full max-w-lg px-5 pt-[max(12px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))]">
+                        <StatusView log={room.log} back={() => setStats(false)}
+                            live={{ calling: Boolean(calling), reconnecting: Boolean(reconnecting), watching: Boolean(watching), brainRoom }} />
+                    </div>
+                </div>
             ) : settings ? (
                 <div className="space-y-4 px-2 text-body">
                     {preview?.settings}
