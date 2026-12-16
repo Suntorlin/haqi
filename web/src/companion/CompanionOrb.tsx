@@ -40,6 +40,10 @@ function obstacles(): Rect[] {
         .map(el => el.getBoundingClientRect())
 }
 
+// Desktop popover: a 0.5px light hairline inside the edge (dark pages hide the shadow), then the usual float shadow.
+// box-shadow, not border: Chrome paints a 0.5px border as 1px.
+const POPOVER_SHADOW = 'inset 0 0 0 0.5px rgba(230,240,238,.14), var(--shadow-float)'
+
 const OPEN_MS = 280
 const CLOSE_MS = 200
 const EASE = 'cubic-bezier(.2,.8,.2,1)'
@@ -235,9 +239,9 @@ function OrbPanel({ open, setOpen, mobile, reduced, orbRef, inset }: {
                         'fixed z-[70] flex flex-col overflow-hidden outline-none',
                         mobile
                             ? 'inset-x-0 bottom-0 mx-auto h-[88dvh] w-full max-w-xl rounded-t-sheet shadow-[var(--shadow-sheet)]'
-                            : 'rounded-tile shadow-[var(--shadow-float)]'
+                            : 'rounded-tile'
                     )}
-                    style={{ ...panelStyle, background: BACKSIDE_BG }}
+                    style={{ ...panelStyle, background: BACKSIDE_BG, ...(mobile ? null : { boxShadow: POPOVER_SHADOW }) }}
                     data-orb-panel={mobile ? 'sheet' : 'popover'}
                 >
                     <DialogPrimitive.Title className="sr-only">{t('companion.stats.title')}</DialogPrimitive.Title>
