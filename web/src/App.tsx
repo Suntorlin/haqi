@@ -23,7 +23,7 @@ import { H01 } from '@/companion/H01'
 import { LoginPrompt } from '@/components/LoginPrompt'
 import { InstallPrompt } from '@/components/InstallPrompt'
 import { CompanionOrb } from '@/companion/CompanionOrb'
-import { XiaohaProvider } from '@/companion/xiaoha'
+import { XiaohaProvider, useJournalSync } from '@/companion/xiaoha'
 import { OfflineBanner } from '@/components/OfflineBanner'
 import { SyncingBanner } from '@/components/SyncingBanner'
 import { ReconnectingBanner } from '@/components/ReconnectingBanner'
@@ -142,6 +142,7 @@ function AppInner() {
     const isFirstConnectRef = useRef(true)
     const baseUrlRef = useRef(baseUrl)
     const pushPromptedRef = useRef(false)
+    useJournalSync(api)
     const { isSupported: isPushSupported, permission: pushPermission, requestPermission, subscribe } = usePushNotifications(companionOnly ? null : api)
 
     useEffect(() => {

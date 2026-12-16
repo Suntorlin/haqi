@@ -45,18 +45,6 @@ export function XiaohaProvider({ api, children }: { api: ApiClient | null; child
                 .catch(() => { known = undefined; return false })
         }
     })
-    // 运行记录存在本机 Hub：登录后连上（补传待传队列、读一次），退出后只留本机队列。
-    const signedIn = Boolean(api)
-    useEffect(() => {
-        if (!signedIn) { journal.connect(null); return }
-        const client = () => { if (!latest.current) throw Error('signed out'); return latest.current }
-        journal.connect({
-            list: (from, to) => client().getCompanionJournal<Entry>(from, to),
-            save: entries => client().saveCompanionJournal(entries),
-            clear: () => client().clearCompanionJournal()
-        })
-        return () => journal.connect(null)
-    }, [signedIn])
     useEffect(() => {
         const { room } = value
         const end = () => room.reset()
@@ -80,3 +68,24 @@ export function XiaohaProvider({ api, children }: { api: ApiClient | null; child
 }
 
 export const useXiaoha = () => useContext(Context)
+
+/**
+ * 运行记录存在本机 Hub：登录后连上（补传待传队列、读一次），退出后只留本机队列。
+ * App 在每个页面都调用，包括不挂 XiaohaProvider 的全屏 /companion。
+ */
+export function useJournalSync(api: ApiClient | null) {
+    // The app swaps its ApiClient when the token refreshes; always use the latest one.
+    const latest = useRef(api)
+    latest.current = api
+    const signedIn = Boolean(api)
+    useEffect(() => {
+        if (!signedIn) { journal.connect(null); return }
+        const client = () => { if (!latest.current) throw Error('signed out'); return latest.current }
+        journal.connect({
+            list: (from, to) => client().getCompanionJournal<Entry>(from, to),
+            save: entries => client().saveCompanionJournal(entries),
+            clear: () => client().clearCompanionJournal()
+        })
+        return () => journal.connect(null)
+    }, [signedIn])
+}
