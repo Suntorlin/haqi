@@ -44,6 +44,10 @@ const css = `
 .xt-wave[data-quiet="true"] i { opacity:.35; }
 .xt-pill { display:flex; align-items:center; gap:8px; height:44px; padding:0 20px; border-radius:9999px; font-size:15px; color:${CY}; box-shadow:inset 0 0 0 1px rgba(98,230,211,.32); }
 .xt-pill i { width:8px; height:8px; border-radius:50%; background:${CY}; }
+.xt-disc { display:grid; place-items:center; width:72px; height:72px; border-radius:50%; background:${CY}; box-shadow:0 0 28px rgba(98,230,211,.45); }
+.xt-disc i { width:18px; height:18px; border-radius:50%; background:${TALK_BG}; }
+.xt-disc[data-face="hearing"] { animation:xt-think .9s ease-in-out infinite; }
+.xt-disc[data-face="thinking"], .xt-disc[data-face="off"] { opacity:.6; }
 .xt-pill[data-face="hearing"] i { animation:xt-think .8s ease-in-out infinite; }
 .xt-main { height:48px; min-width:176px; padding:0 24px; border-radius:9999px; font-size:16px; font-weight:500; color:${TALK_BG}; background:${CY}; }
 .xt-main:disabled { opacity:.4; }
@@ -121,7 +125,8 @@ function Wave({ face, xiaoha }: { face: Face; xiaoha: Xiaoha }) {
         const shape = [.45, .7, 1, .8, .95, .6, .4]
         let frame = 0
         const draw = () => {
-            const level = face === 'speaking' ? room.voiceLevel() : face === 'hearing' ? room.snapshot().level : 0
+            // At rest the bars keep their shape, low and dim, like the design.
+            const level = face === 'speaking' ? Math.max(.25, room.voiceLevel()) : face === 'hearing' ? Math.max(.25, room.snapshot().level) : .25
             const t = performance.now() / 180
             bars.current.forEach((bar, i) => {
                 if (!bar) return
@@ -134,7 +139,7 @@ function Wave({ face, xiaoha }: { face: Face; xiaoha: Xiaoha }) {
         return () => cancelAnimationFrame(frame)
     }, [face, room])
     return (
-        <div className="xt-wave" data-quiet={face !== 'speaking' && face !== 'hearing'} aria-hidden>
+        <div className="xt-wave" data-quiet={face === 'off' || face === 'asleep'} aria-hidden>
             {Array.from({ length: 7 }, (_, i) => <i key={i} ref={el => { bars.current[i] = el }} />)}
         </div>
     )
@@ -160,14 +165,17 @@ export function TalkView({ xiaoha, closed, mobile }: { xiaoha: Xiaoha; closed?: 
         : face === 'asleep' ? t('companion.panel.asleep')
         : face === 'hearing' ? t('companion.panel.hearing')
         : face === 'thinking' ? t('companion.panel.thinking')
-        : face === 'speaking' ? t('companion.panel.speaking') : ''
+        : face === 'speaking' ? t('companion.panel.speaking')
+        // The phone's disc has no text: say 待命中 under the captions instead.
+        : face === 'standby' && mobile ? t('companion.panel.standby') : ''
     const warn = s.issue && s.issue !== 'silent' ? t('companion.' + s.issue) : s.cameraIssue ? t('companion.camera.' + s.cameraIssue)
         : closed && !s.calling ? t('companion.roomClosed') : ''
     const start = () => void room.startCall(xiaoha.call)
+    const stateLabel = t(s.stage === 'starting' || s.reconnecting ? 'companion.panel.connecting' : face === 'hearing' ? 'companion.panel.hearing' : 'companion.panel.standby')
 
     return (
         <div className="xt flex min-h-0 flex-1 flex-col" data-orb-talk data-face={face}>
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 text-center">
+            <div className={'flex min-h-0 flex-1 flex-col items-center gap-5 overflow-y-auto px-6 text-center ' + (mobile ? 'justify-center' : 'justify-start pt-6')}>
                 <div className="xt-face xt-screen" data-face={face} role="img" aria-label={t('companion.panel.face.' + face)}>
                     <i className="xt-eye" /><i className="xt-eye" />
                 </div>
@@ -202,9 +210,12 @@ export function TalkView({ xiaoha, closed, mobile }: { xiaoha: Xiaoha; closed?: 
                         <button type="button" className="xt-hit xt-ring" aria-label={t('companion.keyboard')} data-orb-keyboard onClick={() => setTyping(true)}>
                             <KeyboardIcon />
                         </button>
-                        <div className="xt-pill" data-face={face} role="status" data-orb-state>
-                            <i />{t(s.stage === 'starting' || s.reconnecting ? 'companion.panel.connecting' : face === 'hearing' ? 'companion.panel.hearing' : 'companion.panel.standby')}
-                        </div>
+                        {mobile ? (
+                            // Phone (design ②): a big cyan disc in the middle, the state in its label.
+                            <div className="xt-disc" data-face={face} role="status" data-orb-state aria-label={stateLabel}><i /></div>
+                        ) : (
+                            <div className="xt-pill" data-face={face} role="status" data-orb-state><i />{stateLabel}</div>
+                        )}
                         <button type="button" className="xt-hit xt-ring" aria-label={t('companion.hangup')} data-orb-hangup onClick={room.endCall}>
                             <PowerIcon />
                         </button>
