@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import type { ApiClient } from '@/api/client'
 import type { CallOptions } from './call'
 import { roomBrain } from './cerebellum'
+import { journal, type Entry } from './journal'
 import { Proactive, ProactiveStore } from './proactive'
 import { CompanionSession, type VoicePort } from './session'
 
@@ -44,6 +45,18 @@ export function XiaohaProvider({ api, children }: { api: ApiClient | null; child
                 .catch(() => { known = undefined; return false })
         }
     })
+    // 运行记录存在本机 Hub：登录后连上（补传待传队列、读一次），退出后只留本机队列。
+    const signedIn = Boolean(api)
+    useEffect(() => {
+        if (!signedIn) { journal.connect(null); return }
+        const client = () => { if (!latest.current) throw Error('signed out'); return latest.current }
+        journal.connect({
+            list: (from, to) => client().getCompanionJournal<Entry>(from, to),
+            save: entries => client().saveCompanionJournal(entries),
+            clear: () => client().clearCompanionJournal()
+        })
+        return () => journal.connect(null)
+    }, [signedIn])
     useEffect(() => {
         const { room } = value
         const end = () => room.reset()

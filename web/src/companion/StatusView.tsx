@@ -218,6 +218,8 @@ export function StatusView({ log, live, back, close }: {
     const [intro, setIntro] = useState(() => !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
     const [open, setOpen] = useState(false)
     const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000))
+    // 开着时每分钟从 Hub 读一次，别的设备记的最多晚一分钟出现。
+    useEffect(() => log.follow(), [log])
     useEffect(() => {
         const done = setTimeout(() => setIntro(false), INTRO_MS)
         const tick = setInterval(() => setMinute(Math.floor(Date.now() / 60_000)), 15_000)
