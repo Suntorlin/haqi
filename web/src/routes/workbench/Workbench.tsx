@@ -69,6 +69,7 @@ export function WorkbenchSubtitle(props: { model: WorkbenchModel }) {
         <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">
             {need > 0 ? <NeedText>{t('workbench.summary.need', { n: need })}</NeedText> : <span>{t('workbench.summary.none')}</span>}
             <span>{t('workbench.summary.rest', { running: count('running'), done: count('done') })}</span>
+            {count('idle') > 0 ? <span>{t('workbench.summary.idle', { n: count('idle') })}</span> : null}
         </span>
     )
 }

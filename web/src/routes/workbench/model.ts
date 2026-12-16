@@ -213,15 +213,20 @@ export function sortItems(items: WorkItem[], state: WorkState | 'all'): WorkItem
     return [...items].sort((a, b) => (state === 'need' ? a.at - b.at : b.at - a.at))
 }
 
-export type EmployeeStats = { inHand: number; need: number; running: number; clones: number; clonesRunning: number }
+/**
+ * inHand (负载) is need + running: the work that moves or waits on the user. An idle clone (online, waiting for the
+ * next message) is not load; `idle` counts it apart, so 需要你 + 进行中 + 待命 + 已完成 adds up to 全部.
+ */
+export type EmployeeStats = { inHand: number; need: number; running: number; idle: number; clones: number; clonesRunning: number }
 
 export function employeeStats(ownerId: string | null, model: WorkbenchModel): EmployeeStats {
     const mine = model.items.filter((item) => item.ownerId === ownerId)
     const clones = ownerId ? model.liveClones.get(ownerId) ?? [] : []
     return {
-        inHand: mine.filter((item) => item.state !== 'done').length,
+        inHand: mine.filter((item) => item.state === 'need' || item.state === 'running').length,
         need: mine.filter((item) => item.state === 'need').length,
         running: mine.filter((item) => item.state === 'running').length,
+        idle: mine.filter((item) => item.state === 'idle').length,
         clones: clones.length,
         clonesRunning: clones.filter((session) => session.thinking).length
     }
