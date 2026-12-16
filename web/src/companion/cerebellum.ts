@@ -241,6 +241,7 @@ export async function connectCerebellum(
                 p.controller.abort()
                 pending.delete(p.fnId)
                 mark('brainAnswered')
+                events.consulted?.({ question: p.question, status: result.status, ms: Math.round(now() - p.startedAt), steps: p.steps })
             }
             if (p.orphan) {
                 if (final && result.instruction) { mailbox.push({ question: p.question, instruction: result.instruction }); flush() }

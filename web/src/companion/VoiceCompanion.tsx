@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import type { CallOptions } from './call'
 import type { BrainProgress } from './cerebellum'
 import { empathy, type Wellbeing } from './wellbeing'
+import { StatusView } from './StatusView'
 import type { ApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -64,6 +65,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     const [draft, setDraft] = useState('')
     const [typing, setTyping] = useState(false)
     const [settings, setSettings] = useState(false)
+    const [stats, setStats] = useState(false)
     const [details, setDetails] = useState<{ turn: Turn; open: boolean }>()
     const field = useRef<HTMLInputElement>(null)
     const stop = room.interrupt
@@ -138,7 +140,10 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                     </IconButton>}
             </div>
             <Description className="sr-only">{t(preview ? 'companion.previewPrivacy' : 'companion.privacy')}</Description>
-            {settings ? (
+            {stats ? (
+                <StatusView log={room.log} back={() => setStats(false)}
+                    live={{ calling: Boolean(calling), reconnecting: Boolean(reconnecting), watching: Boolean(watching), brainRoom }} />
+            ) : settings ? (
                 <div className="space-y-4 px-2 text-body">
                     {preview?.settings}
                     {!brainRoom ? <div>
@@ -163,11 +168,13 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                     <div className="flex shrink-0 grow flex-col items-center justify-center gap-3">
                         <div className="relative w-full">
                             <H01 mode={mode} level={level} large={standalone && !typing} compact={expanded} voice={room.voiceLevel}
+                                onBack={brainRoom ? () => setStats(true) : undefined}
                                 gaze={watching && wellbeing?.present ? wellbeing.gaze : undefined} expression={empathy(watching ? wellbeing?.mood : undefined)} />
                             {watching ? <SelfView stream={room.cameraStream()} /> : null}
                         </div>
                         {watching && wellbeing ? <MoodLine wellbeing={wellbeing} /> : null}
                         {cameraIssue ? <StatusText tone="caution" className="text-center text-footnote">{t('companion.camera.' + cameraIssue)}</StatusText> : null}
+                        {brainRoom ? <Button variant="ghost" className="h-8 text-footnote" onClick={() => setStats(true)}>{t('companion.stats.open')}</Button> : null}
                         <div role="status" className="text-center text-body text-[var(--social-fg-muted)] empty:hidden">
                             {status ? t('companion.' + status) : pending ? <WaitCue /> : calling
                                 ? t(speaking ? 'companion.cutIn' : 'companion.listening') : null}

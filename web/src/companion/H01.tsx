@@ -63,9 +63,11 @@ export function H01Icon({ mode = 'idle', level = 0, board, caption }: Partial<H0
     )
 }
 
-export function H01({ mode, level, large, compact, gaze, expression, voice }: {
+export function H01({ mode, level, large, compact, gaze, expression, voice, onBack }: {
     mode: H01Mode; level: number; large?: boolean; compact?: boolean
     gaze?: H01Frame['gaze']; expression?: H01Frame['expression']; voice?: H01Frame['voice']
+    /** Turned around past its side: show what is behind 小哈 (its status page). */
+    onBack?: () => void
 }) {
     const { t } = useTranslation()
     const [board, setBoard] = useState(false)
@@ -135,6 +137,13 @@ export function H01({ mode, level, large, compact, gaze, expression, voice }: {
                 }
             }}
             onClick={(e) => {
+                // Dragged round to its back: open the status page and turn it to face the user again.
+                if (drag.current?.moved && onBack && Math.abs(frame.current.yaw) > 2.2) {
+                    drag.current = null
+                    turn(-0.23)
+                    onBack()
+                    return
+                }
                 const moved = drag.current?.moved
                 drag.current = null
                 if (moved && e.detail) return
