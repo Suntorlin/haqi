@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Employee, SessionSummary, TaskView } from '@/types/api'
-import { buildWorkbench, isOld, sortItems, taskTitle, weekCounts } from './model'
+import { buildWorkbench, employeeStats, isOld, sortItems, taskTitle, weekCounts } from './model'
 
 const NOW = new Date(2026, 11, 9, 15, 0).getTime()
 const H = 3_600_000
@@ -78,6 +78,21 @@ describe('buildWorkbench', () => {
         expect(byId['clone:c4'].state).toBe('done')
         expect(byId['clone:c5']).toBeUndefined()
         expect(model.liveClones.get('e1')?.length).toBe(3)
+    })
+
+    it('counts idle clones apart from the load, so the states add up to all', () => {
+        const sessions = [
+            session('c1', { thinking: true }, ['employee-clone']),
+            session('i1', { thinking: false }, ['employee-clone']),
+            session('i2', { thinking: false }, ['employee-clone']),
+            session('c2', { pendingRequestsCount: 1 }, ['employee-clone']),
+            session('c3', { active: false, updatedAt: NOW - H }, ['employee-clone'])
+        ]
+        const model = buildWorkbench({ sessions, employees: [employee], tasks: [], now: NOW })
+        const stats = employeeStats('e1', model)
+        expect(stats).toMatchObject({ need: 1, running: 1, idle: 2, inHand: 2 })
+        const done = model.items.filter((item) => item.state === 'done').length
+        expect(stats.need + stats.running + stats.idle + done).toBe(model.items.length)
     })
 })
 

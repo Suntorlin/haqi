@@ -59,7 +59,7 @@ function Tile(props: { label: ReactNode; value: ReactNode; note?: ReactNode; onC
         </>
     )
     return props.onClick
-        ? <button type="button" onClick={props.onClick} className={cn(CARD, 'social-pressable text-left')}>{body}</button>
+        ? <button type="button" onClick={props.onClick} className={cn(CARD, 'social-pressable flex flex-col justify-start text-left')}>{body}</button>
         : <div className={CARD}>{body}</div>
 }
 
@@ -88,9 +88,11 @@ function TodayTab(props: DashboardProps) {
     const fm = (minutes: number) => formatMinutes(minutes, t)
     const count = (state: WorkState) => model.items.filter((item) => item.state === state).length
     const need = count('need')
-    const tiles: Array<{ state: WorkState; label: ReactNode; value: number }> = [
+    const idle = count('idle')
+    const tiles: Array<{ state: WorkState; label: ReactNode; value: number; note?: ReactNode }> = [
         { state: 'need', label: need > 0 ? <NeedText>{t('workbench.filter.need')}</NeedText> : t('workbench.filter.need'), value: need },
-        { state: 'running', label: t('workbench.filter.running'), value: count('running') },
+        // Idle clones are not in progress and not load; the note says they are there, so the tiles add up to 全部.
+        { state: 'running', label: t('workbench.filter.running'), value: count('running'), note: idle > 0 ? t('workbench.dash.idleNote', { n: idle }) : undefined },
         { state: 'done', label: t('workbench.filter.done'), value: count('done') }
     ]
     const waiting = model.items.filter((item) => item.state === 'need')
@@ -102,7 +104,7 @@ function TodayTab(props: DashboardProps) {
 
     const counts = (
         <div className="grid grid-cols-3 gap-2">
-            {tiles.map((tile) => <Tile key={tile.state} label={tile.label} value={tile.value} onClick={() => props.onFilter(tile.state)} />)}
+            {tiles.map((tile) => <Tile key={tile.state} label={tile.label} value={tile.value} note={tile.note} onClick={() => props.onFilter(tile.state)} />)}
         </div>
     )
     // Average wait above the longest wait: the card is one column on the phone and one of three on the desktop.
