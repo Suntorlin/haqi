@@ -46,7 +46,7 @@ export function VoiceCompanion(props: Props) {
 
 export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     api: VoicePort; scope: Scope; title?: string; close: () => void; standalone?: boolean
-    preview?: { options: CallOptions; settings: ReactNode; lab: boolean; turnByTurn: boolean }
+    preview?: { options: CallOptions; settings: ReactNode }
 }) {
     const { t } = useTranslation()
     // The web app swaps its ApiClient when the token refreshes (about every 14 minutes).
@@ -65,13 +65,8 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     const [details, setDetails] = useState<{ turn: Turn; open: boolean }>()
     const field = useRef<HTMLInputElement>(null)
     const stop = room.interrupt
-    const continuous = preview && !preview.turnByTurn
-    const brainRoom = preview?.options.engine === 'brain'
-    // The brain room behaves like the direct room: consent first, one way back to local.
-    const realtime = preview?.options.engine === 'realtime' || brainRoom
-    const trial = realtime || preview?.options.engine === 'trial'
-    const consent = brainRoom ? 'companion.brainConsent' : realtime ? 'companion.realtimeConsent' :
-        preview?.options.engine === 'trial' && preview.options.input === 'text' ? 'companion.trialEarlyConsent' : 'companion.trialConsent'
+    // The standalone page is the brain room: one continuous call, consent before the microphone opens.
+    const brainRoom = Boolean(preview)
     const run = (typed?: string, replay?: Turn) => room.run(typed, replay)
 
     useEffect(() => {
@@ -106,7 +101,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     const Description = standalone ? 'p' : DialogDescription
     const pending = stage === 'transcribing' || stage === 'checking' || stage === 'chatting'
     const status = armed ? 'armed' : listening ? 'listening' : stage === 'starting'
-        ? realtime ? 'realtimeConnecting' : 'starting' : undefined
+        ? brainRoom ? 'realtimeConnecting' : 'starting' : undefined
     const action = submitting ? 'submitting' : listening ? 'finish' : speaking ? 'interrupt' : busy ? 'cancel' : 'start'
 
     function back() {
@@ -121,14 +116,12 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     const content = (
         <>
             <div className="flex shrink-0 items-center justify-between gap-2">
-                <IconButton label={t(trial ? 'companion.backLocal' : preview ? 'companion.clear' : 'companion.close')} onClick={() => {
+                <IconButton label={t(preview ? 'companion.clear' : 'companion.close')} onClick={() => {
                     room.reset()
                     close()
                 }}><CloseIcon className="h-5 w-5" /></IconButton>
                 <Title className="text-center text-headline font-medium">
                     {settings ? t('companion.settings') : t('companion.name')}
-                    {!settings && preview ? ' · ' + t(brainRoom ? 'companion.brain' : realtime ? 'companion.realtime' : trial ? 'companion.trial' : preview.lab ? 'companion.lab' :
-                        !typing && preview.options.engine === 'gemini' ? 'companion.gemini' : 'companion.local') : null}
                     {!settings && scope.kind !== 'overview' ? ' · ' + t('companion.' + scope.kind) : null}
                 </Title>
                 {settings ? <Button variant="ghost" className="px-2" onClick={() => setSettings(false)}>{t('companion.done')}</Button> :
@@ -144,7 +137,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
             {settings ? (
                 <div className="space-y-4 px-2 text-body">
                     {preview?.settings}
-                    {!continuous ? <div>
+                    {!brainRoom ? <div>
                         <div className="flex min-h-12 items-center justify-between gap-3">{t('companion.speak')}
                             <Switch ariaLabel={t('companion.speak')} checked={readAloud} onCheckedChange={v => room.setSound(v)} />
                         </div>
@@ -188,7 +181,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                                             <ChevronDownIcon className={expanded ? 'h-4 w-4 rotate-180' : 'h-4 w-4'} />
                                         </Button>
                                     ) : null}
-                                    {(!proposing || speaking) && !calling && !trial ? (
+                                    {(!proposing || speaking) && !calling && !brainRoom ? (
                                         <IconButton label={speaking ? t('companion.stop') : t('companion.play')}
                                             onClick={() => speaking ? stop() : void run(undefined, result)}>
                                             {speaking ? <StopSquareIcon className="h-5 w-5" /> : <SpeakerIcon className="h-5 w-5" />}
@@ -218,12 +211,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                                 <StopSquareIcon className="h-5 w-5" />{t('companion.hangup')}
                             </Button>
                             {speaking || pending ? <Button variant="ghost" onClick={room.quiet}>{t('companion.quiet')}</Button>
-                                : trial ? <Button variant="ghost" disabled={stage === 'starting'} onClick={realtime ? () => {
-                                    room.reset()
-                                    close()
-                                } : room.useWorkspace}>
-                                    {t('companion.toWorkspace')}
-                                </Button> : <Button variant="ghost" onClick={() => { room.endCall(); setTyping(true) }}>
+                                : brainRoom ? null : <Button variant="ghost" onClick={() => { room.endCall(); setTyping(true) }}>
                                     <ChatBubbleIcon className="h-4 w-4" />{t('companion.keyboard')}
                                 </Button>}
                         </div>
@@ -246,16 +234,16 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                         </form>
                     ) : (
                         <div className="flex min-h-24 shrink-0 flex-col items-center gap-1">
-                            {trial ? <p className="max-w-sm px-3 pb-2 text-center text-footnote text-[var(--social-fg-muted)]">
-                                {t(consent)}
+                            {brainRoom ? <p className="max-w-sm px-3 pb-2 text-center text-footnote text-[var(--social-fg-muted)]">
+                                {t('companion.brainConsent')}
                             </p> : null}
                             <Button size="lg" className="min-w-44" disabled={submitting}
                                 onClick={() => listening ? room.finishSpeaking() : busy && !speaking ? stop() :
-                                    continuous && preview ? void room.startCall(preview.options) : void run()}>
+                                    preview ? void room.startCall(preview.options) : void run()}>
                                 {busy && !speaking ? <StopSquareIcon className="h-5 w-5" /> : <MicIcon className="h-5 w-5" />}
-                                {t(realtime ? 'companion.startRealtime' : trial ? 'companion.startTrial' : continuous && !busy ? 'companion.call' : 'companion.' + action)}
+                                {t(brainRoom ? 'companion.startRealtime' : 'companion.' + action)}
                             </Button>
-                            {trial ? <Button variant="ghost" onClick={close}>{t('companion.backLocal')}</Button>
+                            {brainRoom ? null
                                 : listening ? <Button variant="ghost" onClick={stop}>{t('companion.cancel')}</Button>
                                 : !busy || speaking ? <Button variant="ghost" onClick={() => { stop(); setTyping(true) }}>
                                     <ChatBubbleIcon className="h-4 w-4" />{t('companion.keyboard')}

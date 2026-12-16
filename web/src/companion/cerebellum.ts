@@ -2,7 +2,6 @@ import { companionBrainSetup } from '@hapi/protocol'
 import { AudioError } from './audio'
 import type { CallEvents } from './call'
 import type { CallChannel } from './duplex'
-import type { GeminiConnection } from './gemini'
 
 /**
  * 小脑：一直在线的 Gemini Live 连接（MINIMAL 档）。它负责听、接话和转述；HAQI 里的小哈员工会话是大脑。
@@ -14,6 +13,16 @@ import type { GeminiConnection } from './gemini'
  * 用户插话会让 Gemini 撤销这次工具调用（toolCallCancellation）。大脑那边不停，结论到了以后放进信箱，
  * 等双方都不说话时以「【HAQI 回复】」开头的文字补进对话，由小脑说「刚才你问的那件事……」。
  */
+
+/** What the call controller drives: turn boundaries from the local gate, audio, and stop. */
+export type CerebellumConnection = {
+    start: (frames: readonly Int16Array[]) => void
+    input: (pcm: Int16Array) => void
+    commit: () => void
+    discard: () => void
+    mute: () => void
+    close: () => void
+}
 
 export type ConsultStatus = 'pending' | 'delivered' | 'answered' | 'timed_out' | 'failed' | 'cancelled'
 export type ConsultView = { id: string; status: ConsultStatus; version: number; instruction?: string; steps: number }
@@ -100,7 +109,7 @@ async function brainTicket(signal: AbortSignal) {
 export async function connectCerebellum(
     channel: CallChannel, events: CerebellumEvents, signal: AbortSignal, brain: BrainClient,
     options: { ticket?: (signal: AbortSignal) => Promise<string>; now?: () => number; socket?: (url: string) => WebSocket } = {}
-): Promise<GeminiConnection> {
+): Promise<CerebellumConnection> {
     const now = options.now ?? (() => performance.now())
     const name = await (options.ticket ?? brainTicket)(signal)
     signal.throwIfAborted()
@@ -133,7 +142,7 @@ export async function connectCerebellum(
         question: p.question, status: p.consult ? (p.steps ? 'delivered' : 'pending') : 'asking', steps: p.steps, startedAt: p.startedAt
     })))
 
-    return new Promise<GeminiConnection>((resolve, reject) => {
+    return new Promise<CerebellumConnection>((resolve, reject) => {
         function send(message: object) {
             if (closed) return
             if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128000) { failure(); return }
@@ -328,8 +337,7 @@ export async function connectCerebellum(
             } catch { failure() }
         }
 
-        const connection: GeminiConnection = {
-            submitTrial() {},
+        const connection: CerebellumConnection = {
             start(frames) {
                 // 用户开口：停掉正在放的声音，但不撤销任何大脑请求。
                 userTalking = true

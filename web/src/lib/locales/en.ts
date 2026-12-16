@@ -13,6 +13,7 @@ export default {
   'companion.startRealtime': 'Agree and connect to Google',
   'companion.realtimeConnecting': 'Connecting to Gemini…',
   'companion.openTrial': 'Try Gemini 4 Live',
+  'companion.brainOff': 'The brain room is off. Check the Gemini key and the brain employee of the preview service.',
   'companion.openBrain': 'Connect the HAQI brain',
   'companion.brain': 'Brain',
   'companion.brainConsent': 'Google receives your speech as you talk. Work questions go to the Xiaoha session in HAQI. Its one-line answer is also spoken through Google. Do not say passwords or other people\'s private data.',

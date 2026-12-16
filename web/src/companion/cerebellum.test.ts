@@ -63,7 +63,7 @@ async function open(now = { t: 0 }) {
     } satisfies CallEvents
     let remaining = 0
     const channel: CallChannel = {
-        enqueue: vi.fn(), play: vi.fn(), silence: vi.fn(() => { remaining = 0 }), listen: vi.fn(), remaining: () => remaining, close: vi.fn()
+        enqueue: vi.fn(), silence: vi.fn(() => { remaining = 0 }), listen: vi.fn(), remaining: () => remaining, close: vi.fn()
     }
     const b = fakeBrain()
     const controller = new AbortController()
@@ -92,7 +92,7 @@ describe('cerebellum: Gemini Live as the fast layer, HAQI as the brain', () => {
         const { wire, connection, asked, release, waiting, events, now } = await open()
         connection.start([])
         wire.packet({ serverContent: { inputTranscription: { text: '现在有什么等我处理' } } })
-        connection.commit('')
+        connection.commit()
         wire.packet({ serverContent: { modelTurn: audio, outputTranscription: { text: '我问一下 HAQI。' } } })
         wire.packet({ toolCall: { functionCalls: [{ id: 'f1', name: 'ask_haqi', args: { question: '现在有什么等我处理？' } }] } })
         await vi.waitFor(() => expect(waiting.has('c1')).toBe(true))
@@ -100,7 +100,7 @@ describe('cerebellum: Gemini Live as the fast layer, HAQI as the brain', () => {
         expect(events.brain).toHaveBeenLastCalledWith([expect.objectContaining({ question: '现在有什么等我处理？' })])
         // The microphone is still open: a new utterance does not cancel the consult.
         connection.start([])
-        connection.commit('')
+        connection.commit()
         // Progress after six seconds goes in SILENT with willContinue.
         now.t = 7000
         release('c1', { status: 'delivered', steps: 3 })
@@ -131,7 +131,7 @@ describe('cerebellum: Gemini Live as the fast layer, HAQI as the brain', () => {
         // The user is still talking: nothing is injected.
         expect(wire.texts()).toEqual([])
         expect(wire.responses()).toEqual([])
-        connection.commit('')
+        connection.commit()
         setRemaining(1)
         await vi.advanceTimersByTimeAsync(500)
         expect(wire.texts()).toEqual([])
@@ -170,7 +170,7 @@ describe('cerebellum: Gemini Live as the fast layer, HAQI as the brain', () => {
         const { wire, connection, asked, waiting } = await open()
         connection.start([])
         wire.packet({ serverContent: { inputTranscription: { text: '你好' } } })
-        connection.commit('')
+        connection.commit()
         wire.packet({ serverContent: { modelTurn: audio, outputTranscription: { text: '你好呀。' } } })
         wire.packet({ serverContent: { turnComplete: true } })
         await vi.advanceTimersByTimeAsync(200)

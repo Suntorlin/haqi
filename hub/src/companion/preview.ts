@@ -1,32 +1,24 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { lstat, mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
 import { z } from 'zod'
-import { companionBrainSetup, companionLiveGrant, companionRealtimeSetup, companionTrialSetup } from '@hapi/protocol'
-import { companionResponse } from '../web/routes/companionChat'
+import { companionBrainSetup, companionLiveGrant } from '@hapi/protocol'
 import { consultInput, type BrainDesk } from './brain'
-import { idSchema, labelOf } from './workspace'
 
 type Login = (request: Request) => Promise<string | undefined>
 type Hub = (path: string, init: RequestInit) => Promise<Response>
+/**
+ * The voice page has one room: Gemini Live is the cerebellum, the HAQI 小哈 session is the brain.
+ * Only the verified owner can open it. The Gemini key and Hub credentials never reach the browser.
+ */
 type Config = {
     login: Login
-    personal: Hub
-    practice?: Hub
-    mateSharesHub?: boolean
     site: string
-    socket: string
     origin: string
+    /** A long-lived paid key, or a trial that ends within 24 hours. */
     trial?: { key: string; expires: number }
-    /** 只给本人个人区：问 HAQI 里常驻的小哈员工会话。练习区和试音凭证都碰不到。 */
     brain?: BrainDesk
-    speak?: (text: string, signal: AbortSignal) => Promise<Uint8Array>
-    dictation?: {
-        warm: () => void
-        hear: (wav: ArrayBuffer, hotwords: string[], signal: AbortSignal) => Promise<string | undefined>
-    }
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
@@ -130,77 +122,6 @@ const json = (data: unknown) => Response.json(data, { headers: permissions })
 const fail = (status = 404) => new Response(null, { status, headers: permissions })
 const timeout = (request: Request, ms: number) => AbortSignal.any([request.signal, AbortSignal.timeout(ms)])
 
-const name = z.string().transform(s => labelOf(s, 120))
-const meta = z.object({ name: name.nullish() }).nullish()
-const session = z.object({ id: idSchema, active: z.boolean(), thinking: z.boolean(), metadata: meta })
-const summary = session.extend({
-    pendingRequestsCount: z.number().int().nonnegative(),
-    pendingQuestionsCount: z.number().int().nonnegative().optional()
-})
-const detail = session.extend({
-    agentState: z.object({ requests: z.record(z.string(), z.object({ tool: z.string().optional() })).nullish() }).nullish(),
-    todos: z.array(z.object({ id: z.string(), status: z.string(), content: name })).nullish()
-})
-const phase = z.object({ phase: z.string() })
-const task = z.object({
-    id: idSchema, name, status: z.string(), guide: z.object({ state: z.string() }), run: phase.nullish()
-})
-const taskDetail = task.extend({
-    acceptance: z.array(z.object({ id: z.string(), text: name })),
-    run: phase.extend({
-        decisions: z.array(z.object({ answer: z.unknown().transform(v => v === null ? null : true), asked: z.boolean().optional(), id: z.string(), question: name })),
-        signals: z.array(z.object({ type: z.string().optional(), kind: z.string(), key: z.string() })),
-        review: z.object({ round: z.number(), results: z.array(z.object({
-            criterionId: z.string(), status: z.string(), evidence: name
-        })) }).nullish()
-    }).nullish()
-})
-
-// Project the tiny read model needed by the avatar. No raw session, references
-// to files, agent variables, API tokens, user profile or transcript cross this port.
-export function filterPreviewRead(path: string, value: unknown) {
-    if (path === '/api/sessions') {
-        const { sessions } = z.object({ sessions: z.array(summary) }).parse(value)
-        return { sessions: sessions.filter(s => s.active) }
-    }
-    if (path === '/api/tasks') {
-        const { tasks } = z.object({ tasks: z.array(task) }).parse(value)
-        return { tasks: tasks.filter(t => ['active', 'guiding'].includes(t.status)) }
-    }
-    if (path.startsWith('/api/sessions/')) return z.object({ session: detail }).parse(value)
-    if (path.startsWith('/api/tasks/')) return z.object({ task: taskDetail }).parse(value)
-    throw Error('Unexpected route')
-}
-
-export function speechText(text: string) {
-    return text.replace(/[\[\]\p{Cc}\u2028\u2029]/gu, ' ').replace(/\bHAQI\b/g, '哈气')
-}
-
-export async function macSpeech(text: string, signal: AbortSignal) {
-    const dir = await mkdtemp(join(tmpdir(), 'voice-'))
-    const path = join(dir, 'reply.wav')
-    try {
-        signal.throwIfAborted()
-        const child = Bun.spawn(['/usr/bin/say', '-v', 'Tingting', '-r', '210', '-o', path, '--file-format=WAVE', '--data-format=LEI16@24000'], {
-            stdin: new Blob([speechText(text)]),
-            stdout: 'ignore', stderr: 'ignore'
-        })
-        const stop = () => child.kill()
-        signal.addEventListener('abort', stop, { once: true })
-        try {
-            if (await child.exited !== 0) throw Error('Speech unavailable')
-            signal.throwIfAborted()
-            return await readFile(path)
-        } finally {
-            signal.removeEventListener('abort', stop)
-        }
-    } finally { await rm(dir, { recursive: true, force: true }) }
-}
-
-const reads = /^\/api\/(?:employees|groups|schedules|machines|tasks\?view=summary|sessions|(?:sessions|tasks)\/[A-Za-z0-9_-]{1,128})$/
-const views = /^\/api\/(?:tasks|sessions)(?:\/[A-Za-z0-9_-]{1,128})?$/
-const speech = z.object({ text: z.string().trim().min(1).max(680) }).strict()
-
 // Old HAQI builds send /companion navigations to their cached /index.html,
 // even for an online device. /share/ is a network-only route in those builds.
 // Only the dedicated preview host serves this retirement script.
@@ -208,18 +129,16 @@ const retireWorker = [
     'self.addEventListener("install", e => e.waitUntil(self.skipWaiting()))',
     'self.addEventListener("activate", e => e.waitUntil(self.clients.claim().then(() => self.registration.unregister())))'
 ].join(';\n')
+// Old entries (live, lab, companion) all open the same page, which then shows the one room.
 const entry = /^\/(?:share\/voice\/live|(?:share\/voice|companion)(?:\/lab)?)\/?$/
 
 export function createPreview(config: Config) {
-    let speaking = 0
     const grants: number[] = []
-    // Every room shares one key, one rate limit and one absolute deadline.
-    async function liveToken(request: Request, trial: NonNullable<Config['trial']>,
-        setup: Parameters<typeof companionLiveGrant>[0], now: number) {
+    async function liveToken(request: Request, trial: NonNullable<Config['trial']>, now: number) {
         while (grants.length && grants[0] < now - 60000) grants.shift()
         if (grants.length >= 3) return fail(429)
         grants.push(now)
-        const grant = companionLiveGrant(setup, now)
+        const grant = companionLiveGrant(companionBrainSetup, now)
         grant.expireTime = new Date(Math.min(trial.expires, now + 600_000)).toISOString()
         const result = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
             headers: { 'x-goog-api-key': trial.key, 'content-type': 'application/json' },
@@ -229,11 +148,7 @@ export function createPreview(config: Config) {
         if (!result.ok) return fail(result.status === 429 ? 429 : 502)
         return json(z.object({ name: z.string().startsWith('auth_tokens/') }).parse(await result.json()))
     }
-    // The brain room: only the verified owner, only the personal workspace.
-    async function brain(request: Request, path: string, query: URLSearchParams, who: string) {
-        const desk = config.brain
-        if (!desk) return fail(404)
-        const owner = 'personal:' + who
+    async function brain(desk: BrainDesk, request: Request, path: string, query: URLSearchParams, owner: string) {
         if (request.method === 'POST' && path === '/api/voice/brain') {
             const parsed = consultInput.safeParse(await request.json().catch(() => null))
             if (!parsed.success) return fail(400)
@@ -263,86 +178,16 @@ export function createPreview(config: Config) {
         if (request.headers.get('sec-fetch-site') === 'cross-site') return fail(403)
         const who = await config.login(request)
         if (!who) return fail(401)
-        const marker = request.headers.get('authorization')
-        const lab = marker === 'Bearer voice-lab'
-        const post = request.method === 'POST'
-        const get = request.method === 'GET'
+        if (request.headers.get('authorization') !== 'Bearer voice-personal') return fail(403)
         const now = Date.now()
         const trial = config.trial && config.trial.expires > now + 60_000 ? config.trial : undefined
-        if (marker === 'Bearer voice-trial') {
-            // The trial does not proxy even dictation or text-to-speech. Route
-            // this before selecting a Hub so the scope cannot grow by accident.
-            if (!trial) return fail(410)
-            if (get && path === '/api/voice/room') return json({ trial: true, practice: false })
-            const room = request.headers.get('x-companion-room')
-            if (!post || path !== '/api/voice/live-token' || (room !== 'trial' && room !== 'realtime')) return fail(403)
-            return await liveToken(request, trial, room === 'realtime' ? companionRealtimeSetup : companionTrialSetup, now)
+        const desk = trial ? config.brain : undefined
+        if (request.method === 'GET' && path === '/api/voice/room') return json({ brain: Boolean(desk) })
+        if (!desk) return fail(410)
+        if (request.method === 'POST' && path === '/api/voice/live-token' && request.headers.get('x-companion-room') === 'brain') {
+            return await liveToken(request, trial!, now)
         }
-        if (!lab && marker !== 'Bearer voice-personal') return fail(403)
-        const work = lab ? config.practice : config.personal
-        if (!work || (lab && work === config.personal)) return fail(403)
-        if (get && path === '/api/voice/room') {
-            return json({ practice: Boolean(config.practice), trial: !lab && Boolean(trial), brain: !lab && Boolean(config.brain && trial) })
-        }
-        if (!lab && path.startsWith('/api/voice/brain')) return await brain(request, path, query, who)
-        if (!lab && post && path === '/api/voice/live-token' && request.headers.get('x-companion-room') === 'brain') {
-            // The brain room needs both the owner's workspace and the cloud voice.
-            if (!trial || !config.brain) return fail(410)
-            return await liveToken(request, trial, companionBrainSetup, now)
-        }
-        if (post && path === '/api/voice/speech') {
-            if (!config.speak) return fail(404)
-            const parsed = speech.safeParse(await request.json().catch(() => null))
-            if (!parsed.success) return fail(400)
-            if (speaking >= 2) return fail(429)
-            speaking++
-            try {
-                const audio = await config.speak(parsed.data.text, timeout(request, 6500))
-                return new Response(new Uint8Array(audio), { headers: { ...permissions, 'Content-Type': 'audio/wav' } })
-            } finally { speaking-- }
-        }
-        if ((post && path === '/api/voice/transcribe') || (get && path === '/api/voice/dictation')) {
-            const params = new URLSearchParams()
-            const hotwords = (query.get('hotwords') ?? '').slice(0, 500)
-            if (post) params.set('hotwords', hotwords)
-            const body = post ? await request.arrayBuffer() : undefined
-            const dictation = lab ? undefined : config.dictation
-            if (get) dictation?.warm()
-            if (body && dictation && request.headers.get('content-type') === 'audio/wav') {
-                const text = await dictation.hear(body, hotwords.split(',').filter(Boolean), request.signal)
-                request.signal.throwIfAborted()
-                if (text !== undefined) return json({ text })
-            }
-            const response = await work(path + (post ? '?' + params : ''), {
-                method: request.method,
-                body,
-                headers: { 'Content-Type': request.headers.get('content-type') ?? 'application/octet-stream' },
-                signal: timeout(request, 21000)
-            })
-            if (!response.ok) return fail(response.status)
-            const answer = post ? z.object({ text: z.string().max(4000) }) : z.object({ available: z.boolean() })
-            return json(answer.parse(await response.json()))
-        }
-        if (post && path === '/api/voice/companion') {
-            // The practice Hub has its own DB, login and no execution machine.
-            const result = lab ? await work(path, {
-                method: 'POST', body: await request.arrayBuffer(), headers: { 'content-type': 'application/json' },
-                signal: timeout(request, 26000)
-            }) : await companionResponse(request, config.socket, {
-                owner: 'personal:' + who, policy: { write: false, transcript: false }, mateSharesHub: config.mateSharesHub,
-                dispatch: async (route, init) => {
-                    if (init.method !== 'GET' || init.body || !reads.test(route)) return fail(403)
-                    return work(route, { method: 'GET', signal: timeout(request, 8000) })
-                }
-            })
-            return new Response(result.body, { status: result.status, headers: { ...permissions, 'Content-Type': 'application/json' } })
-        }
-        if (get && views.test(path)) {
-            const response = await work(path === '/api/tasks' ? path + '?view=summary' : path,
-                { method: 'GET', signal: timeout(request, 8000) })
-            if (!response.ok) return fail(response.status)
-            return json(filterPreviewRead(path, await response.json()))
-        }
+        if (path.startsWith('/api/voice/brain')) return await brain(desk, request, path, query, 'personal:' + who)
         return fail(403)
     }
     return async function serve(req: Request): Promise<Response> {

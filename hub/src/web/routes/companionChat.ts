@@ -2,7 +2,6 @@ import { createConnection } from 'node:net'
 import { z } from 'zod'
 import { resolveDecision, workTurn } from '../../companion/turn'
 import { idSchema, type Workspace } from '../../companion/workspace'
-import { attentionMenu, directoryFor, followMenu } from '../../companion/planner'
 
 const question = z.string().trim().min(1).max(500)
 const reply = z.string().trim().min(1).max(600)
@@ -19,8 +18,6 @@ const input = z.object({
 const decision = z.object({ confirmation: z.string().uuid(), decision: z.enum(['apply', 'cancel']) }).strict()
 const output = z.object({ text: reply }).strict()
 let active = 0
-/** Warm-up in progress. A real question cancels the rest of it instead of queuing behind it. */
-let priming: AbortController | undefined
 
 /** One bounded line per connection. Only send words, audio mode and the selected menu to the model. */
 function askLocal(path: string, body: string, signal: AbortSignal): Promise<string> {
@@ -58,21 +55,6 @@ function askLocal(path: string, body: string, signal: AbortSignal): Promise<stri
     })
 }
 
-/** Optional private voice preview startup. No session, work data, authentication
- * or user history. Fill the same public prompt prefixes used during calls. */
-export async function primeVoiceModel(path: string) {
-    const directory = directoryFor({ write: false, transcript: false })
-    const controller = priming = new AbortController()
-    try {
-        for (const menu of [undefined, attentionMenu, followMenu]) {
-            if (active || controller.signal.aborted) return
-            await askLocal(path, JSON.stringify({
-                question: '你好', audio: 'voice', history: [], directory, menu
-            }), AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]))
-        }
-    } finally { if (priming === controller) priming = undefined }
-}
-
 function replyWith(result: unknown) {
     return Response.json(result, { headers: { 'Cache-Control': 'no-store' } })
 }
@@ -96,7 +78,6 @@ export async function companionResponse(
     const { context, ...words } = parsed.data
     const complete = async (prompt?: { directory: string; menu?: string }) => {
         if (!path || active >= 2) throw Error('Model unavailable')
-        priming?.abort()
         active++
         try {
             return await askLocal(path, JSON.stringify({
