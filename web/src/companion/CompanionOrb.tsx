@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { useNavigate } from '@tanstack/react-router'
+import { MicIcon } from '@/components/mobile/icons'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import { useAttention } from './attention'
 import { journal } from './journal'
-import { BACKSIDE_BG, StatusView } from './StatusView'
+import { BACKSIDE_ACCENT, BACKSIDE_BG, StatusView } from './StatusView'
 import { DRAG_THRESHOLD, ORB_SIZE, floorY, liftFor, orbInset, orbTop, panelBox, readLift, writeLift, type Rect } from './orbPosition'
 
 /**
@@ -156,6 +158,7 @@ function OrbPanel({ open, setOpen, mobile, reduced, orbRef, inset }: {
     inset: number
 }) {
     const { t } = useTranslation()
+    const navigate = useNavigate()
     const contentRef = useRef<HTMLDivElement | null>(null)
     // The portal mounts the panel one render after `open`; the grow animation waits for the node.
     const [mounted, setMounted] = useState<HTMLDivElement | null>(null)
@@ -257,8 +260,17 @@ function OrbPanel({ open, setOpen, mobile, reduced, orbRef, inset }: {
                             <span className="h-1 w-9 rounded-full bg-[var(--xiaoha-grabber)]" aria-hidden />
                         </div>
                     ) : null}
-                    <div className={cn('xiaoha-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-[max(24px,env(safe-area-inset-bottom))]', !mobile && 'pt-3')}>
+                    <div className={cn('xiaoha-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6', !mobile && 'pt-3')}>
                         <StatusView log={journal} close={close} />
+                    </div>
+                    {/* The way into a call: the brain room page (Gemini cerebellum + HAQI brain). */}
+                    <div className="shrink-0 px-6 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]">
+                        <button type="button" data-orb-call
+                            className="flex h-12 w-full items-center justify-center gap-2 rounded-full text-[15px] font-medium"
+                            style={{ color: BACKSIDE_ACCENT, background: 'rgba(98,230,211,.12)', boxShadow: 'inset 0 0 0 0.5px rgba(98,230,211,.32)' }}
+                            onClick={() => { setOpen(false); void navigate({ to: '/companion' }) }}>
+                            <MicIcon className="h-5 w-5" />{t('companion.call')}
+                        </button>
                     </div>
                 </DialogPrimitive.Content>
             </DialogPrimitive.Portal>

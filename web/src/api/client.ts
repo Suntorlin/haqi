@@ -1549,6 +1549,19 @@ export class ApiClient {
         })
     }
 
+    /**
+     * The brain room (Gemini cerebellum + HAQI brain) on this Hub: /api/voice/room, live-token, brain*.
+     * Same login and token refresh as every other call, but the caller reads the status itself (410 closed, 429 busy).
+     */
+    voiceRoomFetch = async (path: string, init: RequestInit): Promise<Response> => {
+        try {
+            return await this.fetchAuthorized(path, init)
+        } catch (error) {
+            if (error instanceof ApiError) return new Response(null, { status: error.status })
+            throw error
+        }
+    }
+
     async getDictationStatus(): Promise<{ available: boolean; model?: string; segmentSeconds?: number }> {
         return await this.request('/api/voice/dictation')
     }

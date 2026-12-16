@@ -1,10 +1,9 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
 import { z } from 'zod'
-import { companionBrainSetup, companionLiveGrant } from '@hapi/protocol'
-import { consultInput, type BrainDesk } from './brain'
+import type { BrainDesk } from './brain'
+import { createBrainRoom, type VoiceKey } from './room'
 
 type Login = (request: Request) => Promise<string | undefined>
 type Hub = (path: string, init: RequestInit) => Promise<Response>
@@ -17,40 +16,13 @@ type Config = {
     site: string
     origin: string
     /** A long-lived paid key, or a trial that ends within 24 hours. */
-    trial?: { key: string; expires: number }
+    trial?: VoiceKey
     brain?: BrainDesk
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
 
-const trialFile = z.object({ key: z.string().trim().min(1), expires: z.number().int().positive() }).strict()
-
-/** An absolute expiry survives restarts. Reject symlinks and readable-by-others
- * credentials, and never include the file contents in an error. */
-export async function readVoiceTrial(file?: string): Promise<Config['trial']> {
-    if (!file) return undefined
-    const stats = await lstat(file)
-    if (!stats.isFile() || (stats.mode & 0o077)) throw Error('Trial requires a private file')
-    const value = trialFile.safeParse(await Bun.file(file).json().catch(() => null))
-    if (!value.success || value.data.expires > Date.now() + 86_400_000) throw Error('Invalid or unbounded trial')
-    return value.data.expires > Date.now() ? value.data : undefined
-}
-
-const keyFile = z.object({ key: z.string().trim().min(20) }).strict()
-
-/**
- * A long-lived Gemini key on a billed project (paid tier: inputs are not used to improve Google products).
- * Same file rules as the trial: a private regular file, never a symlink. The key never leaves this process;
- * browsers only receive single-use, setup-locked tokens. Rotate by replacing the file and restarting.
- */
-export async function readVoiceKey(file?: string): Promise<Config['trial']> {
-    if (!file) return undefined
-    const stats = await lstat(file)
-    if (!stats.isFile() || (stats.mode & 0o077)) throw Error('Key requires a private file')
-    const value = keyFile.safeParse(await Bun.file(file).json().catch(() => null))
-    if (!value.success) throw Error('Invalid key file')
-    return { key: value.data.key, expires: Number.MAX_SAFE_INTEGER }
-}
+export { readVoiceKey, readVoiceTrial } from './room'
 
 /** Pin the team, the application audience and the individual account. Edge access
  * by itself (including a service token) never grants access to work records. */
@@ -121,7 +93,6 @@ const permissions = {
 }
 const json = (data: unknown) => Response.json(data, { headers: permissions })
 const fail = (status = 404) => new Response(null, { status, headers: permissions })
-const timeout = (request: Request, ms: number) => AbortSignal.any([request.signal, AbortSignal.timeout(ms)])
 
 // Old HAQI builds send /companion navigations to their cached /index.html,
 // even for an online device. /share/ is a network-only route in those builds.
@@ -134,62 +105,18 @@ const retireWorker = [
 const entry = /^\/(?:share\/voice\/live|(?:share\/voice|companion)(?:\/lab)?)\/?$/
 
 export function createPreview(config: Config) {
-    const grants: number[] = []
-    async function liveToken(request: Request, trial: NonNullable<Config['trial']>, now: number) {
-        while (grants.length && grants[0] < now - 60000) grants.shift()
-        if (grants.length >= 3) return fail(429)
-        grants.push(now)
-        const grant = companionLiveGrant(companionBrainSetup, now)
-        grant.expireTime = new Date(Math.min(trial.expires, now + 600_000)).toISOString()
-        const result = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
-            headers: { 'x-goog-api-key': trial.key, 'content-type': 'application/json' },
-            method: 'POST', redirect: 'error', signal: timeout(request, 8000),
-            body: JSON.stringify(grant)
-        })
-        if (!result.ok) return fail(result.status === 429 ? 429 : 502)
-        return json(z.object({ name: z.string().startsWith('auth_tokens/') }).parse(await result.json()))
-    }
-    async function brain(desk: BrainDesk, request: Request, path: string, query: URLSearchParams, owner: string) {
-        if (request.method === 'POST' && path === '/api/voice/brain') {
-            const parsed = consultInput.safeParse(await request.json().catch(() => null))
-            if (!parsed.success) return fail(400)
-            const asked = desk.ask(owner, parsed.data)
-            return asked === 'busy' ? fail(429) : json(asked)
-        }
-        if (request.method === 'POST' && path === '/api/voice/brain/end') {
-            const parsed = z.object({ callId: z.string().uuid() }).strict().safeParse(await request.json().catch(() => null))
-            if (!parsed.success) return fail(400)
-            desk.endCall(owner, parsed.data.callId)
-            return json({ ok: true })
-        }
-        const id = /^\/api\/voice\/brain\/([0-9a-f-]{36})$/.exec(path)?.[1]
-        if (!id) return fail(404)
-        if (request.method === 'DELETE') {
-            const view = desk.cancel(owner, id)
-            return view ? json(view) : fail(404)
-        }
-        if (request.method !== 'GET') return fail(405)
-        const since = Math.max(0, Number(query.get('since')) || 0)
-        const wait = Math.min(25_000, Math.max(0, Number(query.get('wait')) || 0))
-        const view = await desk.wait(owner, id, since, wait, request.signal)
-        return view ? json(view) : fail(404)
-    }
+    const room = createBrainRoom({
+        key: () => config.trial,
+        desk: () => config.brain,
+        headers: permissions
+    })
     async function api(request: Request, path: string, query: URLSearchParams) {
         if (request.headers.get('origin') && request.headers.get('origin') !== config.origin) return fail(403)
         if (request.headers.get('sec-fetch-site') === 'cross-site') return fail(403)
         const who = await config.login(request)
         if (!who) return fail(401)
         if (request.headers.get('authorization') !== 'Bearer voice-personal') return fail(403)
-        const now = Date.now()
-        const trial = config.trial && config.trial.expires > now + 60_000 ? config.trial : undefined
-        const desk = trial ? config.brain : undefined
-        if (request.method === 'GET' && path === '/api/voice/room') return json({ brain: Boolean(desk) })
-        if (!desk) return fail(410)
-        if (request.method === 'POST' && path === '/api/voice/live-token' && request.headers.get('x-companion-room') === 'brain') {
-            return await liveToken(request, trial!, now)
-        }
-        if (path.startsWith('/api/voice/brain')) return await brain(desk, request, path, query, 'personal:' + who)
-        return fail(403)
+        return await room(request, path, query, 'personal:' + who)
     }
     return async function serve(req: Request): Promise<Response> {
         try {

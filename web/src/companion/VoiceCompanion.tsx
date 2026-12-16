@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { CallOptions } from './call'
-import type { BrainProgress } from './cerebellum'
+import { roomBrain, type BrainProgress } from './cerebellum'
 import { empathy, type Wellbeing } from './wellbeing'
 import { BACKSIDE_BG, StatusView } from './StatusView'
 import type { ApiClient } from '@/api/client'
@@ -51,9 +51,11 @@ export function VoiceCompanion(props: Props) {
     )
 }
 
-export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
+export function VoiceRoom({ api, scope, title, close, standalone, preview, legacy }: {
     api: VoicePort; scope: Scope; title?: string; close: () => void; standalone?: boolean
     preview?: { options: CallOptions; settings: ReactNode }
+    /** The old single-turn room (dictation + /api/voice/companion with a local model). No entry passes it; kept until the owner decides. */
+    legacy?: boolean
 }) {
     const { t } = useTranslation()
     // The web app swaps its ApiClient when the token refreshes (about every 14 minutes).
@@ -74,8 +76,26 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
     const [details, setDetails] = useState<{ turn: Turn; open: boolean }>()
     const field = useRef<HTMLInputElement>(null)
     const stop = room.interrupt
-    // The standalone page is the brain room: one continuous call, consent before the microphone opens.
-    const brainRoom = Boolean(preview)
+    // Every entry is the brain room: Gemini Live is the cerebellum, the HAQI 小哈 session is the brain.
+    // One continuous call, consent before the microphone opens. The voice preview passes its own client;
+    // the main app reaches the same routes on its Hub with its own login.
+    // The old single-turn path (run → /api/voice/companion) stays behind `legacy`; no entry opens it.
+    const brainRoom = !legacy
+    const call = useMemo<CallOptions>(() => preview?.options ?? { engine: 'brain', brain: roomBrain(port.voiceRoomFetch) }, [port, preview?.options])
+    // The main app asks its Hub whether the room is open (a Gemini key and a brain employee are set).
+    const [closed, setClosed] = useState<'roomClosed' | 'notReady'>()
+    useEffect(() => {
+        if (preview || !brainRoom) return
+        const cancel = new AbortController()
+        void port.voiceRoomFetch('/api/voice/room', { cache: 'no-store', signal: cancel.signal })
+            .then(async res => {
+                if (!res.ok) throw Error()
+                const info = await res.json() as { brain?: boolean }
+                setClosed(info.brain === true ? undefined : 'roomClosed')
+            })
+            .catch(() => { if (!cancel.signal.aborted) setClosed('notReady') })
+        return () => cancel.abort()
+    }, [port, preview, brainRoom])
     const run = (typed?: string, replay?: Turn) => room.run(typed, replay)
 
     useEffect(() => {
@@ -144,7 +164,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                         <MoreHorizontalIcon className="h-6 w-6" />
                     </IconButton>}
             </div>
-            <Description className="sr-only">{t(preview ? 'companion.previewPrivacy' : 'companion.privacy')}</Description>
+            <Description className="sr-only">{t(brainRoom ? 'companion.previewPrivacy' : 'companion.privacy')}</Description>
             {stats ? (
                 // The back of 小哈: a full-screen sheet with its own scroll, over the room. Always dark, like the design.
                 <div className="fixed inset-0 z-20 overflow-y-auto" style={{ background: `radial-gradient(420px 380px at 50% 230px, rgba(98,230,211,.08), transparent 70%) local, ${BACKSIDE_BG}` }}>
@@ -155,7 +175,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                 </div>
             ) : settings ? (
                 <div className="space-y-4 px-2 text-body">
-                    {preview?.settings}
+                    {preview?.settings ?? (brainRoom ? <p>{t('companion.brainConsent')}</p> : null)}
                     {!brainRoom ? <div>
                         <div className="flex min-h-12 items-center justify-between gap-3">{t('companion.speak')}
                             <Switch ariaLabel={t('companion.speak')} checked={readAloud} onCheckedChange={v => room.setSound(v)} />
@@ -215,13 +235,14 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                                         </IconButton>
                                     ) : null}
                                 </div>
-                                {expanded ? <Details turn={result} title={title} select={i => {
+                                {expanded ? <Details turn={result} title={title} select={brainRoom ? undefined : i => {
                                     if (calling) room.endCall()
                                     void run('第' + (i + 1) + '项')
                                 }} /> : null}
                             </>
                         ) : (pending || calling && listening) && transcript ? <p className="w-full break-words text-center text-body">{transcript}</p> : null}
-                        {issue ? <StatusMessage tone="caution" className="text-body">{t('companion.' + issue)}</StatusMessage> : null}
+                        {issue ? <StatusMessage tone="caution" className="text-body">{t('companion.' + issue)}</StatusMessage>
+                            : closed && !calling ? <StatusMessage tone="caution" className="text-body">{t('companion.' + closed)}</StatusMessage> : null}
                         {brain?.map(item => <BrainLine key={item.startedAt} item={item} />)}
                     </div>
                     {proposing ? (
@@ -269,9 +290,9 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                             {brainRoom ? <p className="max-w-sm px-3 pb-2 text-center text-footnote text-[var(--social-fg-muted)]">
                                 {t('companion.brainConsent')}
                             </p> : null}
-                            <Button size="lg" className="min-w-44" disabled={submitting}
+                            <Button size="lg" className="min-w-44" disabled={submitting || (brainRoom && Boolean(closed))}
                                 onClick={() => listening ? room.finishSpeaking() : busy && !speaking ? stop() :
-                                    preview ? void room.startCall(preview.options) : void run()}>
+                                    brainRoom ? void room.startCall(call) : void run()}>
                                 {busy && !speaking ? <StopSquareIcon className="h-5 w-5" /> : <MicIcon className="h-5 w-5" />}
                                 {t(brainRoom ? 'companion.startRealtime' : 'companion.' + action)}
                             </Button>
@@ -317,7 +338,7 @@ function WaitCue() {
     return show ? t('companion.wait') : null
 }
 
-function Details({ turn, title, select }: { turn: Turn; title?: string; select: (index: number) => void }) {
+function Details({ turn, title, select }: { turn: Turn; title?: string; select?: (index: number) => void }) {
     const { t } = useTranslation()
     const { receipt, checked, subject, answer } = turn
     const at = receipt?.at ?? checked
@@ -334,8 +355,8 @@ function Details({ turn, title, select }: { turn: Turn; title?: string; select: 
             {answer.evidence.length ? (
                 <ol className={receipt?.confirmation ? 'space-y-2' : 'max-h-48 space-y-2 overflow-y-auto'}>
                     {answer.evidence.map((fact, i) => (
-                        <li key={fact.key} className={fact.target ? undefined : 'flex flex-wrap items-baseline justify-between gap-x-3'}>
-                            {fact.target ? (
+                        <li key={fact.key} className={fact.target && select ? undefined : 'flex flex-wrap items-baseline justify-between gap-x-3'}>
+                            {fact.target && select ? (
                                 <Button variant="ghost" className="h-auto min-h-11 w-full justify-start whitespace-normal px-0 text-left"
                                     onClick={() => select(i)}>
                                     {i + 1}. {fact.label}

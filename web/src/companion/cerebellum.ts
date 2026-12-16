@@ -47,7 +47,11 @@ export type BrainClient = {
     wait: (id: string, since: number, signal: AbortSignal) => Promise<ConsultView>
     cancel: (id: string) => void
     end: (callId: string) => void
+    /** A single-use Gemini token from the host's /api/voice/live-token. */
+    ticket?: (signal: AbortSignal) => Promise<string>
 }
+/** How the brain room reaches its host: the same login as the page (main app) or the preview marker. */
+export type RoomFetch = (path: string, init: RequestInit) => Promise<Response>
 export type BrainProgress = { question: string; status: ConsultStatus | 'asking'; steps: number; startedAt: number }
 export type Mark = 'userEnd' | 'firstAudio' | 'toolCall' | 'brainDelivered' | 'brainAnswered' | 'resultSent' | 'resultAudio' | 'mailbox'
 
@@ -108,10 +112,17 @@ function pcmData(data: string) {
 
 const google = 'generativelanguage.googleapis.com'
 
-async function brainTicket(signal: AbortSignal) {
-    const response = await fetch('/api/voice/live-token', {
-        method: 'POST', signal, redirect: 'error', credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'x-companion-room': 'brain', authorization: 'Bearer voice-personal' },
+// A routing marker for the preview host, NOT a login credential. The preview server authenticates every request.
+const personal: RoomFetch = (path, init) => {
+    const headers = new Headers(init.headers)
+    headers.set('authorization', 'Bearer voice-personal')
+    return fetch(path, { ...init, headers, credentials: 'same-origin' })
+}
+
+async function brainTicket(signal: AbortSignal, send: RoomFetch = personal) {
+    const response = await send('/api/voice/live-token', {
+        method: 'POST', signal, redirect: 'error',
+        headers: { 'content-type': 'application/json', 'x-companion-room': 'brain' },
         body: '{}'
     })
     if (response.status === 410) throw new AudioError('trialExpired')
@@ -135,7 +146,7 @@ export async function connectCerebellum(
     } = {}
 ): Promise<CerebellumConnection> {
     const now = options.now ?? (() => performance.now())
-    const name = await (options.ticket ?? brainTicket)(signal)
+    const name = await (options.ticket ?? brain.ticket ?? brainTicket)(signal)
     signal.throwIfAborted()
     const url = 'wss://' + google + '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
     const socket = options.socket ? options.socket(url + '?access_token=' + encodeURIComponent(name))
@@ -449,24 +460,30 @@ export async function connectCerebellum(
     })
 }
 
-/** 预览页用的大脑客户端：只走本人个人区，长轮询每次最多 20 秒。 */
-export function previewBrain(): BrainClient {
-    const headers = { authorization: 'Bearer voice-personal', 'content-type': 'application/json' }
+/** 大脑房间的客户端：只走本人个人区，长轮询每次最多 20 秒。`send` 带上宿主的登录。 */
+export function roomBrain(send: RoomFetch): BrainClient {
+    const headers = { 'content-type': 'application/json' }
     const read = async (response: Response) => {
         if (response.status === 429) throw Error('busy')
         if (!response.ok) throw Error('unavailable')
         return await response.json() as ConsultView
     }
     return {
-        ask: async (input, signal) => read(await fetch('/api/voice/brain', {
+        ask: async (input, signal) => read(await send('/api/voice/brain', {
             method: 'POST', headers, body: JSON.stringify(input), signal, redirect: 'error', cache: 'no-store'
         })),
-        wait: async (id, since, signal) => read(await fetch(`/api/voice/brain/${encodeURIComponent(id)}?since=${since}&wait=20000`, {
+        wait: async (id, since, signal) => read(await send(`/api/voice/brain/${encodeURIComponent(id)}?since=${since}&wait=20000`, {
             headers, signal, redirect: 'error', cache: 'no-store'
         })),
-        cancel: id => { void fetch(`/api/voice/brain/${encodeURIComponent(id)}`, { method: 'DELETE', headers, keepalive: true }).catch(() => {}) },
+        cancel: id => { void send(`/api/voice/brain/${encodeURIComponent(id)}`, { method: 'DELETE', headers, keepalive: true }).catch(() => {}) },
         end: callId => {
-            void fetch('/api/voice/brain/end', { method: 'POST', headers, body: JSON.stringify({ callId }), keepalive: true }).catch(() => {})
-        }
+            void send('/api/voice/brain/end', { method: 'POST', headers, body: JSON.stringify({ callId }), keepalive: true }).catch(() => {})
+        },
+        ticket: signal => brainTicket(signal, send)
     }
+}
+
+/** 预览页用的大脑客户端：语音预览服务按 Cloudflare Access 登录认人。 */
+export function previewBrain(): BrainClient {
+    return roomBrain(personal)
 }
