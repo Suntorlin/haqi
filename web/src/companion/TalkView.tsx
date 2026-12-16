@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { useTranslation } from '@/lib/use-translation'
 import { ChevronDownIcon, CloseIcon, EyeIcon, SendArrowIcon } from '@/components/mobile/icons'
 import { faceOf, type Face } from './standby'
+import { useDnd } from './useProactive'
 import type { Xiaoha } from './xiaoha'
 
 /**
@@ -20,6 +21,8 @@ const css = `
 .xt-hit:hover { color:${INK}; }
 .xt-hit:focus-visible, .xt-seg button:focus-visible, .xt-main:focus-visible { outline:2px solid ${CY}; outline-offset:-2px; }
 .xt-hit[aria-pressed="true"] { color:${CY}; }
+.xt-hit.xt-ring[aria-pressed="true"] { box-shadow:inset 0 0 0 1px rgba(98,230,211,.45); background:rgba(98,230,211,.1); }
+.xt-dnd { display:flex; align-items:center; width:auto; gap:6px; padding:0 14px; font-size:13px; }
 .xt-ring { box-shadow:inset 0 0 0 1px ${LINE}; }
 .xt-seg { display:flex; padding:0 2px; border-radius:9999px; background:rgba(230,240,238,.05); }
 .xt-seg button { height:44px; padding:0 4px; font-size:15px; color:${I2}; }
@@ -71,6 +74,30 @@ function PowerIcon() {
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
             <path d="M12 3.5v8" /><path d="M7.05 6.6a7 7 0 1 0 9.9 0" />
         </svg>
+    )
+}
+
+function MoonIcon() {
+    return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M19.5 14.6A7.6 7.6 0 0 1 9.4 4.5a7.6 7.6 0 1 0 10.1 10.1Z" />
+        </svg>
+    )
+}
+
+/** 免打扰：开着时「需要你」的新事项只让悬浮物亮琥珀点，不出声、不弹气泡。 */
+function DndButton({ xiaoha, label }: { xiaoha: Xiaoha; label?: boolean }) {
+    const { t } = useTranslation()
+    const [dnd, setDnd] = useDnd(xiaoha)
+    const name = t(dnd ? 'companion.dnd.on' : 'companion.dnd.off')
+    return label ? (
+        <button type="button" className="xt-hit xt-dnd" aria-pressed={dnd} data-orb-dnd title={name} onClick={() => setDnd(!dnd)}>
+            <MoonIcon /><span>{t('companion.dnd.name')}</span>
+        </button>
+    ) : (
+        <button type="button" className="xt-hit xt-ring" aria-pressed={dnd} aria-label={name} title={name} data-orb-dnd onClick={() => setDnd(!dnd)}>
+            <MoonIcon />
+        </button>
     )
 }
 
@@ -206,7 +233,7 @@ export function TalkView({ xiaoha, closed, mobile }: { xiaoha: Xiaoha; closed?: 
                         </button>
                     </form>
                 ) : s.calling ? (
-                    <div className="flex items-center justify-center gap-6">
+                    <div className="flex items-center justify-center gap-4">
                         <button type="button" className="xt-hit xt-ring" aria-label={t('companion.keyboard')} data-orb-keyboard onClick={() => setTyping(true)}>
                             <KeyboardIcon />
                         </button>
@@ -216,6 +243,7 @@ export function TalkView({ xiaoha, closed, mobile }: { xiaoha: Xiaoha; closed?: 
                         ) : (
                             <div className="xt-pill" data-face={face} role="status" data-orb-state><i />{stateLabel}</div>
                         )}
+                        <DndButton xiaoha={xiaoha} />
                         <button type="button" className="xt-hit xt-ring" aria-label={t('companion.hangup')} data-orb-hangup onClick={room.endCall}>
                             <PowerIcon />
                         </button>
@@ -226,6 +254,7 @@ export function TalkView({ xiaoha, closed, mobile }: { xiaoha: Xiaoha; closed?: 
                             {t(face === 'asleep' ? 'companion.panel.wake' : 'companion.call')}
                         </button>
                         <p className="max-w-sm text-[12px] leading-snug" style={{ color: I2 }}>{t('companion.brainConsent')}</p>
+                        <DndButton xiaoha={xiaoha} label />
                     </div>
                 )}
             </div>

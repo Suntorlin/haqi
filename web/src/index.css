@@ -1264,6 +1264,17 @@ html .diff-tailwindcss-wrapper[data-theme="light"] .diff-line-syntax-raw .hljs-d
     background: var(--xiaoha-eye);
     box-shadow: 0 0 0 2px var(--xiaoha-screen), 0 0 8px rgb(98 230 211 / 0.8);
 }
+/* 免打扰时有「需要你」的新事项：右上角一颗琥珀点，不出声、不弹气泡。打开浮层后熄灭。 */
+.xiaoha-orb__need {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--xiaoha-amber);
+    box-shadow: 0 0 0 2px var(--xiaoha-screen), 0 0 8px rgb(244 176 62 / 0.8);
+}
 /* The back of 小哈 in the orb's sheet / popover: the same cyan glow as the full page, scrolling with the content. */
 .xiaoha-panel-scroll { background: radial-gradient(420px 380px at 50% 230px, rgb(98 230 211 / 0.08), transparent 70%) local; }
 @media (prefers-reduced-motion: reduce) {

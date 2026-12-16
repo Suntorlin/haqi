@@ -10,6 +10,7 @@ import { BACKSIDE_ACCENT, BACKSIDE_BG, StatusView } from './StatusView'
 import { OrbBubble } from './OrbBubble'
 import { nextBubble, type Bubble } from './standby'
 import { TalkBar, TalkView } from './TalkView'
+import { useProactive } from './useProactive'
 import { useXiaoha, type Xiaoha } from './xiaoha'
 import { DRAG_THRESHOLD, ORB_SIZE, floorY, liftFor, orbInset, orbTop, panelBox, readLift, writeLift, type Rect } from './orbPosition'
 
@@ -62,7 +63,7 @@ export function CompanionOrb() {
     const { unseen, markSeen } = useAttention()
     const xiaoha = useXiaoha()
     const call = useCallState(xiaoha)
-    const listening = Boolean(call.calling && !call.asleep)
+    const listening = Boolean(call.calling && !call.asleep && !call.paused)
     const camera = Boolean(call.watching || call.cameraStarting)
     const orbRef = useRef<HTMLButtonElement>(null)
     const [top, setTop] = useState<number>()
@@ -129,9 +130,13 @@ export function CompanionOrb() {
         // Asleep after a long silence: one tap opens the microphone again, nothing else.
         if (call.asleep && xiaoha) { void xiaoha.room.startCall(xiaoha.call); return }
         markSeen()
+        proactive.seeQuiet()
         setOpen(true)
     }
     const bubble = useBubble(xiaoha, listening && !open)
+    // 主动开口：待命气泡（用户的话）在显示或浮层开着时先等着。
+    const proactive = useProactive(xiaoha, open || Boolean(bubble))
+    const news = proactive.view.current
 
     if (top === undefined) return null
     const holding = Boolean(drag.current?.moved)
@@ -140,7 +145,7 @@ export function CompanionOrb() {
             <button
                 ref={orbRef}
                 type="button"
-                aria-label={t(call.asleep ? 'companion.orb.wake' : listening ? 'companion.orb.openListening' : unseen ? 'companion.orb.openAttention' : 'companion.orb.open')}
+                aria-label={t(call.asleep ? 'companion.orb.wake' : proactive.view.quiet > 0 ? 'companion.orb.openNeed' : listening ? 'companion.orb.openListening' : unseen ? 'companion.orb.openAttention' : 'companion.orb.open')}
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 data-attention={unseen ? 'true' : 'false'}
@@ -160,7 +165,17 @@ export function CompanionOrb() {
                     <i /><i />
                 </span>
                 {camera ? <span className="xiaoha-orb__camera" aria-hidden /> : null}
+                {proactive.view.quiet > 0 ? <span className="xiaoha-orb__need" data-orb-need aria-hidden /> : null}
             </button>
+            {news && !open && !bubble ? (
+                <OrbBubble answer={news.line} label={t('companion.need.label')} onDismiss={proactive.dismiss}
+                    actions={[
+                        { label: t('companion.need.read'), onClick: proactive.readAloud, primary: true },
+                        { label: t('companion.need.open'), onClick: proactive.open },
+                        { label: t('companion.need.later'), onClick: proactive.later }
+                    ]}
+                    style={{ right: inset, bottom: window.innerHeight - top + 12, width: Math.min(320, window.innerWidth - inset * 2) }} />
+            ) : null}
             {bubble && !open ? (
                 <OrbBubble question={bubble.question} answer={bubble.answer} label={t('companion.name')}
                     style={{ right: inset, bottom: window.innerHeight - top + 12, width: Math.min(320, window.innerWidth - inset * 2) }} />

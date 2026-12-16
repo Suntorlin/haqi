@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import type { ApiClient } from '@/api/client'
 import type { CallOptions } from './call'
 import { roomBrain } from './cerebellum'
+import { Proactive, ProactiveStore } from './proactive'
 import { CompanionSession, type VoicePort } from './session'
 
 /**
@@ -14,6 +15,8 @@ export type Xiaoha = {
     call: CallOptions
     /** Is the brain room open on this Hub? undefined while unknown. */
     roomOpen: () => Promise<boolean>
+    /** 主动开口：工作台「需要你」的新事项、去重、稍后和免打扰。 */
+    proactive: Proactive
 }
 
 const Context = createContext<Xiaoha | null>(null)
@@ -31,8 +34,10 @@ export function XiaohaProvider({ api, children }: { api: ApiClient | null; child
             }
         })
         let known: Promise<boolean> | undefined
+        const room = new CompanionSession(port, { kind: 'overview' })
         return {
-            room: new CompanionSession(port, { kind: 'overview' }),
+            room,
+            proactive: new Proactive(new ProactiveStore(), { say: room.announce }),
             call: { engine: 'brain', brain: roomBrain(port.voiceRoomFetch) },
             roomOpen: () => known ??= port.voiceRoomFetch('/api/voice/room', { cache: 'no-store' })
                 .then(async res => res.ok && (await res.json() as { brain?: boolean }).brain === true)
@@ -42,9 +47,18 @@ export function XiaohaProvider({ api, children }: { api: ApiClient | null; child
     useEffect(() => {
         const { room } = value
         const end = () => room.reset()
+        // 手机切到后台或锁屏：暂停待命，回到页面自动恢复。电脑切标签页不暂停（在别的标签页里也能叫小哈）。
+        const phone = () => Boolean(window.matchMedia?.('(pointer: coarse)').matches)
+        const visibility = () => {
+            if (!phone()) return
+            if (document.hidden) room.pauseCall()
+            else void room.resumeCall()
+        }
         window.addEventListener('pagehide', end)
+        document.addEventListener('visibilitychange', visibility)
         return () => {
             window.removeEventListener('pagehide', end)
+            document.removeEventListener('visibilitychange', visibility)
             room.reset()
         }
     }, [value])
