@@ -46,6 +46,8 @@ export default {
   'companion.stats.status.timed_out': "timed out",
   'companion.stats.status.failed': "failed",
   'companion.stats.status.cancelled': "cancelled",
+  'companion.stats.clear': "Clear records",
+  'companion.stats.clearConfirm': "Clear all of Xiaoha's records on this device?",
   'companion.stats.allGood': "All good",
   'companion.stats.issues': "{n} to check",
   'companion.brainOff': 'The brain room is off. Check the Gemini key and the brain employee of the preview service.',
