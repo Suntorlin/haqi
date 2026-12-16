@@ -1,0 +1,55 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { ApiClient } from '@/api/client'
+import type { CallOptions } from './call'
+import { roomBrain } from './cerebellum'
+import { CompanionSession, type VoicePort } from './session'
+
+/**
+ * The brain-room call (Gemini cerebellum + HAQI brain) for the whole app: one per window.
+ * It sits above the router outlet, so switching pages or folding the orb's panel keeps the call up.
+ * Only the hang-up button, closing the page or a long silence ends it.
+ */
+export type Xiaoha = {
+    room: CompanionSession
+    call: CallOptions
+    /** Is the brain room open on this Hub? undefined while unknown. */
+    roomOpen: () => Promise<boolean>
+}
+
+const Context = createContext<Xiaoha | null>(null)
+
+export function XiaohaProvider({ api, children }: { api: ApiClient | null; children: ReactNode }) {
+    // The app swaps its ApiClient when the token refreshes; always use the latest one.
+    const latest = useRef(api)
+    latest.current = api
+    const [value] = useState<Xiaoha>(() => {
+        const port = new Proxy({} as VoicePort, {
+            get: (_, key) => (...args: unknown[]) => {
+                const client = latest.current as unknown as Record<PropertyKey, (...a: unknown[]) => unknown> | null
+                if (!client) throw Error('signed out')
+                return client[key](...args)
+            }
+        })
+        let known: Promise<boolean> | undefined
+        return {
+            room: new CompanionSession(port, { kind: 'overview' }),
+            call: { engine: 'brain', brain: roomBrain(port.voiceRoomFetch) },
+            roomOpen: () => known ??= port.voiceRoomFetch('/api/voice/room', { cache: 'no-store' })
+                .then(async res => res.ok && (await res.json() as { brain?: boolean }).brain === true)
+                .catch(() => { known = undefined; return false })
+        }
+    })
+    useEffect(() => {
+        const { room } = value
+        const end = () => room.reset()
+        window.addEventListener('pagehide', end)
+        return () => {
+            window.removeEventListener('pagehide', end)
+            room.reset()
+        }
+    }, [value])
+    const ready = useMemo(() => api ? value : null, [api, value])
+    return <Context.Provider value={ready}>{children}</Context.Provider>
+}
+
+export const useXiaoha = () => useContext(Context)

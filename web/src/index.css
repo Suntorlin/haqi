@@ -1241,8 +1241,31 @@ html .diff-tailwindcss-wrapper[data-theme="light"] .diff-line-syntax-raw .hljs-d
     0%, 100% { box-shadow: inset 0 0 0 1.5px rgb(244 176 62 / 0.55), 0 0 6px -2px rgb(244 176 62 / 0.25), 0 8px 20px -8px rgb(0 0 0 / 0.45); }
     50% { box-shadow: inset 0 0 0 1.5px var(--xiaoha-amber), 0 0 16px 0 rgb(244 176 62 / 0.6), 0 8px 20px -8px rgb(0 0 0 / 0.45); }
 }
+/* 待命：通话开着、浮层收起，外圈一圈青光表示在听。 */
+.xiaoha-orb--listening {
+    box-shadow: inset 0 0 0 1px rgb(98 230 211 / 0.4), 0 0 0 4px rgb(98 230 211 / 0.16), 0 0 18px 2px rgb(98 230 211 / 0.35), 0 8px 20px -8px rgb(0 0 0 / 0.45);
+    animation: xiaoha-orb-listen 3.2s ease-in-out infinite;
+}
+@keyframes xiaoha-orb-listen {
+    0%, 100% { box-shadow: inset 0 0 0 1px rgb(98 230 211 / 0.4), 0 0 0 4px rgb(98 230 211 / 0.12), 0 0 14px 0 rgb(98 230 211 / 0.25), 0 8px 20px -8px rgb(0 0 0 / 0.45); }
+    50% { box-shadow: inset 0 0 0 1px rgb(98 230 211 / 0.5), 0 0 0 4px rgb(98 230 211 / 0.2), 0 0 22px 3px rgb(98 230 211 / 0.42), 0 8px 20px -8px rgb(0 0 0 / 0.45); }
+}
+/* 太久没人说话，关麦：闭眼。点一下重开。 */
+.xiaoha-orb--asleep .xiaoha-orb__eyes { animation: none; }
+.xiaoha-orb--asleep .xiaoha-orb__eyes i { height: 2px; opacity: 0.55; box-shadow: none; }
+/* 「看着我」开着：左上角一颗小青点。 */
+.xiaoha-orb__camera {
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--xiaoha-eye);
+    box-shadow: 0 0 0 2px var(--xiaoha-screen), 0 0 8px rgb(98 230 211 / 0.8);
+}
 /* The back of 小哈 in the orb's sheet / popover: the same cyan glow as the full page, scrolling with the content. */
 .xiaoha-panel-scroll { background: radial-gradient(420px 380px at 50% 230px, rgb(98 230 211 / 0.08), transparent 70%) local; }
 @media (prefers-reduced-motion: reduce) {
-    .xiaoha-orb, .xiaoha-orb--attention, .xiaoha-orb__eyes { animation: none !important; transition: none !important; }
+    .xiaoha-orb, .xiaoha-orb--attention, .xiaoha-orb--listening, .xiaoha-orb__eyes { animation: none !important; transition: none !important; }
 }

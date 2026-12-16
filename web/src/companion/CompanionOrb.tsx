@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { useNavigate } from '@tanstack/react-router'
 import { MicIcon } from '@/components/mobile/icons'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import { useTranslation } from '@/lib/use-translation'
@@ -8,11 +7,17 @@ import { cn } from '@/lib/utils'
 import { useAttention } from './attention'
 import { journal } from './journal'
 import { BACKSIDE_ACCENT, BACKSIDE_BG, StatusView } from './StatusView'
+import { OrbBubble } from './OrbBubble'
+import { nextBubble, type Bubble } from './standby'
+import { TalkBar, TalkView } from './TalkView'
+import { useXiaoha, type Xiaoha } from './xiaoha'
 import { DRAG_THRESHOLD, ORB_SIZE, floorY, liftFor, orbInset, orbTop, panelBox, readLift, writeLift, type Rect } from './orbPosition'
 
 /**
  * 小哈常驻悬浮物：任意页面右下角一块深色小屏，两只像素眼。
- * 点开：手机是底部抽屉，电脑是锚在悬浮物上方的浮层，里面就是小哈的背面（StatusView）。
+ * 点开：手机是底部抽屉，电脑是锚在悬浮物上方的浮层。浮层有两面：对话（TalkView）和背面（StatusView），顶部切换。
+ * 「开始对话」留在浮层里聊；⌄ 收起后通话不断（待命）：外圈青光表示在听，说一句话，悬浮物上方出气泡，念完几秒自动收起。
+ * 30 分钟没人说话自动关麦，悬浮物闭眼，点一下重开。「看着我」开着时左上角亮小青点。
  * 要留意（和背面右上角琥珀灯同一个来源）且比上次打开更新时，描边变琥珀并呼吸。
  */
 
@@ -55,6 +60,10 @@ export function CompanionOrb() {
     const mobile = useIsMobileLayout()
     const reduced = useReducedMotion()
     const { unseen, markSeen } = useAttention()
+    const xiaoha = useXiaoha()
+    const call = useCallState(xiaoha)
+    const listening = Boolean(call.calling && !call.asleep)
+    const camera = Boolean(call.watching || call.cameraStarting)
     const orbRef = useRef<HTMLButtonElement>(null)
     const [top, setTop] = useState<number>()
     const [shift, setShift] = useState(0)
@@ -117,9 +126,12 @@ export function CompanionOrb() {
     }
     const onClick = () => {
         if (dragged.current) { dragged.current = false; return }
+        // Asleep after a long silence: one tap opens the microphone again, nothing else.
+        if (call.asleep && xiaoha) { void xiaoha.room.startCall(xiaoha.call); return }
         markSeen()
         setOpen(true)
     }
+    const bubble = useBubble(xiaoha, listening && !open)
 
     if (top === undefined) return null
     const holding = Boolean(drag.current?.moved)
@@ -128,11 +140,15 @@ export function CompanionOrb() {
             <button
                 ref={orbRef}
                 type="button"
-                aria-label={t(unseen ? 'companion.orb.openAttention' : 'companion.orb.open')}
+                aria-label={t(call.asleep ? 'companion.orb.wake' : listening ? 'companion.orb.openListening' : unseen ? 'companion.orb.openAttention' : 'companion.orb.open')}
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 data-attention={unseen ? 'true' : 'false'}
-                className={cn('xiaoha-orb', unseen && 'xiaoha-orb--attention', holding && 'xiaoha-orb--held')}
+                data-listening={listening ? 'true' : 'false'}
+                data-asleep={call.asleep ? 'true' : 'false'}
+                data-camera={camera ? 'true' : 'false'}
+                className={cn('xiaoha-orb', unseen && 'xiaoha-orb--attention', listening && !unseen && 'xiaoha-orb--listening',
+                    call.asleep && 'xiaoha-orb--asleep', holding && 'xiaoha-orb--held')}
                 style={{ top, right: inset, transform: shift ? `translateX(${shift}px)` : undefined }}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
@@ -143,22 +159,65 @@ export function CompanionOrb() {
                 <span className="xiaoha-orb__eyes" aria-hidden>
                     <i /><i />
                 </span>
+                {camera ? <span className="xiaoha-orb__camera" aria-hidden /> : null}
             </button>
-            <OrbPanel open={open} setOpen={setOpen} mobile={mobile} reduced={reduced} orbRef={orbRef} inset={inset} />
+            {bubble && !open ? (
+                <OrbBubble question={bubble.question} answer={bubble.answer} label={t('companion.name')}
+                    style={{ right: inset, bottom: window.innerHeight - top + 12, width: Math.min(320, window.innerWidth - inset * 2) }} />
+            ) : null}
+            <OrbPanel open={open} setOpen={setOpen} mobile={mobile} reduced={reduced} orbRef={orbRef} inset={inset} xiaoha={xiaoha} />
         </>
     )
 }
 
-function OrbPanel({ open, setOpen, mobile, reduced, orbRef, inset }: {
+const NO_CALL = { stage: 'idle', voicing: false, transcript: '' } as const
+type CallState = ReturnType<Xiaoha['room']['snapshot']> | typeof NO_CALL & Partial<ReturnType<Xiaoha['room']['snapshot']>>
+const noop = () => () => {}
+
+function useCallState(xiaoha: Xiaoha | null): CallState {
+    return useSyncExternalStore(xiaoha?.room.subscribe ?? noop, () => xiaoha?.room.snapshot() ?? NO_CALL, () => NO_CALL)
+}
+
+/** The standby bubble: steps the pure machine on every call change and on a slow timer for the auto-hide. */
+function useBubble(xiaoha: Xiaoha | null, active: boolean): Bubble | undefined {
+    const state = useCallState(xiaoha)
+    const [bubble, setBubble] = useState<Bubble>()
+    const [now, setNow] = useState(0)
+    useEffect(() => {
+        setBubble(prev => active ? nextBubble(prev, state, Date.now()) : undefined)
+    }, [active, state, now])
+    useEffect(() => {
+        if (!bubble?.closeAt) return
+        const timer = setTimeout(() => setNow(Date.now()), Math.max(0, bubble.closeAt - Date.now()) + 20)
+        return () => clearTimeout(timer)
+    }, [bubble?.closeAt])
+    return bubble
+}
+
+function OrbPanel({ open, setOpen, mobile, reduced, orbRef, inset, xiaoha }: {
     open: boolean
     setOpen: (open: boolean) => void
     mobile: boolean
     reduced: boolean
     orbRef: React.RefObject<HTMLButtonElement | null>
     inset: number
+    xiaoha: Xiaoha | null
 }) {
     const { t } = useTranslation()
-    const navigate = useNavigate()
+    const call = useCallState(xiaoha)
+    // A running call opens on the talk face; otherwise on the back, with 「开始对话」 at the bottom.
+    const [view, setView] = useState<'talk' | 'back'>('back')
+    const [closedRoom, setClosedRoom] = useState(false)
+    useLayoutEffect(() => {
+        if (open) setView(call.calling || call.asleep ? 'talk' : 'back')
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open])
+    useEffect(() => {
+        if (!open || !xiaoha) return
+        let live = true
+        void xiaoha.roomOpen().then(ok => { if (live) setClosedRoom(!ok) })
+        return () => { live = false }
+    }, [open, xiaoha])
     const contentRef = useRef<HTMLDivElement | null>(null)
     // The portal mounts the panel one render after `open`; the grow animation waits for the node.
     const [mounted, setMounted] = useState<HTMLDivElement | null>(null)
@@ -195,7 +254,7 @@ function OrbPanel({ open, setOpen, mobile, reduced, orbRef, inset }: {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, box, mobile, reduced, mounted])
 
-    const close = useCallback(() => {
+    const fold = useCallback(() => {
         const el = contentRef.current
         if (closing.current) return
         if (reduced || !el) { setOpen(false); return }
@@ -224,14 +283,32 @@ function OrbPanel({ open, setOpen, mobile, reduced, orbRef, inset }: {
         if (!d || d.id !== e.pointerId || !el) return
         sheetDrag.current = null
         const speed = d.dy / Math.max(1, performance.now() - d.t0)
-        if (d.dy > 96 || (d.dy > 24 && speed > 0.5)) { close(); return }
+        if (d.dy > 96 || (d.dy > 24 && speed > 0.5)) { fold(); return }
         if (!reduced && d.dy) el.animate([{ transform: `translateY(${d.dy}px)` }, { transform: 'none' }], { duration: 200, easing: EASE })
         el.style.transform = ''
     }
 
     const panelStyle = mobile ? undefined : box ? { left: box.left, top: box.top, width: box.width, height: box.height } : { visibility: 'hidden' as const }
+    // × hangs up and closes; ⌄ (and Esc, the scrim, pulling the sheet down) folds and keeps the call.
+    const close = () => { xiaoha?.room.endCall(); fold() }
+    const start = () => {
+        setView('talk')
+        if (xiaoha && !call.calling) void xiaoha.room.startCall(xiaoha.call)
+    }
+    const grabber = mobile ? (
+        <div
+            data-orb-grabber
+            className="flex h-6 shrink-0 cursor-grab touch-none items-center justify-center"
+            onPointerDown={onGrabDown}
+            onPointerMove={onGrabMove}
+            onPointerUp={onGrabUp}
+            onPointerCancel={onGrabUp}
+        >
+            <span className="h-1 w-9 rounded-full bg-[var(--xiaoha-grabber)]" aria-hidden />
+        </div>
+    ) : null
     return (
-        <DialogPrimitive.Root open={open} onOpenChange={next => { if (!next) close() }}>
+        <DialogPrimitive.Root open={open} onOpenChange={next => { if (!next) fold() }}>
             <DialogPrimitive.Portal>
                 <DialogPrimitive.Overlay ref={overlayRef} className={cn('fixed inset-0 z-[70]', mobile && 'bg-[var(--scrim)]')} />
                 <DialogPrimitive.Content
@@ -247,31 +324,30 @@ function OrbPanel({ open, setOpen, mobile, reduced, orbRef, inset }: {
                     style={{ ...panelStyle, background: BACKSIDE_BG, ...(mobile ? null : { boxShadow: POPOVER_SHADOW }) }}
                     data-orb-panel={mobile ? 'sheet' : 'popover'}
                 >
-                    <DialogPrimitive.Title className="sr-only">{t('companion.stats.title')}</DialogPrimitive.Title>
-                    {mobile ? (
-                        <div
-                            data-orb-grabber
-                            className="flex h-6 shrink-0 cursor-grab touch-none items-center justify-center"
-                            onPointerDown={onGrabDown}
-                            onPointerMove={onGrabMove}
-                            onPointerUp={onGrabUp}
-                            onPointerCancel={onGrabUp}
-                        >
-                            <span className="h-1 w-9 rounded-full bg-[var(--xiaoha-grabber)]" aria-hidden />
-                        </div>
-                    ) : null}
-                    <div className={cn('xiaoha-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6', !mobile && 'pt-3')}>
-                        <StatusView log={journal} close={close} />
-                    </div>
-                    {/* The way into a call: the brain room page (Gemini cerebellum + HAQI brain). */}
-                    <div className="shrink-0 px-6 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]">
-                        <button type="button" data-orb-call
-                            className="flex h-12 w-full items-center justify-center gap-2 rounded-full text-[15px] font-medium"
-                            style={{ color: BACKSIDE_ACCENT, background: 'rgba(98,230,211,.12)', boxShadow: 'inset 0 0 0 0.5px rgba(98,230,211,.32)' }}
-                            onClick={() => { setOpen(false); void navigate({ to: '/companion' }) }}>
-                            <MicIcon className="h-5 w-5" />{t('companion.call')}
-                        </button>
-                    </div>
+                    <DialogPrimitive.Title className="sr-only">{t(view === 'talk' ? 'companion.panel.talk' : 'companion.stats.title')}</DialogPrimitive.Title>
+                    {xiaoha ? (
+                        <TalkBar view={view} setView={setView} close={close} fold={fold} grabber={grabber}
+                            watching={Boolean(call.watching)} starting={Boolean(call.cameraStarting)} toggleCamera={() => void xiaoha.room.toggleCamera()} />
+                    ) : grabber}
+                    {view === 'talk' && xiaoha ? (
+                        <TalkView xiaoha={xiaoha} closed={closedRoom} mobile={mobile} />
+                    ) : (
+                        <>
+                            <div className="xiaoha-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6">
+                                <StatusView log={journal} close={xiaoha ? undefined : close}
+                                    live={xiaoha ? { calling: Boolean(call.calling), reconnecting: Boolean(call.reconnecting), watching: Boolean(call.watching), brainRoom: true } : undefined} />
+                            </div>
+                            {/* The way into a call: switch to the talk face and open the brain room here (Gemini cerebellum + HAQI brain). */}
+                            <div className="shrink-0 px-6 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]">
+                                <button type="button" data-orb-call
+                                    className="flex h-12 w-full items-center justify-center gap-2 rounded-full text-[15px] font-medium"
+                                    style={{ color: BACKSIDE_ACCENT, background: 'rgba(98,230,211,.12)', boxShadow: 'inset 0 0 0 0.5px rgba(98,230,211,.32)' }}
+                                    onClick={start}>
+                                    <MicIcon className="h-5 w-5" />{t(call.calling ? 'companion.panel.backToTalk' : 'companion.call')}
+                                </button>
+                            </div>
+                        </>
+                    )}
                 </DialogPrimitive.Content>
             </DialogPrimitive.Portal>
         </DialogPrimitive.Root>

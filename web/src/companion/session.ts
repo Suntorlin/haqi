@@ -40,7 +40,19 @@ type State = {
     /** Coarse on-device reading of the user's face. Never leaves the browser except as one line. */
     wellbeing?: Wellbeing
     cameraIssue?: 'denied' | 'failed'
+    /** 「看着我」 was turned on and the camera or the face model is still loading (about 10 s). */
+    cameraStarting?: boolean
+    /** The call ended because nobody spoke for a long time. The orb closes its eyes; one tap reopens it. */
+    asleep?: boolean
 }
+/** look_at_user while 「看着我」 is loading. Spoken through Gemini, so it is an instruction, not the line itself. */
+export const CAMERA_STARTING = '摄像头正在打开，还要几秒才能看到。只对用户说：「摄像头正在打开，等我一下。」不要说摄像头没开。'
+/** Silent context lines for Gemini about 「看着我」, so a question like 「你看得到我吗」 gets the right answer. */
+export const CAMERA_NOTE = {
+    starting: '用户刚打开了「看着我」，摄像头正在打开，大约十秒后才能看到。这时用户问能不能看到他，只说「摄像头正在打开，等我一下」，不要说摄像头没开。不用回答这条。',
+    on: '「看着我」已经打开，现在能看到用户。用户问能不能看到他、看起来怎么样时调用 look_at_user。不用回答这条。',
+    off: '用户关掉了「看着我」，现在看不到用户。不用回答这条。'
+} as const
 const initial: State = { stage: 'idle', mode: 'idle', voicing: false, level: 0, transcript: '', loop: false, barge: false, armed: false, readAloud: true }
 const browser: MediaPort = { capture, speak, visible: () => !document.hidden }
 
@@ -139,12 +151,12 @@ export class CompanionSession {
     /** Where the status page reads from. Tests pass their own. */
     log: Journal = journal
 
-    /** Turn 「看着我」 on or off. The camera runs only during a call and stops with it. */
+    /** Turn 「看着我」 on or off. It works with or without a call, and hanging up stops it. */
     toggleCamera = async () => {
         if (this.state.watching || this.faceStart) { this.stopCamera(); return }
-        if (!this.call) return
         const start = this.faceStart = new AbortController()
-        this.set({ cameraIssue: undefined })
+        this.set({ cameraIssue: undefined, cameraStarting: true })
+        this.call?.note(CAMERA_NOTE.starting)
         try {
             const { watchFace } = await import('./face')
             const face = await watchFace(w => {
@@ -154,10 +166,11 @@ export class CompanionSession {
                 this.lastLook = now
                 this.set({ wellbeing: w })
             }, start.signal)
-            if (start.signal.aborted || !this.call) { face.stop(); return }
+            if (start.signal.aborted) { face.stop(); return }
             this.face = face
             this.faceStart = undefined
-            this.set({ watching: true })
+            this.set({ watching: true, cameraStarting: undefined })
+            this.call?.note(CAMERA_NOTE.on)
             this.log.add({ t: Date.now(), k: 'camera', a: 'on' })
             this.reminders = setInterval(() => {
                 const line = this.face?.tracker.reminder(Date.now(), new Date().getHours())
@@ -172,22 +185,37 @@ export class CompanionSession {
             }, 60_000)
         } catch (error) {
             const denied = error instanceof DOMException && /NotAllowed|Security/.test(error.name)
-            if (!start.signal.aborted) this.set({ cameraIssue: denied ? 'denied' : 'failed' })
             if (this.faceStart === start) this.faceStart = undefined
+            if (!start.signal.aborted) this.set({ cameraIssue: denied ? 'denied' : 'failed', cameraStarting: undefined })
         }
     }
 
     cameraStream() { return this.face?.stream }
 
     private stopCamera() {
+        const was = Boolean(this.face || this.faceStart)
         this.faceStart?.abort()
         this.faceStart = undefined
         clearInterval(this.reminders)
         clearInterval(this.moodClock)
         if (this.face) this.log.add({ t: Date.now(), k: 'camera', a: 'off' })
+        if (was) this.call?.note(CAMERA_NOTE.off)
         this.face?.stop()
         this.face = undefined
-        if (this.state.watching || this.state.wellbeing) this.set({ watching: false, wellbeing: undefined })
+        if (this.state.watching || this.state.wellbeing || this.state.cameraStarting) this.set({ watching: false, wellbeing: undefined, cameraStarting: undefined })
+    }
+
+    /** What look_at_user answers. While the camera is still starting, 小哈 must not say it is off. */
+    look(): Record<string, string | number> {
+        if (!this.face && this.faceStart) return { status: 'camera_starting', instruction: CAMERA_STARTING }
+        return describeLook(this.face?.state())
+    }
+
+    /** A line typed during a call: Gemini answers it like a spoken sentence. */
+    type = (text: string) => {
+        if (!this.call || !text.trim()) return
+        this.interrupt()
+        this.call.type(text)
     }
 
     /** Loudness of the voice playing now, for the avatar's mouth. */
@@ -213,14 +241,15 @@ export class CompanionSession {
         this.interrupt()
         // A duplex call owns playback and its microphone. Do not inherit a
         // muted, single-turn session or lose the last list's live reference.
-        this.set({ calling: true, stage: 'starting', issue: undefined, readAloud: true, loop: false, barge: false })
+        this.set({ calling: true, asleep: undefined, stage: 'starting', issue: undefined, readAloud: true, loop: false, barge: false })
         const current = () => this.call === call
         const failed = (issue: AudioProblem, fatal: boolean) => {
             if (!current()) return
             if (issue !== 'silent' || fatal) this.log.add({ t: Date.now(), k: 'fault', issue })
             if (fatal) this.endCall()
             else this.interrupt()
-            this.set({ issue })
+            // A long silence is not a fault: the microphone goes to sleep until the user taps 小哈.
+            this.set({ issue, asleep: issue === 'silent' && fatal ? true : undefined })
         }
         const call: VoiceCall = new VoiceCall(options, {
             listening: () => { if (current()) this.set({ stage: 'idle' }) },
@@ -258,7 +287,8 @@ export class CompanionSession {
                 this.set({ reconnecting: active || undefined })
             },
             consulted: result => this.log.add({ t: Date.now(), k: 'consult', q: result.question.slice(0, 80), s: result.status, ms: result.ms, steps: result.steps }),
-            look: () => describeLook(this.face?.state()),
+            look: () => this.look(),
+            context: () => this.face ? CAMERA_NOTE.on : this.state.cameraStarting ? CAMERA_NOTE.starting : undefined,
             pause: minutes => this.face?.tracker.snooze(Date.now(), minutes * 60_000),
             // 只有测试页预先放了收集数组才记录。只记事件名和时间，不记内容。
             mark: (what: Mark, at: number) => {

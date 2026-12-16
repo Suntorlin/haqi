@@ -1,3 +1,4 @@
+import { seconds, uplink } from './uplink'
 import { companionBrainSetup } from '@hapi/protocol'
 import { AudioError } from './audio'
 import type { CallEvents } from './call'
@@ -27,6 +28,10 @@ export type CerebellumConnection = {
     detach: () => Carry
     /** A line from this device (e.g. a rest reminder) for the cerebellum to say at the next quiet moment. */
     aside: (text: string) => void
+    /** The user typed a line instead of speaking it: a user turn in text. */
+    type: (text: string) => void
+    /** Silent context from this device (e.g. the camera is still starting). Gemini reads it and does not answer it. */
+    note: (text: string) => void
 }
 
 /**
@@ -224,6 +229,7 @@ export async function connectCerebellum(
         signal.addEventListener('abort', close, { once: true })
 
         function input(samples: Int16Array) {
+            if (!closed) uplink.sent += seconds(samples)
             const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength)
             let binary = ''
             for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
@@ -374,6 +380,8 @@ export async function connectCerebellum(
                 if (packet.setupComplete && !live) {
                     live = true
                     resolve(connection)
+                    const state = events.context?.()
+                    if (state) connection.note(state)
                     progress()
                     if (mailbox.length) flush()
                 }
@@ -455,6 +463,25 @@ export async function connectCerebellum(
                 if (closed || !text.trim()) return
                 asides.push(text.slice(0, 500))
                 flush()
+            },
+            note(text) {
+                if (closed || !text.trim()) return
+                send({ clientContent: { turns: [{ role: 'user', parts: [{ text: '【设备状态】' + text.slice(0, 300) }] }], turnComplete: false } })
+            },
+            type(text) {
+                const line = text.trim().slice(0, 500)
+                if (closed || !line) return
+                muted = false
+                firstAudio = false
+                channel.silence()
+                modelTalking = false
+                clearTimeout(settle)
+                heard = line
+                send({ realtimeInput: { activityStart: {} } })
+                send({ realtimeInput: { text: line } })
+                send({ realtimeInput: { activityEnd: {} } })
+                mark('userEnd')
+                events.heard(line)
             }
         }
     })

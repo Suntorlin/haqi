@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { companionBrainSetup } from '@hapi/protocol'
+import { uplink } from './uplink'
 import { connectCerebellum, type BrainClient, type ConsultView } from './cerebellum'
 import type { CallEvents } from './call'
 import type { CallChannel } from './duplex'
@@ -245,5 +246,38 @@ describe('cerebellum: Gemini Live as the fast layer, HAQI as the brain', () => {
         await vi.advanceTimersByTimeAsync(500)
         expect(r.wire.texts()).toEqual(['【身体信号】用户已连续坐了 50 分钟。'])
         r.connection.close()
+    })
+    it('counts the audio seconds it sends; typed lines and device notes send no audio', async () => {
+        uplink.reset()
+        const { wire, connection, events } = await open()
+        connection.start([new Int16Array(320), new Int16Array(320)])
+        for (let i = 0; i < 48; i++) connection.input(new Int16Array(320))
+        connection.commit()
+        // 50 frames of 20 ms.
+        expect(uplink.sent).toBeCloseTo(1, 5)
+        connection.type('  看得到我吗 ')
+        expect(wire.texts()).toContain('看得到我吗')
+        expect(events.heard).toHaveBeenLastCalledWith('看得到我吗')
+        connection.note('摄像头正在打开')
+        expect(wire.sent.at(-1)).toEqual({ clientContent: { turns: [{ role: 'user', parts: [{ text: '【设备状态】摄像头正在打开' }] }], turnComplete: false } })
+        expect(uplink.sent).toBeCloseTo(1, 5)
+        connection.close()
+    })
+
+    it('tells a new connection the camera state before anyone speaks', async () => {
+        const context = vi.fn(() => '摄像头正在打开')
+        const wire = new Wire()
+        const channel = { enqueue: vi.fn(), silence: vi.fn(), listen: vi.fn(), remaining: () => 0, output: () => 0, close: vi.fn() }
+        const events = { began: vi.fn(), level: vi.fn(), speaking: () => false, heard: vi.fn(), listening: vi.fn(),
+            answered: vi.fn(), question: vi.fn(async () => {}), fault: vi.fn(), context } satisfies CallEvents
+        const pending = connectCerebellum(channel, events, new AbortController().signal, fakeBrain().brain, {
+            ticket: async () => 'auth_tokens/example', socket: () => wire as unknown as WebSocket
+        })
+        await vi.waitFor(() => expect(wire.onopen).toBeDefined())
+        wire.onopen!()
+        wire.packet({ setupComplete: {} })
+        const connection = await pending
+        expect(wire.sent[1].clientContent.turns[0].parts[0].text).toBe('【设备状态】摄像头正在打开')
+        connection.close()
     })
 })
