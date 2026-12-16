@@ -318,7 +318,7 @@ function OrbPanel({ open, setOpen, mobile, reduced, orbRef, inset, xiaoha }: {
                     className={cn(
                         'fixed z-[70] flex flex-col overflow-hidden outline-none',
                         mobile
-                            ? 'inset-x-0 bottom-0 mx-auto h-[88dvh] w-full max-w-xl rounded-t-sheet shadow-[var(--shadow-sheet)]'
+                            ? cn('inset-x-0 bottom-0 mx-auto w-full max-w-xl rounded-t-sheet shadow-[var(--shadow-sheet)]', view === 'talk' ? 'h-[68dvh]' : 'h-[88dvh]')
                             : 'rounded-tile'
                     )}
                     style={{ ...panelStyle, background: BACKSIDE_BG, ...(mobile ? null : { boxShadow: POPOVER_SHADOW }) }}
