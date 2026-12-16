@@ -24,6 +24,7 @@ bun --no-env-file scripts/companion-preview/serve.ts
 | VOICE_SPEECH_HELPER | 可选，macOS 常驻语音合成程序的绝对路径 |
 | VOICE_ASR_PYTHON | 可选，装有 mlx-audio 和 NumPy 的 Python 绝对路径，配套下一项 |
 | VOICE_ASR_MODEL | 已下载的本机语音识别模型目录绝对路径，需包含 model.safetensors |
+| VOICE_GEMINI_KEY_FILE | 可选，开了结算的个人项目的长期 Gemini 密钥文件（0600，只含 `key`）。和 VOICE_GEMINI_TRIAL_FILE 二选一 |
 | VOICE_BRAIN_EMPLOYEE | 可选，当大脑的 HAQI 数字员工 ID。同时有试音密钥时，个人页出现「连上 HAQI 大脑」 |
 
 可在 Mac 上运行以下命令。常驻程序通过私有管道接收一句话，在内存生成音频，不访问麦克风或扬声器。打断请求时结束当前进程，下一次重新启动。未配置或合成失败时回退到系统 `say`。

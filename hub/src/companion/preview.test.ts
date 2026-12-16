@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateKeyPair, SignJWT } from 'jose'
 import { type companionLiveGrant, companionBrainSetup, companionRealtimeSetup, companionTrialSetup } from '@hapi/protocol'
-import { createPreview, filterPreviewRead, previewLogin, readVoiceTrial } from './preview'
+import { createPreview, filterPreviewRead, previewLogin, readVoiceKey, readVoiceTrial } from './preview'
 import { BrainDesk } from './brain'
 
 const origin = 'https://haqi.example.com'
@@ -139,6 +139,20 @@ describe('companion preview boundary', () => {
             expect(await readVoiceTrial(file)).toBeUndefined()
             await Bun.write(file, JSON.stringify({ ...config, expires: Date.now() + 100_000_000 }))
             await expect(readVoiceTrial(file)).rejects.toThrow('unbounded')
+        } finally { await rm(dir, { recursive: true, force: true }) }
+    })
+    it('reads a long-lived key only from a private file, without an expiry', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'voice-key-'))
+        const file = join(dir, 'key.json')
+        try {
+            expect(await readVoiceKey(undefined)).toBeUndefined()
+            await Bun.write(file, JSON.stringify({ key: 'example-key-with-enough-length' }))
+            await chmod(file, 0o644)
+            await expect(readVoiceKey(file)).rejects.toThrow('private file')
+            await chmod(file, 0o600)
+            expect(await readVoiceKey(file)).toEqual({ key: 'example-key-with-enough-length', expires: Number.MAX_SAFE_INTEGER })
+            await Bun.write(file, JSON.stringify({ key: 'short' }))
+            await expect(readVoiceKey(file)).rejects.toThrow('Invalid key file')
         } finally { await rm(dir, { recursive: true, force: true }) }
     })
     it('keeps credentials out of normal rooms and blocks all workspace APIs in a voice trial', async () => {
