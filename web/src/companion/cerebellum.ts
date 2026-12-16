@@ -21,7 +21,23 @@ export type CerebellumConnection = {
     commit: () => void
     discard: () => void
     mute: () => void
+    /** Hang up: the brain desk stops waiting for this call. */
     close: () => void
+    /** Drop only this connection and hand over what the next one needs. */
+    detach: () => Carry
+    /** A line from this device (e.g. a rest reminder) for the cerebellum to say at the next quiet moment. */
+    aside: (text: string) => void
+}
+
+/**
+ * What survives a reconnect. A Gemini connection lives about 10 minutes and a phone may freeze the page;
+ * the call keeps its id, the last six turns, unread conclusions and the brain requests still running.
+ */
+export type Carry = {
+    callId: string
+    tail: { q: string; a: string }[]
+    mailbox: { question: string; instruction: string }[]
+    waiting: { question: string; consult: string; version: number; steps: number }[]
 }
 
 export type ConsultStatus = 'pending' | 'delivered' | 'answered' | 'timed_out' | 'failed' | 'cancelled'
@@ -59,7 +75,7 @@ type Packet = {
         turnComplete?: boolean
         generationComplete?: boolean
     }
-    toolCall?: { functionCalls?: { id?: string; name?: string; args?: { question?: unknown } }[] }
+    toolCall?: { functionCalls?: { id?: string; name?: string; args?: { question?: unknown; minutes?: unknown } }[] }
     toolCallCancellation?: { ids?: string[] }
 }
 
@@ -108,7 +124,15 @@ async function brainTicket(signal: AbortSignal) {
 
 export async function connectCerebellum(
     channel: CallChannel, events: CerebellumEvents, signal: AbortSignal, brain: BrainClient,
-    options: { ticket?: (signal: AbortSignal) => Promise<string>; now?: () => number; socket?: (url: string) => WebSocket } = {}
+    options: {
+        ticket?: (signal: AbortSignal) => Promise<string>; now?: () => number; socket?: (url: string) => WebSocket
+        /** Resume a call after a reconnect. */
+        carry?: Carry
+        /** Called instead of a fatal fault when a live connection drops or retires; the caller reconnects. */
+        onLost?: (carry: Carry, quota: boolean) => void
+        /** Retire the connection before Google's limit. Default 9.5 minutes. */
+        lifetimeMs?: number
+    } = {}
 ): Promise<CerebellumConnection> {
     const now = options.now ?? (() => performance.now())
     const name = await (options.ticket ?? brainTicket)(signal)
@@ -117,11 +141,12 @@ export async function connectCerebellum(
     const socket = options.socket ? options.socket(url + '?access_token=' + encodeURIComponent(name))
         : new WebSocket(url + '?access_token=' + encodeURIComponent(name))
     socket.binaryType = 'arraybuffer'
-    const callId = crypto.randomUUID()
+    const callId = options.carry?.callId ?? crypto.randomUUID()
     const decoder = new TextDecoder()
     const pending = new Map<string, Pending>()
-    const mailbox: { question: string; instruction: string }[] = []
-    const tail: { q: string; a: string }[] = []
+    const mailbox: Carry['mailbox'] = [...options.carry?.mailbox ?? []]
+    const asides: string[] = []
+    const tail: Carry['tail'] = [...options.carry?.tail ?? []]
     let live = false
     let closed = false
     let userTalking = false
@@ -135,7 +160,8 @@ export async function connectCerebellum(
     // 结论交回时小脑还在说别的：等这一轮说完，下一轮的声音才是转述。
     let relayAfterTurn = false
     let settle: ReturnType<typeof setTimeout> | undefined
-    const lifetime = setTimeout(() => events.fault('disconnected', true), 590_000)
+    let retiring = false
+    let lifetime: ReturnType<typeof setTimeout> | undefined
 
     const mark = (what: Mark) => events.mark?.(what, now())
     const progress = () => events.brain?.([...pending.values()].filter(p => !p.done).map(p => ({
@@ -148,8 +174,11 @@ export async function connectCerebellum(
             if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128000) { failure(); return }
             try { socket.send(JSON.stringify(message)) } catch { failure() }
         }
-        function close() {
-            if (closed) return
+        function shutdown(end: boolean): Carry {
+            const waiting = [...pending.values()].filter(p => !p.done && p.consult)
+                .map(p => ({ question: p.question, consult: p.consult!, version: p.version, steps: p.steps }))
+            const carry: Carry = { callId, tail: [...tail], mailbox: [...mailbox], waiting }
+            if (closed) return carry
             closed = true
             live = false
             clearTimeout(lifetime)
@@ -157,16 +186,29 @@ export async function connectCerebellum(
             signal.removeEventListener('abort', close)
             for (const p of pending.values()) p.controller.abort()
             pending.clear()
-            brain.end(callId)
+            if (end) brain.end(callId)
             socket.onmessage = socket.onclose = socket.onerror = socket.onopen = null
             socket.close()
             reject(new AudioError('cloudFailed'))
+            return carry
         }
+        function close() { shutdown(true) }
         function failure(quota = false) {
             if (closed) return
+            if (live && options.onLost) {
+                options.onLost(shutdown(false), quota)
+                return
+            }
             if (live) events.fault(quota ? 'cloudLimit' : 'disconnected', true)
             else reject(new AudioError(quota ? 'cloudLimit' : 'cloudFailed'))
             close()
+        }
+        /** Hand over to a fresh connection at a quiet moment, at most 30 seconds late. */
+        function retire(deadline = now() + 30_000) {
+            if (closed) return
+            retiring = true
+            if (!idle() && now() < deadline) { setTimeout(() => retire(deadline), 500); return }
+            failure()
         }
         signal.addEventListener('abort', close, { once: true })
 
@@ -181,16 +223,15 @@ export async function connectCerebellum(
         function idle() { return !userTalking && !modelTalking && channel.remaining() <= 0 }
         function flush() {
             clearTimeout(settle)
-            if (closed || !mailbox.length) return
+            if (closed || !(mailbox.length || asides.length)) return
             if (!idle()) { settle = setTimeout(flush, 400); return }
-            const letter = mailbox.shift()!
-            mark('mailbox')
-            relaying = true
+            const letter = mailbox.shift()
+            if (letter) { mark('mailbox'); relaying = true }
             send({ realtimeInput: { activityStart: {} } })
-            send({ realtimeInput: { text: `【HAQI 回复】刚才问的「${letter.question}」：${letter.instruction}` } })
+            send({ realtimeInput: { text: letter ? `【HAQI 回复】刚才问的「${letter.question}」：${letter.instruction}` : asides.shift()! } })
             send({ realtimeInput: { activityEnd: {} } })
             modelTalking = true
-            if (mailbox.length) settle = setTimeout(flush, 400)
+            if (mailbox.length || asides.length) settle = setTimeout(flush, 400)
         }
 
         function reply(p: Pending, result: { status: string; instruction?: string; steps?: number }, final: boolean) {
@@ -221,9 +262,12 @@ export async function connectCerebellum(
         }
 
         async function consult(p: Pending) {
-            const watchdog = setTimeout(() => reply(p, { status: 'timed_out', instruction: FALLBACK.timeout }, true), WATCHDOG_MS)
+            const watchdog = setTimeout(() => reply(p, { status: 'timed_out', instruction: FALLBACK.timeout }, true),
+                Math.max(1000, WATCHDOG_MS - (now() - p.startedAt)))
             try {
-                const asked = await brain.ask({ question: p.question, tail: tail.slice(-6), callId }, p.controller.signal)
+                // A carried request is already on the brain desk: only keep waiting for it.
+                const asked: ConsultView = p.consult ? { id: p.consult, status: 'delivered', version: p.version, steps: p.steps }
+                    : await brain.ask({ question: p.question, tail: tail.slice(-6), callId }, p.controller.signal)
                 p.consult = asked.id
                 p.version = asked.version
                 progress()
@@ -252,8 +296,21 @@ export async function connectCerebellum(
             } finally { clearTimeout(watchdog) }
         }
 
-        function toolCall(fn: { id?: string; name?: string; args?: { question?: unknown } }) {
+        function toolCall(fn: { id?: string; name?: string; args?: { question?: unknown; minutes?: unknown } }) {
             if (!fn.id || pending.has(fn.id)) return
+            // Device-side tools answer at once and never reach the brain.
+            if (fn.name === 'look_at_user' || fn.name === 'pause_reminders') {
+                const args = fn.args ?? {}
+                let response: Record<string, string | number>
+                if (fn.name === 'look_at_user') response = events.look?.() ?? { status: 'camera_off', instruction: '摄像头没开，看不到用户。' }
+                else {
+                    const minutes = Math.max(10, Math.min(240, Math.round(Number(args.minutes) || 60)))
+                    events.pause?.(minutes)
+                    response = { status: 'ok', instruction: `好的，${minutes} 分钟内不再提醒休息。` }
+                }
+                send({ toolResponse: { functionResponses: [{ id: fn.id, name: fn.name, response, scheduling: 'WHEN_IDLE' }] } })
+                return
+            }
             mark('toolCall')
             const question = typeof fn.args?.question === 'string' ? fn.args.question.trim().slice(0, 500) : ''
             if (fn.name !== 'ask_haqi' || !question) {
@@ -283,16 +340,30 @@ export async function connectCerebellum(
             flush()
         }
 
+        // Requests from before the reconnect: their tool calls belonged to the old connection,
+        // so their conclusions go through the mailbox.
+        for (const w of options.carry?.waiting ?? []) {
+            const p: Pending = { fnId: 'carried:' + w.consult, question: w.question, startedAt: now(), consult: w.consult,
+                version: w.version, steps: w.steps, lastProgress: -Infinity, orphan: true, done: false, controller: new AbortController() }
+            pending.set(p.fnId, p)
+            void consult(p)
+        }
+
+        lifetime = setTimeout(() => retire(), options.lifetimeMs ?? 570_000)
         socket.onopen = () => send({ setup: companionBrainSetup })
         socket.onerror = () => failure()
         socket.onclose = event => failure(event.code === 1013)
         socket.onmessage = message => {
             try {
                 const packet: Packet = JSON.parse(typeof message.data === 'string' ? message.data : decoder.decode(message.data))
-                if (packet.error || packet.goAway) return failure(packet.error?.code === 429)
+                if (packet.error) return failure(packet.error.code === 429)
+                // Google will close soon: move to a new connection at the next quiet moment.
+                if (packet.goAway) { if (!retiring) retire(now() + 5_000); return }
                 if (packet.setupComplete && !live) {
                     live = true
                     resolve(connection)
+                    progress()
+                    if (mailbox.length) flush()
                 }
                 for (const id of packet.toolCallCancellation?.ids ?? []) {
                     const p = pending.get(id)
@@ -366,7 +437,13 @@ export async function connectCerebellum(
                 muted = true
                 channel.silence()
             },
-            close
+            close,
+            detach: () => shutdown(false),
+            aside(text) {
+                if (closed || !text.trim()) return
+                asides.push(text.slice(0, 500))
+                flush()
+            }
         }
     })
 }

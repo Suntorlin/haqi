@@ -21,6 +21,8 @@ export const companionBrainSetup = {
         'ask_haqi 返回 status 为 working 时不说话。返回 answered 时，用一两句口语转述 instruction；' +
         '如果用户已经聊到别的事，先说「刚才你问的那件事」。转述时数字和数量一个不能少，不能改。返回其他状态时，照 instruction 的意思如实说。' +
         '以「【HAQI 回复】」开头的输入是大脑迟到的结论，不是用户说的话：先说「刚才你问的那件事」，再用一两句转述。' +
+        '以「【身体信号】」开头的输入来自本机摄像头的粗略判断，不是用户说的话：挑个自然的时机，用一句关心的话照它的意思提醒，像朋友一样，不说教。' +
+        '用户问自己看起来怎么样、累不累、心情如何时调用 look_at_user，只说它给的大概印象，不是诊断，不描述长相。用户说别提醒了，就答应下来，不再追问。' +
         '不要编造工作状态、数量或执行结果，不要替用户确认任何操作。闲聊和常识问题直接回答，不用调用工具。'
     }] },
     inputAudioTranscription: {},
@@ -35,6 +37,13 @@ export const companionBrainSetup = {
             properties: { question: { type: 'STRING', description: 'One complete question in Chinese, with references resolved.' } },
             required: ['question']
         }
+    }, {
+        name: 'look_at_user', behavior: 'NON_BLOCKING',
+        description: 'Read the on-device camera summary of how the user looks now: rough mood and minutes seated. Only works when the user turned the camera on.'
+    }, {
+        name: 'pause_reminders', behavior: 'NON_BLOCKING',
+        description: 'The user asked not to be reminded to rest for a while.',
+        parameters: { type: 'OBJECT', properties: { minutes: { type: 'INTEGER', description: 'How long, 10 to 240. Default 60.' } } }
     }] }]
 } as const
 

@@ -10,6 +10,12 @@ export type H01Frame = {
     yaw: number
     board: boolean
     caption: string
+    /** Where the user's face is (-1…1), when the camera is on. The eyes and head follow it. */
+    gaze?: { x: number; y: number }
+    /** The face the avatar makes in response to the user's mood. */
+    expression?: 'neutral' | 'happy' | 'concerned'
+    /** Loudness of the voice playing now, 0–1, for the mouth. */
+    voice?: () => number
 }
 
 // Also used while the optional 3D chunk loads, and when WebGL is unavailable.
@@ -57,7 +63,10 @@ export function H01Icon({ mode = 'idle', level = 0, board, caption }: Partial<H0
     )
 }
 
-export function H01({ mode, level, large, compact }: { mode: H01Mode; level: number; large?: boolean; compact?: boolean }) {
+export function H01({ mode, level, large, compact, gaze, expression, voice }: {
+    mode: H01Mode; level: number; large?: boolean; compact?: boolean
+    gaze?: H01Frame['gaze']; expression?: H01Frame['expression']; voice?: H01Frame['voice']
+}) {
     const { t } = useTranslation()
     const [board, setBoard] = useState(false)
     const [ready, setReady] = useState(false)
@@ -65,11 +74,11 @@ export function H01({ mode, level, large, compact }: { mode: H01Mode; level: num
     const scene = useRef<ReturnType<typeof mountH01> | null>(null)
     const drag = useRef<{ x: number; yaw: number; moved: boolean } | null>(null)
     const caption = t('companion.face.' + mode)
-    const frame = useRef<H01Frame>({ mode, level, board, caption, yaw: -0.23 })
+    const frame = useRef<H01Frame>({ mode, level, board, caption, yaw: -0.23, gaze, expression, voice })
     useEffect(() => {
-        Object.assign(frame.current, { mode, level, board, caption })
+        Object.assign(frame.current, { mode, level, board, caption, gaze, expression, voice })
         scene.current?.refresh()
-    }, [mode, level, board, caption])
+    }, [mode, level, board, caption, gaze, expression, voice])
     useEffect(() => {
         const element = host.current
         if (!element || !window.WebGL2RenderingContext || !window.ResizeObserver) return
