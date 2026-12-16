@@ -1426,7 +1426,7 @@ export default function SettingsPage() {
                 onToggleList={shownGroup ? toggleDesktopSidebar : undefined}
                 list={(
                     <>
-                        <MobilePageHeader title={t('settings.title')} />
+                        <MobilePageHeader title={t('settings.title')} bare />
                         <div className="min-h-0 flex-1 overflow-y-auto">{groupList}</div>
                     </>
                 )}
