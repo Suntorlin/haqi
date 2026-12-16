@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { StatusText } from '@/components/ui/StatusText'
+import { StatusMessage } from '@/components/ui/StatusText'
 import { initializeTheme } from '@/hooks/useTheme'
 import { I18nProvider } from '@/lib/i18n-context'
 import { useTranslation } from '@/lib/use-translation'
@@ -45,7 +45,7 @@ function Preview() {
         <main className="flex h-full flex-col items-center justify-center gap-4 bg-[var(--social-surface)] px-5 text-center">
             <h1 className="text-title">{t('companion.name')}</h1>
             {problem ? <>
-                <StatusText tone="caution">{t('companion.' + problem)}</StatusText>
+                <StatusMessage tone="caution">{t('companion.' + problem)}</StatusMessage>
                 <Button onClick={() => location.reload()}>{t('companion.retry')}</Button>
             </> : <p>{t('loading')}</p>}
         </main>

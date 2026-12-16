@@ -7,7 +7,7 @@ import type { ApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/IconButton'
-import { StatusText } from '@/components/ui/StatusText'
+import { StatusMessage } from '@/components/ui/StatusText'
 import { Switch } from '@/components/ui/Switch'
 import { TextField } from '@/components/ui/TextField'
 import {
@@ -29,10 +29,15 @@ export function VoiceCompanion(props: Props) {
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                {props.scope.kind !== 'session' ? (
+                {props.scope.kind === 'overview' ? (
+                    // The chats header: an icon like its neighbours, so the subtitle keeps one line at 360.
+                    <IconButton label={label}>
+                        <span className="h-6 w-6"><H01Icon /></span>
+                    </IconButton>
+                ) : props.scope.kind !== 'session' ? (
                     <Button variant="secondary" size="sm" aria-label={label}>
                         <span className="h-6 w-6"><H01Icon /></span>
-                        {props.scope.kind === 'overview' ? t('companion.name') : label}
+                        {label}
                     </Button>
                 ) : (
                     <IconButton label={label} size={props.compact ? 'sm' : 'default'}>
@@ -178,7 +183,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                             {watching ? <SelfView stream={room.cameraStream()} /> : null}
                         </div>
                         {watching && wellbeing ? <MoodLine wellbeing={wellbeing} /> : null}
-                        {cameraIssue ? <StatusText tone="caution" className="text-center text-footnote">{t('companion.camera.' + cameraIssue)}</StatusText> : null}
+                        {cameraIssue ? <StatusMessage tone="caution" className="text-footnote">{t('companion.camera.' + cameraIssue)}</StatusMessage> : null}
                         {brainRoom ? <Button variant="ghost" className="h-8 text-footnote" onClick={() => setStats(true)}>{t('companion.stats.open')}</Button> : null}
                         <div role="status" className="text-center text-body text-[var(--social-fg-muted)] empty:hidden">
                             {status ? t('companion.' + status) : pending ? <WaitCue /> : calling
@@ -216,7 +221,7 @@ export function VoiceRoom({ api, scope, title, close, standalone, preview }: {
                                 }} /> : null}
                             </>
                         ) : (pending || calling && listening) && transcript ? <p className="w-full break-words text-center text-body">{transcript}</p> : null}
-                        {issue ? <StatusText tone="caution" className="text-center text-body">{t('companion.' + issue)}</StatusText> : null}
+                        {issue ? <StatusMessage tone="caution" className="text-body">{t('companion.' + issue)}</StatusMessage> : null}
                         {brain?.map(item => <BrainLine key={item.startedAt} item={item} />)}
                     </div>
                     {proposing ? (
