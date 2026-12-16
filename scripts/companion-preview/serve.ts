@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { createPreview, previewHub, previewLogin, readVoiceTrial } from '../../hub/src/companion/preview'
+import { createPreview, previewHub, previewLogin, readVoiceKey, readVoiceTrial } from '../../hub/src/companion/preview'
 import { macSpeaker } from './speech'
 import { localDictation } from './dictation'
 import { primeVoiceModel } from '../../hub/src/web/routes/companionChat'
@@ -25,7 +25,8 @@ if ((!/^https:\/\/[a-z0-9.-]+$/.test(origin) && origin !== 'http://127.0.0.1:' +
 
 const site = need('VOICE_SITE')
 if (!await Bun.file(join(site, 'companion.html')).exists()) throw Error('Missing companion build')
-if (test && process.env.VOICE_GEMINI_TRIAL_FILE) throw Error('Trial requires owner-only access')
+if (test && (process.env.VOICE_GEMINI_TRIAL_FILE || process.env.VOICE_GEMINI_KEY_FILE)) throw Error('Gemini requires owner-only access')
+if (process.env.VOICE_GEMINI_TRIAL_FILE && process.env.VOICE_GEMINI_KEY_FILE) throw Error('Set either a trial file or a key file, not both')
 
 const socket = need('HAQI_COMPANION_SOCKET')
 const personalHub = previewHub(personal, async () => {
@@ -45,7 +46,8 @@ const proxy = createPreview({
     practice: lab ? previewHub(lab, async () => (await Bun.file(need('VOICE_LAB_SECRET')).text()).trim()) : undefined,
     speak: process.platform === 'darwin' ? macSpeaker(process.env.VOICE_SPEECH_HELPER) : undefined,
     dictation: process.platform === 'darwin' ? localDictation(process.env.VOICE_ASR_PYTHON, process.env.VOICE_ASR_MODEL) : undefined,
-    trial: await readVoiceTrial(process.env.VOICE_GEMINI_TRIAL_FILE)
+    // A paid, long-lived key (VOICE_GEMINI_KEY_FILE) or a free trial that ends within 24 hours.
+    trial: await readVoiceKey(process.env.VOICE_GEMINI_KEY_FILE) ?? await readVoiceTrial(process.env.VOICE_GEMINI_TRIAL_FILE)
 })
 Bun.serve({ hostname: '127.0.0.1', port, maxRequestBodySize: 8 * 1024 * 1024, idleTimeout: 35, fetch: proxy })
 console.log('Voice preview ready')

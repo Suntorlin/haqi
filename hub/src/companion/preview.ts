@@ -44,6 +44,22 @@ export async function readVoiceTrial(file?: string): Promise<Config['trial']> {
     return value.data.expires > Date.now() ? value.data : undefined
 }
 
+const keyFile = z.object({ key: z.string().trim().min(20) }).strict()
+
+/**
+ * A long-lived Gemini key on a billed project (paid tier: inputs are not used to improve Google products).
+ * Same file rules as the trial: a private regular file, never a symlink. The key never leaves this process;
+ * browsers only receive single-use, setup-locked tokens. Rotate by replacing the file and restarting.
+ */
+export async function readVoiceKey(file?: string): Promise<Config['trial']> {
+    if (!file) return undefined
+    const stats = await lstat(file)
+    if (!stats.isFile() || (stats.mode & 0o077)) throw Error('Key requires a private file')
+    const value = keyFile.safeParse(await Bun.file(file).json().catch(() => null))
+    if (!value.success) throw Error('Invalid key file')
+    return { key: value.data.key, expires: Number.MAX_SAFE_INTEGER }
+}
+
 /** Pin the team, the application audience and the individual account. Edge access
  * by itself (including a service token) never grants access to work records. */
 export function previewLogin(
