@@ -19,6 +19,7 @@ import { EmployeeStore } from './employeeStore'
 import { EMPLOYEE_ADDED_COLUMNS, EMPLOYEE_SCHEMA_SQL } from './employees'
 import { GUARD_SCHEMA_SQL, GuardStore } from './guardStore'
 import { HANDOFF_SCHEMA_SQL, HandoffExportStore } from './handoffExportStore'
+import { COMPANION_JOURNAL_SCHEMA_SQL, CompanionJournalStore } from './companionJournalStore'
 import { MessageClassStore } from './messageClassStore'
 import { ScheduleStore } from './scheduleStore'
 import { TaskEventStore } from './taskEventStore'
@@ -75,8 +76,9 @@ export { MemoryStore } from './memoryStore'
 export { GuardStore } from './guardStore'
 export { HandoffExportStore } from './handoffExportStore'
 export { EmployeeStore } from './employeeStore'
+export { CompanionJournalStore } from './companionJournalStore'
 
-const SCHEMA_VERSION: number = 19
+const SCHEMA_VERSION: number = 20
 const REQUIRED_TABLES = [
     'sessions',
     'employee_inbox',
@@ -116,7 +118,8 @@ const REQUIRED_TABLES = [
     'employee_issues',
     'employee_memory_views',
     'employee_reviews',
-    'employee_sessions'
+    'employee_sessions',
+    'companion_journal'
 ] as const
 
 export class Store {
@@ -141,6 +144,7 @@ export class Store {
     readonly guards: GuardStore
     readonly handoffs: HandoffExportStore
     readonly employees: EmployeeStore
+    readonly companionJournal: CompanionJournalStore
 
     constructor(dbPath: string) {
         this.dbPath = dbPath
@@ -195,6 +199,7 @@ export class Store {
         this.guards = new GuardStore(this.db)
         this.handoffs = new HandoffExportStore(this.db)
         this.employees = new EmployeeStore(this.db)
+        this.companionJournal = new CompanionJournalStore(this.db)
     }
 
     getDatabasePath(): string {
@@ -352,6 +357,13 @@ export class Store {
         if (currentVersion === 18 && SCHEMA_VERSION >= 19) {
             this.migrateFromV18ToV19()
             this.setUserVersion(19)
+            this.migrateSchema()
+            return
+        }
+
+        if (currentVersion === 19 && SCHEMA_VERSION >= 20) {
+            this.migrateFromV19ToV20()
+            this.setUserVersion(20)
             this.migrateSchema()
             return
         }
@@ -821,6 +833,7 @@ export class Store {
         this.db.exec(GUARD_SCHEMA_SQL)
         this.db.exec(HANDOFF_SCHEMA_SQL)
         this.db.exec(EMPLOYEE_SCHEMA_SQL)
+        this.db.exec(COMPANION_JOURNAL_SCHEMA_SQL)
     }
 
     private migrateLegacySchemaIfNeeded(): void {
@@ -1391,6 +1404,19 @@ export class Store {
             this.db.exec('ROLLBACK')
             const message = error instanceof Error ? error.message : String(error)
             throw new Error(`SQLite schema migration v18->v19 failed: ${message}`)
+        }
+    }
+
+    /** 小哈's run journal (the dashboard's data), one copy per account. */
+    private migrateFromV19ToV20(): void {
+        try {
+            this.db.exec('BEGIN')
+            this.db.exec(COMPANION_JOURNAL_SCHEMA_SQL)
+            this.db.exec('COMMIT')
+        } catch (error) {
+            this.db.exec('ROLLBACK')
+            const message = error instanceof Error ? error.message : String(error)
+            throw new Error(`SQLite schema migration v19->v20 failed: ${message}`)
         }
     }
 

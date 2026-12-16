@@ -26,6 +26,7 @@ import { createGroupsRoutes } from './routes/groups'
 import { createReviewLoopsRoutes } from './routes/reviewLoops'
 import { createMemoryRoutes } from './routes/memory'
 import { createMemoriesRoutes } from './routes/memories'
+import { createCompanionJournalRoutes } from './routes/companionJournal'
 import { createReportsRoutes } from './routes/reports'
 import { createPublicReportsRoutes } from './routes/publicReports'
 import { createGalleryRoutes } from './routes/gallery'
@@ -168,6 +169,7 @@ function createWebApp(options: {
     app.route('/api', createReviewLoopsRoutes(options.getSyncEngine))
     app.route('/api', createMemoryRoutes())
     app.route('/api', createMemoriesRoutes(options.getSyncEngine))
+    app.route('/api', createCompanionJournalRoutes(options.store))
     app.route('/api', createSettingsRoutes(options.store, undefined, options.getSyncEngine))
     app.route('/api', createSessionTaskRoutes(options.store))
     app.route('/api', createTaskRoutes(options.getSyncEngine))
