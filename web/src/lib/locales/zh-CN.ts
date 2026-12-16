@@ -13,6 +13,7 @@ export default {
   'companion.startRealtime': '同意并直连 Google',
   'companion.realtimeConnecting': '正在连接 Gemini，请稍等…',
   'companion.openTrial': '试试 Gemini 4 Live',
+  'companion.brainOff': '大脑房间没开。请检查预览服务的 Gemini 密钥和大脑员工设置。',
   'companion.openBrain': '连上 HAQI 大脑',
   'companion.brain': '大脑',
   'companion.brainConsent': '开麦后语音直接发给 Google。工作问题交给 HAQI 里的小哈会话去查，它写好的一句结论也会经 Google 念出来。不说密码和别人的隐私。',

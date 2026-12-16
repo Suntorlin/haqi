@@ -49,8 +49,6 @@ export class CompanionSession {
     private lastChat = 0
     private spokenProposal = false
     private expiry?: ReturnType<typeof setTimeout>
-    /** The caller made a sound while a lookup was in flight. */
-    private overlap = false
     private deadline?: ReturnType<typeof setTimeout>
     private call?: VoiceCall
     private lastVolume = 0
@@ -103,7 +101,6 @@ export class CompanionSession {
     }
 
     interrupt = () => {
-        this.overlap = false
         this.serial++
         clearTimeout(this.deadline)
         this.current?.abort()
@@ -136,13 +133,6 @@ export class CompanionSession {
         this.interrupt()
     }
 
-    useWorkspace = () => {
-        if (this.call?.options.engine !== 'trial') return
-        this.call.useWorkspace()
-        this.interrupt()
-        this.set({ turn: undefined, issue: undefined })
-    }
-
     async startCall(options: CallOptions) {
         if (this.call || this.state.stage === 'submitting' || this.state.turn?.receipt?.confirmation) return
         this.interrupt()
@@ -153,14 +143,10 @@ export class CompanionSession {
         const failed = (issue: AudioProblem, fatal: boolean) => {
             if (!current()) return
             if (fatal) this.endCall()
-            else if (this.overlap && this.current) {
-                // A cough or background voice while a lookup runs: keep waiting for that answer.
-                this.overlap = false
-                return
-            } else this.interrupt()
+            else this.interrupt()
             this.set({ issue })
         }
-        const call: VoiceCall = new VoiceCall(this.api, options, {
+        const call: VoiceCall = new VoiceCall(options, {
             listening: () => { if (current()) this.set({ stage: 'idle' }) },
             level: value => {
                 if (!current() || Math.abs(this.lastVolume - value) < .035) return
@@ -169,13 +155,6 @@ export class CompanionSession {
             },
             began: () => {
                 if (!current()) return
-                // Sound alone only stops playback. A lookup in flight keeps running until a new
-                // sentence is committed (question → run → begin replaces it) or the sound turns out to be noise.
-                if (this.current && !this.state.voicing && this.state.stage !== 'speaking') {
-                    this.overlap = true
-                    this.set({ issue: undefined })
-                    return
-                }
                 this.interrupt()
                 this.set({ stage: 'listening', issue: undefined })
             },
@@ -185,7 +164,6 @@ export class CompanionSession {
                 if (current() && this.state.stage === 'listening') this.set({ transcript })
             },
             question: async words => {
-                this.overlap = false
                 if (current()) await this.run(undefined, undefined, undefined, words)
             },
             heard: transcript => {
@@ -204,7 +182,7 @@ export class CompanionSession {
         this.call = call
         try { await call.open() }
         catch (error) {
-            failed(error instanceof AudioError ? error.issue : options.engine === 'local' ? 'failed' : 'cloudFailed', true)
+            failed(error instanceof AudioError ? error.issue : 'cloudFailed', true)
         }
     }
 
@@ -298,18 +276,6 @@ export class CompanionSession {
     /** When enabled, a fresh capture opens only after actual playout. A second controller
      * can cut the speaker without cancelling the new recording or submitting a proposal. */
     private async play(text: string, signal: AbortSignal, allowInterruption: boolean): Promise<Blob | undefined> {
-        if (this.call) {
-            const start = () => { if (!signal.aborted) this.set({ voicing: true }) }
-            this.set({ stage: 'speaking' })
-            try {
-                await this.call.speak(text, signal, start)
-            } catch {
-                // Keep the receipt visible even when the platform has no Chinese voice.
-                signal.throwIfAborted()
-                await this.media.speak(text, signal, start)
-            }
-            return
-        }
         const output = new AbortController()
         const monitor = new AbortController()
         let interrupted = false
@@ -408,8 +374,6 @@ export class CompanionSession {
                 this.set({ turn: undefined, issue: 'stale' })
                 return
             }
-            // The user started talking while this lookup ran: show the answer, do not talk over them.
-            if (this.overlap && !replay) return
             if (replay || (typed === undefined && this.state.readAloud)) {
                 const interactive = !replay && Boolean(result.chat || result.checked &&
                     (!result.receipt || ['read', 'catalog', 'clarify'].includes(result.receipt.outcome)))
