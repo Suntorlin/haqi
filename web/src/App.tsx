@@ -22,6 +22,7 @@ import { requireHubUrlForLogin } from '@/lib/runtime-config'
 import { H01 } from '@/companion/H01'
 import { LoginPrompt } from '@/components/LoginPrompt'
 import { InstallPrompt } from '@/components/InstallPrompt'
+import { CompanionOrb } from '@/companion/CompanionOrb'
 import { OfflineBanner } from '@/components/OfflineBanner'
 import { SyncingBanner } from '@/components/SyncingBanner'
 import { ReconnectingBanner } from '@/components/ReconnectingBanner'
@@ -449,6 +450,7 @@ function AppInner() {
                 <ToastContainer />
                 <ReportImageViewer />
                 <InstallPrompt />
+                <CompanionOrb />
             </VoiceProvider>
         </AppContextProvider>
     )

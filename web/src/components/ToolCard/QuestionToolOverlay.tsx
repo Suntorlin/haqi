@@ -387,6 +387,7 @@ export function QuestionToolOverlay(props: {
         return (
             <div
                 ref={pillRef}
+                data-orb-avoid
                 className="pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4"
                 style={{ bottom: 'calc(var(--composer-h, calc(4.5rem + var(--safe-bottom, 0px))) + 0.75rem)' }}
             >

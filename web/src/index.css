@@ -57,6 +57,12 @@
     --h01-sky: #fffaff;
     --h01-ground: #ffe2ca;
 
+    /* 小哈常驻悬浮物（设计稿 v4）：机身固定深色，浅色和深色主题都一样。 */
+    --xiaoha-screen: #0c1617;
+    --xiaoha-eye: #62e6d3;
+    --xiaoha-amber: #f4b03e;
+    --xiaoha-grabber: rgb(230 240 238 / 0.24);
+
     /* Avatar orbs (4 colours per family: blob, blob, blob, base) and story rings. */
     --orb-0-0: #5b8def; --orb-0-1: #9b6bdf; --orb-0-2: #6fd3e0; --orb-0-3: #7f9be6;
     --orb-1-0: #3fae8a; --orb-1-1: #e3c35a; --orb-1-2: #7cc9a8; --orb-1-3: #8fbf8a;
@@ -1190,4 +1196,51 @@ html .diff-tailwindcss-wrapper[data-theme="light"] .diff-line-syntax-raw .hljs-d
 }
 @media (prefers-reduced-motion: reduce) {
     .social-ring-live { animation: none; }
+}
+
+/* 小哈常驻悬浮物：52×52 深色小屏，两只像素眼每几秒眨一次；要留意时描边变琥珀并呼吸。 */
+.xiaoha-orb {
+    position: fixed;
+    z-index: 45;
+    width: 52px;
+    height: 52px;
+    display: grid;
+    place-items: center;
+    border-radius: 16px;
+    background: var(--xiaoha-screen);
+    box-shadow: inset 0 0 0 1px rgb(98 230 211 / 0.28), 0 8px 20px -8px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.18);
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    cursor: pointer;
+    transition: transform 200ms var(--motion-ease, ease), box-shadow 200ms var(--motion-ease, ease);
+}
+.xiaoha-orb--held { cursor: grabbing; transition: none; }
+.xiaoha-orb:focus-visible { outline: 2px solid var(--social-fg); outline-offset: 3px; }
+.xiaoha-orb--attention {
+    box-shadow: inset 0 0 0 1.5px var(--xiaoha-amber), 0 0 14px -2px rgb(244 176 62 / 0.55), 0 8px 20px -8px rgb(0 0 0 / 0.45);
+    animation: xiaoha-orb-breathe 2.4s ease-in-out infinite;
+}
+.xiaoha-orb__eyes { display: flex; gap: 8px; animation: xiaoha-orb-blink 4.2s 1.2s infinite; }
+.xiaoha-orb__eyes i {
+    display: block;
+    width: 9px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--xiaoha-eye);
+    box-shadow: 0 0 6px rgb(98 230 211 / 0.7);
+}
+@keyframes xiaoha-orb-blink {
+    0%, 93%, 100% { transform: scaleY(1); }
+    96% { transform: scaleY(0.15); }
+}
+@keyframes xiaoha-orb-breathe {
+    0%, 100% { box-shadow: inset 0 0 0 1.5px rgb(244 176 62 / 0.55), 0 0 6px -2px rgb(244 176 62 / 0.25), 0 8px 20px -8px rgb(0 0 0 / 0.45); }
+    50% { box-shadow: inset 0 0 0 1.5px var(--xiaoha-amber), 0 0 16px 0 rgb(244 176 62 / 0.6), 0 8px 20px -8px rgb(0 0 0 / 0.45); }
+}
+/* The back of 小哈 in the orb's sheet / popover: the same cyan glow as the full page, scrolling with the content. */
+.xiaoha-panel-scroll { background: radial-gradient(420px 380px at 50% 230px, rgb(98 230 211 / 0.08), transparent 70%) local; }
+@media (prefers-reduced-motion: reduce) {
+    .xiaoha-orb, .xiaoha-orb--attention, .xiaoha-orb__eyes { animation: none !important; transition: none !important; }
 }

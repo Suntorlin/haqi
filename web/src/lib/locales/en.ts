@@ -26,6 +26,8 @@ export default {
   'companion.mood.away': 'Not in front of the camera',
   'companion.mood.seated': 'seated {minutes} min',
   'companion.stats.open': "Xiaoha's status",
+  'companion.orb.open': "Open Xiaoha's status",
+  'companion.orb.openAttention': "Open Xiaoha's status, something new needs a look",
   'companion.stats.title': "Xiaoha's status",
   'companion.stats.back': "Back",
   'companion.stats.clockLabel': "Seated {v} today, longest stretch {l}",

@@ -455,7 +455,7 @@ export function TerminalPanel(props: { sessionId: string; dockActions?: ReactNod
                 </div>
             </div>
 
-            <div className="bg-[var(--social-surface)] border-t border-[var(--social-border)] pb-[env(safe-area-inset-bottom)]">
+            <div data-orb-avoid className="bg-[var(--social-surface)] border-t border-[var(--social-border)] pb-[env(safe-area-inset-bottom)]">
                 <div className="mx-auto w-full max-w-content px-3">
                     <div className="flex flex-col gap-2 py-2">
                         <Button

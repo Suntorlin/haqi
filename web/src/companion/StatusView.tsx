@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from '@/lib/use-translation'
+import { CloseIcon } from '@/components/mobile/icons'
 import { backside, CLOCK, FILM, hhmm, type Alert, type PinKind } from './backside'
 import type { Journal } from './journal'
 import type { Mood } from './wellbeing'
@@ -201,10 +202,14 @@ function Film({ model, share, glow, label }: { model: ReturnType<typeof backside
     )
 }
 
-export function StatusView({ log, live, back }: {
+export function StatusView({ log, live, back, close }: {
     log: Journal
-    live: { calling: boolean; reconnecting: boolean; watching: boolean; brainRoom: boolean }
-    back: () => void
+    /** Only inside a running call; the orb's panel has none. */
+    live?: { calling: boolean; reconnecting: boolean; watching: boolean; brainRoom: boolean }
+    /** In the voice room: the back arrow to the front of 小哈. */
+    back?: () => void
+    /** In the orb's sheet or popover: a close button in the same place. */
+    close?: () => void
 }) {
     const { t } = useTranslation()
     const version = useSyncExternalStore(log.subscribe, log.snapshot)
@@ -219,7 +224,7 @@ export function StatusView({ log, live, back }: {
     }, [])
     const model = useMemo(() => backside(log.all(), Date.now(), live),
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [version, minute, live.calling, live.reconnecting, live.brainRoom])
+        [version, minute, live?.calling, live?.reconnecting, live?.brainRoom])
 
     const dur = (m: number) => m < 60 ? t('companion.stats.m', { m: String(m) })
         : m % 60 ? t('companion.stats.hm', { h: String(Math.floor(m / 60)), m: String(m % 60) }) : t('companion.stats.h', { h: String(m / 60) })
@@ -241,8 +246,13 @@ export function StatusView({ log, live, back }: {
         <div className={'xb relative' + (intro ? ' xb-intro' : '')}>
             <style>{css}</style>
             <div className="relative flex h-11 items-center justify-between">
-                <button type="button" onClick={back} aria-label={t('companion.stats.back')}
-                    className="-ml-3 flex h-11 w-11 items-center justify-center text-[15px]" style={{ color: I2 }}>‹</button>
+                {close ? (
+                    <button type="button" onClick={close} aria-label={t('button.close')} data-orb-close
+                        className="-ml-3 flex h-11 w-11 items-center justify-center" style={{ color: I2 }}><CloseIcon className="h-4 w-4" /></button>
+                ) : (
+                    <button type="button" onClick={back} aria-label={t('companion.stats.back')}
+                        className="-ml-3 flex h-11 w-11 items-center justify-center text-[15px]" style={{ color: I2 }}>‹</button>
+                )}
                 <button type="button" className="xb-light -mr-3 grid h-11 w-11 place-items-center" aria-label={lightLabel} aria-expanded={open}
                     data-state={warn ? 'warn' : 'ok'} onClick={() => setOpen(v => !v)}>
                     <i className={warn ? 'xb-breathe' : undefined} style={{ background: warn ? AM : CY, boxShadow: `0 0 12px ${warn ? AM : CY}` }} />

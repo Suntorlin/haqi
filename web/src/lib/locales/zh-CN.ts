@@ -26,6 +26,8 @@ export default {
   'companion.mood.away': '不在镜头前',
   'companion.mood.seated': '已坐 {minutes} 分钟',
   'companion.stats.open': "小哈的状态",
+  'companion.orb.open': '打开小哈的背面',
+  'companion.orb.openAttention': '打开小哈的背面，有新的事要留意',
   'companion.stats.title': "小哈的状态",
   'companion.stats.back': "返回",
   'companion.stats.clockLabel': "今天坐了 {v}，最长一段 {l}",
