@@ -129,6 +129,21 @@ describe('journal on the Hub', () => {
         expect(log.all().map(e => e.k)).toEqual(['call', 'turn', 'call'])
     })
 
+    it('two tabs moving the same old journal make one copy on the Hub', async () => {
+        const hub = fakeHub()
+        const old: Entry[] = [{ t: now() - 3000, k: 'call', a: 'start' }, { t: now() - 2000, k: 'turn', ms: 500 }, { t: now() - 2000, k: 'turn', ms: 500 }]
+        const tabA = memory(), tabB = memory()
+        tabA.setItem('xiaoha.journal.v1', JSON.stringify(old))
+        tabB.setItem('xiaoha.journal.v1', JSON.stringify(old))
+        const a = new Journal(tabA), b = new Journal(tabB)
+        expect(a.all().map(e => e.id)).toEqual(b.all().map(e => e.id))
+        a.connect(remote())
+        b.connect(remote())
+        await a.flush()
+        await b.flush()
+        expect(hub.rows.size).toBe(3)
+    })
+
     it('reads the Hub when the page opens and every minute, merged with what waits locally', async () => {
         const hub = fakeHub()
         const phone = new Journal(memory())

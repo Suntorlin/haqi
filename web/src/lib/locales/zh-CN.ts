@@ -88,7 +88,7 @@ export default {
   'companion.stats.status.failed': "失败",
   'companion.stats.status.cancelled': "取消",
   'companion.stats.clear': "清空记录",
-  'companion.stats.clearConfirm': "清空这台设备上小哈的全部记录？",
+  'companion.stats.clearConfirm': "清空小哈的全部记录？你所有设备上的都会清掉。",
   'companion.stats.allGood': "一切正常",
   'companion.stats.issues': "有 {n} 项要留意",
   'companion.roomClosed': '小哈的通话还没开通。',

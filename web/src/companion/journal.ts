@@ -46,6 +46,27 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)
 const valid = (raw: unknown): Entry[] => Array.isArray(raw)
     ? raw.filter((e): e is Entry => Boolean(e) && typeof e.t === 'number' && typeof e.k === 'string') : []
 
+/**
+ * Ids for the old device-only journal come from the entry itself, not at random: two tabs open at
+ * the same time both move the same old entries, and the Hub then keeps one copy of each.
+ */
+function legacyIds(list: Entry[]): Entry[] {
+    const seen = new Map<string, number>()
+    return list.map(e => {
+        if (e.id) return e
+        const body = JSON.stringify(e)
+        const n = (seen.get(body) ?? 0) + 1
+        seen.set(body, n)
+        let h1 = 0x811c9dc5, h2 = 0x01000193
+        for (let i = 0; i < body.length; i++) {
+            const c = body.charCodeAt(i)
+            h1 = Math.imul(h1 ^ c, 0x01000193)
+            h2 = Math.imul(h2 ^ c, 0x5bd1e995)
+        }
+        return { ...e, id: `v1-${e.t}-${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}-${n}` }
+    })
+}
+
 /** Oldest first, one per id, nothing older than 14 days before the newest, at most MAX. */
 function tidy(list: Entry[]): Entry[] {
     const byId = new Map<string, Entry>()
@@ -91,7 +112,7 @@ export class Journal {
         if (this.queue) return this.queue
         const queue = this.read(OUTBOX).map(e => e.id ? e : { ...e, id: newId() })
         const legacy = this.read(LEGACY)
-        this.queue = tidy([...queue, ...legacy.map(e => ({ ...e, id: e.id ?? newId() }))])
+        this.queue = tidy([...queue, ...legacyIds(legacy)])
         // Ids are fixed once written, so a retry after a lost reply cannot make a second copy.
         if (legacy.length ? this.save() : true) this.store?.removeItem(LEGACY)
         return this.queue
