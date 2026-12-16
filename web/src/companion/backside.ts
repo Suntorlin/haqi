@@ -70,7 +70,8 @@ export function slotMood(entries: readonly Entry[], from: number, to: number): M
     return best
 }
 
-export function backside(entries: readonly Entry[], now: number, live: Live): Backside {
+/** `live` is known only inside a running call; without it (the orb's panel) the call-only alerts are left out. */
+export function backside(entries: readonly Entry[], now: number, live?: Live): Backside {
     const day = startOfDay(now)
     const end = now + MIN
     const today = entries.filter(e => e.t >= day && e.t < end)
@@ -123,11 +124,11 @@ export function backside(entries: readonly Entry[], now: number, live: Live): Ba
 }
 
 /** Everything that needs a look, most urgent first. Empty means the light stays cyan. */
-export function alerts(today: readonly Entry[], day: number, end: number, live: Live): Alert[] {
+export function alerts(today: readonly Entry[], day: number, end: number, live?: Live): Alert[] {
     const h = health(today, day, end)
     const out: Alert[] = []
-    if (!live.brainRoom) out.push({ kind: 'room' })
-    if (live.calling && live.reconnecting) out.push({ kind: 'line' })
+    if (live && !live.brainRoom) out.push({ kind: 'room' })
+    if (live?.calling && live.reconnecting) out.push({ kind: 'line' })
     for (const f of h.faults) out.push({ kind: 'fault', issue: f.issue, count: f.count })
     const missed = today.flatMap(e => e.k === 'consult' && e.s !== 'answered' ? [e] : [])
     const last = missed.at(-1)

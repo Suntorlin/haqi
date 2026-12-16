@@ -61,7 +61,7 @@ export function MobileTabBar(props: { active: MobileTab; sessionsBadge?: number 
 
     return (
         // touch-none (B5): a drag that starts on the bar does not pan the page in iOS Safari; taps still work.
-        <nav className="social-bar relative z-20 shrink-0 touch-none border-t border-[var(--social-border)] pb-[var(--safe-bottom)]">
+        <nav data-orb-avoid className="social-bar relative z-20 shrink-0 touch-none border-t border-[var(--social-border)] pb-[var(--safe-bottom)]">
             <div className="mx-auto flex h-[54px] max-w-xl">
                 {tabs.map((tab) => {
                     const isActive = tab.key === active

@@ -1265,6 +1265,7 @@ export function HappyComposer(props: {
         return (
             <div
                 ref={mobileComposerRef}
+                data-orb-avoid
                 className={`social-bar social-bar-hairline relative z-10 shrink-0 ${cliMode ? 'cli-composer' : ''}`}
                 style={{ paddingBottom: isIOSPWA ? 'max(var(--safe-bottom), 0.5rem)' : '0.5rem' }}
             >
