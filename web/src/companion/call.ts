@@ -62,6 +62,10 @@ export class VoiceCall {
     private attempts = 0
     private lastFrame = 0
     private reopening = false
+    /** 手机切到后台或锁屏：麦克风和 Gemini 连接都关着，回到页面再接上。 */
+    private paused = false
+    /** Lines said while there was no connection (paused or reconnecting): sent once one is up. */
+    private asides: string[] = []
 
     constructor(readonly options: CallOptions, private events: CallEvents,
         private readonly page: { hidden: () => boolean; online: () => boolean } = {
@@ -88,13 +92,14 @@ export class VoiceCall {
         this.carry = undefined
         this.attempts = 0
         this.events.reconnecting?.(false)
+        for (const text of this.asides.splice(0)) this.cloud.aside(text)
     }
 
     /** The Gemini connection dropped or retired. Keep the microphone; get a new connection. */
     private lost(carry: Carry, quota: boolean) {
         this.cloud = undefined
         this.carry = carry
-        if (this.controller.signal.aborted) return
+        if (this.controller.signal.aborted || this.paused) return
         if (quota || this.attempts >= BACKOFF_MS.length) {
             this.events.fault(quota ? 'cloudLimit' : 'disconnected', true)
             return
@@ -209,8 +214,42 @@ export class VoiceCall {
         this.cloud?.type(text)
     }
 
-    /** A line from this device for the cerebellum to say when both sides are quiet. */
-    aside(text: string) { this.cloud?.aside(text) }
+    /** A line from this device for the cerebellum to say when both sides are quiet. Kept until a connection is up. */
+    aside(text: string) {
+        if (this.cloud) this.cloud.aside(text)
+        else this.asides = [...this.asides, text].slice(-3)
+    }
+
+    /**
+     * 手机切到后台或锁屏：暂停待命。关麦、断开 Gemini，通话 ID、最近几轮和信箱都留着，大脑照常做完。
+     * 暂停时不算冷场，不会因为 30 分钟没人说话挂断。
+     */
+    pause() {
+        if (this.paused || this.controller.signal.aborted) return
+        this.paused = true
+        clearTimeout(this.watch)
+        clearTimeout(this.retry)
+        clearTimeout(this.idle)
+        const carry = this.detach()
+        if (carry) this.carry = carry
+        this.gate?.close()
+        this.gate = undefined
+        this.channel?.close()
+        this.channel = undefined
+    }
+
+    /** 回到页面：重开麦克风和连接，沿用同一个通话。 */
+    async resume() {
+        if (!this.paused || this.controller.signal.aborted) return
+        this.paused = false
+        await this.reopen()
+        if (this.controller.signal.aborted || this.paused) return
+        clearTimeout(this.watch)
+        this.watch = setTimeout(this.check, 1500)
+        this.events.listening()
+    }
+
+    get isPaused() { return this.paused }
 
     /** Loudness of what is playing now, 0–1, for the avatar's mouth. */
     outputLevel() { return this.channel?.output() ?? 0 }

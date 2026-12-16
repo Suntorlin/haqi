@@ -4,7 +4,7 @@ import type { Carry } from './cerebellum'
 type Lost = (carry: Carry, quota: boolean) => void
 const connects: { carry?: Carry; onLost: Lost; close: ReturnType<typeof vi.fn>; detach: ReturnType<typeof vi.fn> }[] = []
 let failConnect = false
-const cloud: { start: ReturnType<typeof vi.fn>; input: ReturnType<typeof vi.fn>; commit: ReturnType<typeof vi.fn> }[] = []
+const cloud: { start: ReturnType<typeof vi.fn>; input: ReturnType<typeof vi.fn>; commit: ReturnType<typeof vi.fn>; aside: ReturnType<typeof vi.fn> }[] = []
 const channels: { listen: (f: (s: Int16Array) => void) => void; frame?: (s: Int16Array) => void; close: ReturnType<typeof vi.fn> }[] = []
 
 vi.mock('./duplex', async importOriginal => ({
@@ -26,7 +26,7 @@ vi.mock('./cerebellum', () => ({
             detach: vi.fn((): Carry => ({ callId: 'call-1', tail: [], mailbox: [], waiting: [] }))
         }
         connects.push(entry)
-        const connection = { start: vi.fn(), input: vi.fn(), commit: vi.fn(), discard: vi.fn(), mute: vi.fn(), close: entry.close, detach: entry.detach }
+        const connection = { start: vi.fn(), input: vi.fn(), commit: vi.fn(), discard: vi.fn(), mute: vi.fn(), aside: vi.fn(), close: entry.close, detach: entry.detach }
         cloud.push(connection)
         return connection
     })
@@ -104,6 +104,32 @@ describe('a call that stays up', () => {
         expect(channels).toHaveLength(2)
         expect(connects).toHaveLength(2)
         expect(connects[1].carry?.callId).toBe('call-1')
+        call.close()
+    })
+
+    it('phone in the background: pause closes the microphone and Gemini; back in front it resumes the same call and says what came in', async () => {
+        vi.useFakeTimers()
+        localStorage.setItem('xiaoha.idleMinutes', '1')
+        const { call, events, page, stopMic } = rig()
+        await call.open()
+        page.hidden = true
+        call.pause()
+        expect(call.isPaused).toBe(true)
+        expect(connects[0].detach).toHaveBeenCalledOnce()
+        expect(channels[0].close).toHaveBeenCalled()
+        // A proactive line while paused waits for the next connection.
+        call.aside('【需要你】任务「修语音」交付了，等你验收。')
+        // Paused is not silence: no hang-up after the quiet limit, no new connection.
+        await vi.advanceTimersByTimeAsync(5 * 60_000)
+        expect(events.fault).not.toHaveBeenCalled()
+        expect(connects).toHaveLength(1)
+        page.hidden = false
+        await call.resume()
+        expect(call.isPaused).toBe(false)
+        expect(connects).toHaveLength(2)
+        expect(connects[1].carry?.callId).toBe('call-1')
+        expect(cloud[1].aside).toHaveBeenCalledWith('【需要你】任务「修语音」交付了，等你验收。')
+        stopMic()
         call.close()
     })
 

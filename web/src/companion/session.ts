@@ -1,6 +1,7 @@
 import { companionArea, type CompanionContext, type CompanionDecision } from '@hapi/protocol'
 import type { ApiClient } from '@/api/client'
 import { AudioError, capture, HOTWORDS, speak, type AudioProblem } from './audio'
+import { spoken } from './proactive'
 import { arithmeticReply, converse, explainSource, FRESH_MS, normalizeSpeech, present, type Exchange, type Scope, type Topic, type Turn } from './dialogue'
 import { readWork, type ReadPort } from './haqi'
 import { Embodiment, type DevicePort, type Mode } from './device'
@@ -44,6 +45,8 @@ type State = {
     cameraStarting?: boolean
     /** The call ended because nobody spoke for a long time. The orb closes its eyes; one tap reopens it. */
     asleep?: boolean
+    /** The phone went to the background or locked: standby is paused (no microphone, no Gemini) until the page is back. */
+    paused?: boolean
 }
 /** look_at_user while 「看着我」 is loading. Spoken through Gemini, so it is an instruction, not the line itself. */
 export const CAMERA_STARTING = '摄像头正在打开，还要几秒才能看到。只对用户说：「摄像头正在打开，等我一下。」不要说摄像头没开。'
@@ -218,6 +221,19 @@ export class CompanionSession {
         this.call.type(text)
     }
 
+    /**
+     * 主动开口的一句话。通话中交给小脑，等双方都不说话时说；没在通话时用本机语音说（没有中文语音就不出声）。
+     * 免打扰由调用方（proactive.ts）挡住，这里不判断。
+     */
+    announce = (text: string) => {
+        if (!text.trim()) return
+        if (this.call) { this.call.aside(spoken(text)); return }
+        this.announcing?.abort()
+        const stop = this.announcing = new AbortController()
+        void this.media.speak(text, stop.signal, () => {}).catch(() => {})
+    }
+    private announcing?: AbortController
+
     /** Loudness of the voice playing now, for the avatar's mouth. */
     voiceLevel = () => this.call?.outputLevel() ?? 0
 
@@ -228,7 +244,24 @@ export class CompanionSession {
         this.call = undefined
         old?.close()
         this.interrupt()
-        if (this.state.calling || this.state.brain) this.set({ calling: false, brain: undefined, reconnecting: undefined })
+        this.announcing?.abort()
+        if (this.state.calling || this.state.brain || this.state.paused) this.set({ calling: false, brain: undefined, reconnecting: undefined, paused: undefined })
+    }
+
+    /** 手机切到后台或锁屏：暂停待命。 */
+    pauseCall = () => {
+        if (!this.call || this.call.isPaused) return
+        this.call.pause()
+        this.interrupt()
+        this.set({ paused: true })
+    }
+
+    /** 回到页面：自动接着待命。 */
+    resumeCall = async () => {
+        const call = this.call
+        if (!call?.isPaused) return
+        this.set({ paused: undefined })
+        await call.resume()
     }
 
     quiet = () => {
