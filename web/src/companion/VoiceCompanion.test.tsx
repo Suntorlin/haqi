@@ -291,7 +291,7 @@ describe('H01 open conversation', () => {
         api.askCompanion.mockResolvedValueOnce({ text: '我叫小哈。' }).mockRejectedValueOnce(new Error())
         toggle('连续对话')
         click('开始说话')
-        await screen.findByText(/本机对话模型暂时没有响应/)
+        await screen.findByText(/小哈暂时没回应/)
         expect(capture).toHaveBeenCalledTimes(2)
         expect(speak).toHaveBeenCalledOnce()
         expect(api.getSessions).not.toHaveBeenCalled()
