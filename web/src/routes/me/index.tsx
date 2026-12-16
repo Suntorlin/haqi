@@ -49,7 +49,7 @@ export default function MePage() {
 
     if (isMobileLayout) {
         return (
-            <TabScreen tab="me" title={t('mobile.tab.me')} contentWidth>
+            <TabScreen tab="me" title={t('mobile.tab.me')} bare contentWidth>
                 {list}
             </TabScreen>
         )

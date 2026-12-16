@@ -1274,7 +1274,6 @@ export default {
   'mobile.feed.thinking': 'Thinking',
   'mobile.feed.empty': 'No chats yet',
   'mobile.feed.loading': 'Loading…',
-  'mobile.feed.onlineCount': '{n} online · {total} chats',
   'mobile.list.switchToProjects': 'Group by project',
   'mobile.list.switchToRecent': 'Sort by recent',
   'mobile.chat.info': 'Session info',

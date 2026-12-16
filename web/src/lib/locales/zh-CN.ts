@@ -1264,7 +1264,6 @@ export default {
   'mobile.feed.thinking': '正在思考',
   'mobile.feed.empty': '还没有会话',
   'mobile.feed.loading': '加载中…',
-  'mobile.feed.onlineCount': '{n} 个在线 · 共 {total} 个会话',
   'mobile.list.switchToProjects': '按项目分组',
   'mobile.list.switchToRecent': '按最近排序',
   'mobile.chat.info': '会话信息',

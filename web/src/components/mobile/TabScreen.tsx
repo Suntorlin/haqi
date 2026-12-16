@@ -18,6 +18,8 @@ export function TabScreen(props: {
     tab: MobileTab
     title: ReactNode
     subtitle?: ReactNode
+    /** Title only, centred on the actions: no subtitle line at all. */
+    bare?: boolean
     actions?: ReactNode
     /** Align the header with a `max-w-content` body instead of the list width. */
     contentWidth?: boolean
@@ -47,6 +49,7 @@ export function TabScreen(props: {
                 <MobilePageHeader
                     title={props.title}
                     subtitle={props.subtitle}
+                    bare={props.bare}
                     actions={props.actions}
                     contentWidth={props.contentWidth}
                 />

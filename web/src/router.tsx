@@ -502,7 +502,6 @@ function SessionsPage() {
         })
     }, [navigate])
 
-    const onlineCount = sessions.filter((session) => session.active).length
     const pendingSessionsCount = sessions.filter((session) => session.active && session.pendingRequestsCount > 0).length
     const toggleListMode = () => {
         const next: MobileSessionListMode = mobileListMode === 'recent' ? 'projects' : 'recent'
@@ -651,7 +650,7 @@ function SessionsPage() {
                         tab="sessions"
                         sessionsBadge={pendingSessionsCount}
                         title={t('mobile.tab.sessions')}
-                        subtitle={t('mobile.feed.onlineCount', { n: onlineCount, total: sessions.length })}
+                        bare
                         actions={listActions}
                         banner={listError}
                         scroll={false}
@@ -678,7 +677,7 @@ function SessionsPage() {
                     <>
                         <MobilePageHeader
                             title={t('mobile.tab.sessions')}
-                            subtitle={t('mobile.feed.onlineCount', { n: onlineCount, total: sessions.length })}
+                            bare
                             actions={listActions}
                         />
                         {listError}

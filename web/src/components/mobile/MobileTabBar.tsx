@@ -277,6 +277,8 @@ export function MobilePageHeader(props: {
     contentWidth?: boolean
     /** Fill the width, left-aligned: a header whose width changes keeps its title in place (split head). */
     fill?: boolean
+    /** Title only: no subtitle line (not even the empty one); the title is centred on the actions. */
+    bare?: boolean
 }) {
     return (
         // touch-none (B5): a drag that starts on the header does not pan the page in iOS Safari.
@@ -286,7 +288,7 @@ export function MobilePageHeader(props: {
                 <div className="min-w-0 flex-1">
                     <FitLine text={props.title} className={PAGE_TITLE_CLASS} />
                     {/* No subtitle: an empty line keeps the title where it sits on the other top-level pages. */}
-                    {props.subtitle ? (
+                    {props.bare ? null : props.subtitle ? (
                         <p className={cn(PAGE_SUBTITLE_CLASS, 'break-words')}>{props.subtitle}</p>
                     ) : (
                         <p aria-hidden="true" className={PAGE_SUBTITLE_CLASS}>{'\u00a0'}</p>
