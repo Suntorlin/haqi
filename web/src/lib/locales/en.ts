@@ -118,7 +118,7 @@ export default {
   'companion.outcome.unknown': 'Result unknown',
   'companion.outcome.blocked': 'No action taken',
   'companion.outcome.failed': 'Read failed',
-  'companion.noModel': 'The local model did not respond. Try again or check your work status.',
+  'companion.noModel': "Xiaoha isn't responding. Try again.",
   'companion.open': 'Ask Xiaoha by voice',
   'companion.name': 'Xiaoha',
   'companion.face.idle': 'Ready',

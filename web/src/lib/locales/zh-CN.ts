@@ -118,7 +118,7 @@ export default {
   'companion.outcome.unknown': '结果未知',
   'companion.outcome.blocked': '未执行',
   'companion.outcome.failed': '读取失败',
-  'companion.noModel': '本机对话模型暂时没有响应，请再试一次。工作进度仍可查询。',
+  'companion.noModel': '小哈暂时没回应，再试一次。',
   'companion.open': '语音问小哈',
   'companion.name': '小哈',
   'companion.face.idle': '等你开口',
