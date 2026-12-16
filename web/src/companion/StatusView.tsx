@@ -10,7 +10,7 @@ import type { Mood } from './wellbeing'
  * 数据 → 画面的映射在 backside.ts（纯函数）；这里只画。几何参数照抄设计稿 index.html。
  */
 
-const BG = '#070C0D', INK = '#E6F0EE', I2 = '#8A9C99', I3 = '#46534F'
+const BG = '#070C0D', INK = '#E6F0EE', I2 = '#8A9C99', I3 = '#46534F', T2 = '#6E7D7A'
 const CY = '#62E6D3', AM = '#F4B03E', OFF = 'rgba(230,240,238,.07)', PAST = 'rgba(230,240,238,.16)'
 const INTRO_MS = 4200
 
@@ -35,8 +35,9 @@ const css = `
 @keyframes xb-blink { 0%,92%,100% { transform:scaleY(1) } 95% { transform:scaleY(.15) } }
 .xb-log { display:grid; gap:16px; }
 .xb-ev { display:grid; grid-template-columns:22px 40px 1fr; gap:10px; align-items:center; font-size:14px; line-height:1.4; }
-.xb-ev .t { color:${I3}; font-size:12px; font-variant-numeric:tabular-nums; }
+.xb-ev .t { color:${T2}; font-size:12px; font-variant-numeric:tabular-nums; }
 .xb-ev svg { width:18px; height:18px; }
+.xb-clear { display:flex; align-items:center; height:44px; margin-top:32px; font-size:14px; color:${T2}; }
 .xb-tip { position:absolute; right:0; top:44px; z-index:2; max-width:280px; padding:8px 12px; border-radius:12px; font-size:13px; line-height:1.4;
   background:#0F1719; box-shadow:inset 0 0 0 1px rgba(230,240,238,.09); }
 @media (prefers-reduced-motion: reduce) {
@@ -273,6 +274,11 @@ export function StatusView({ log, live, back }: {
                     )
                 })}
             </div>
+
+            {/* The privacy switch for the mood records: same confirm as before. */}
+            <button type="button" className="xb-clear fade" style={anim(2.6 + Math.min(model.events.length, 9) * 0.1)} onClick={() => { if (confirm(t('companion.stats.clearConfirm'))) log.clear() }}>
+                {t('companion.stats.clear')}
+            </button>
         </div>
     )
 }

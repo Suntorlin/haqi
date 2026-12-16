@@ -46,6 +46,8 @@ export default {
   'companion.stats.status.timed_out': "超时",
   'companion.stats.status.failed': "失败",
   'companion.stats.status.cancelled': "取消",
+  'companion.stats.clear': "清空记录",
+  'companion.stats.clearConfirm': "清空这台设备上小哈的全部记录？",
   'companion.stats.allGood': "一切正常",
   'companion.stats.issues': "有 {n} 项要留意",
   'companion.brainOff': '大脑房间没开。请检查预览服务的 Gemini 密钥和大脑员工设置。',
