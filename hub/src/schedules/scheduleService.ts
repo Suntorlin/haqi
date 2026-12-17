@@ -314,7 +314,7 @@ export class ScheduleService {
             parts.push(`（补跑：原定 ${formatTime(scheduledFor, schedule.timezone)}，现在 ${formatTime(now, schedule.timezone)}）`)
         }
         if (employee) {
-            parts.push(`这次运行以数字员工「${employee.name}」的身份进行。重要进展、决策和结论用 employee_log 工具写进运行日志（这是这次运行的交付渠道），不要往员工的主会话发消息。`)
+            parts.push(`这次运行以数字员工「${employee.name}」的身份进行。重要进展、决策和结论用 log 工具写进运行日志（这是这次运行的交付渠道），不要往员工的主会话发消息。`)
         }
         if (schedule.promptFile) {
             parts.push(`读取并执行这个文件里的任务说明（每次运行都重新读，不要凭记忆）：${schedule.promptFile}`)

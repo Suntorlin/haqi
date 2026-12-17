@@ -101,7 +101,7 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
         return run(c, async () => ({ employee: await ctx.employees.create(c.get('namespace'), parsed.data) }))
     })
 
-    /** The employee a session acts as, plus its state package; the employee_whoami tool. */
+    /** The employee a session acts as, plus its state package; the employee part of the whoami tool. */
     app.get('/employees/whoami', (c) => {
         const ctx = withEmployees(c)
         if (ctx instanceof Response) return ctx
@@ -116,7 +116,7 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
         })
     })
 
-    /** The employee_spawn tool: the main session sends a clone off on one job. */
+    /** The spawn tool: the main session sends a clone off on one job. */
     app.post('/employees/clones', async (c) => {
         const ctx = withEmployees(c)
         if (ctx instanceof Response) return ctx
@@ -130,7 +130,7 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
         })
     })
 
-    /** The employee_sessions tool: every session of the caller's employee, with role, job and result. */
+    /** Kept for the web and old clients (the protocol find tool replaced employee_sessions): every session of the caller's employee, with role, job and result. */
     app.get('/employees/sessions', (c) => {
         const ctx = withEmployees(c)
         if (ctx instanceof Response) return ctx
@@ -143,7 +143,7 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
         })
     })
 
-    /** The employee_send tool: one session of an employee messages another through the work group. */
+    /** Kept for old clients (the protocol send tool replaced employee_send): one session of an employee messages another through the work group. */
     app.post('/employees/send', async (c) => {
         const ctx = withEmployees(c)
         if (ctx instanceof Response) return ctx
@@ -163,7 +163,7 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
         return run(c, async () => await ctx.employees.noteCompaction(c.get('namespace'), sessionId, { phase, trigger, summary }))
     })
 
-    /** One run-log line from an employee session; the employee_log tool. */
+    /** One run-log line from an employee session; the log tool. */
     app.post('/employees/log', async (c) => {
         const ctx = withEmployees(c)
         if (ctx instanceof Response) return ctx

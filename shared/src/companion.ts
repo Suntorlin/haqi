@@ -1,9 +1,13 @@
+import { HAQI_FIND_KINDS } from './haqiProtocol'
+
 /** Public view of one turn. No backend URL, role, tool payload, session transcript or auth is model input. */
 export const companionTitles = {
     attention: '工作台 · 需要你',
-    sessions: '会话', tasks: '任务', people: '数字员工', schedules: '定时任务',
-    groups: '群聊', machines: '在线机器', memory: '记忆', files: '文件与代码', reviews: '代码复核',
-    queue: '队列与用量', gallery: '作品与报告', accounts: '账号与凭据', settings: '设置与权限',
+    // The areas that HAQI protocol find also lists take their words from the protocol registry: 小哈 and the agents say the same thing.
+    sessions: HAQI_FIND_KINDS.session.title, tasks: HAQI_FIND_KINDS.task.title, people: HAQI_FIND_KINDS.employee.title,
+    schedules: HAQI_FIND_KINDS.schedule.title, groups: HAQI_FIND_KINDS.group.title, machines: HAQI_FIND_KINDS.machine.title,
+    memory: '记忆', files: '文件与代码', reviews: '代码复核',
+    queue: '队列与用量', gallery: HAQI_FIND_KINDS.report.title, accounts: '账号与凭据', settings: '设置与权限',
     voice: '语音与对话', device: '机器人'
 } as const
 export type CompanionArea = keyof typeof companionTitles

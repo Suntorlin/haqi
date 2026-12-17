@@ -453,8 +453,8 @@ export class EmployeeService {
     /** What a clone is told after the state package: it is a clone, its one job, where the result goes, the rules. */
     private cloneBrief(employee: StoredEmployee, text: string, spawnedBy: string | null): string {
         const replyTo = spawnedBy
-            ? `做完用 employee_send 把结果发给派活的会话（to = ${spawnedBy}）。`
-            : '派活的是用户：结果写进 employee_log 的 done，用户在网页上看。'
+            ? `做完用 send 把结果发给派活的会话（to=session/${spawnedBy}，kind=result）。`
+            : '派活的是用户：结果写进 log 的 done，用户在网页上看。'
         return [
             '[HAQI 分身任务]',
             `你是「${employee.name}」的分身，不是总管。总管是主会话${employee.mainSessionId ? ` ${employee.mainSessionId}` : '（现在没有在线的主会话）'}。`,
@@ -463,9 +463,9 @@ export class EmployeeService {
             text,
             '',
             '规则：',
-            '1. 只做这一件事。开始用 employee_log 记 goal，做完记 done，写清结果。',
+            '1. 只做这一件事。开始用 log 记 goal，做完记 done，写清结果。',
             `2. ${replyTo}`,
-            '3. 要别的分身或总管配合：employee_sessions 看谁在线，employee_send 发消息。',
+            '3. 要别的分身或总管配合：find（kind=session）看谁在线，send 发消息。',
             '4. 你不能再开分身。活太大，用 task_escalate 拆成任务。',
             '5. 不要直接改 SOUL.md、AGENTS.md、MEMORY.md。值得长期记住的经验用 memory_propose 提交，由 HAQI 统一写进 MEMORY.md。'
         ].join('\n')
@@ -477,7 +477,7 @@ export class EmployeeService {
             '[HAQI 分身新任务]',
             text,
             '',
-            spawnedBy ? `做完用 employee_send 把结果发给派活的会话（to = ${spawnedBy}）。` : '做完用 employee_log 记 done，写清结果。'
+            spawnedBy ? `做完用 send 把结果发给派活的会话（to=session/${spawnedBy}，kind=result）。` : '做完用 log 记 done，写清结果。'
         ].join('\n')
     }
 
@@ -537,7 +537,7 @@ export class EmployeeService {
         if (!body) throw new EmployeeError('消息是空的', 400)
         let targets: string[]
         if (to === 'main') {
-            if (employee.mainSessionId === fromSessionId) throw new EmployeeError('你就是总管。给分身发消息要写分身的会话 id（employee_sessions 里有）', 400)
+            if (employee.mainSessionId === fromSessionId) throw new EmployeeError('你就是总管。给分身发消息要写分身的会话 id（find kind=session 里有）', 400)
             targets = [(await this.wake(namespace, employee.id, { source: 'employee-send' })).sessionId]
         } else if (to === 'all') {
             targets = this.sessions(namespace, employee.id)
@@ -547,7 +547,7 @@ export class EmployeeService {
         } else {
             const matches = this.sessions(namespace, employee.id).filter((view) => view.sessionId === to || (to.length >= 8 && view.sessionId.startsWith(to)))
             if (matches.length !== 1) {
-                throw new EmployeeError(matches.length === 0 ? `「${to}」不是你的会话。用 employee_sessions 看列表` : `「${to}」对上了 ${matches.length} 个会话，写完整 id`, 404)
+                throw new EmployeeError(matches.length === 0 ? `「${to}」不是你的会话。用 find（kind=session）看列表` : `「${to}」对上了 ${matches.length} 个会话，写完整 id`, 404)
             }
             if (matches[0]!.sessionId === fromSessionId) throw new EmployeeError('不能发给自己', 400)
             targets = [matches[0]!.sessionId]
@@ -560,7 +560,7 @@ export class EmployeeService {
             kind: 'command',
             fromSessionId,
             targetSessionIds: targets,
-            text: `[${from}（${fromSessionId}）发来] ${body}\n（要回复就用 employee_send 发回 to = ${fromSessionId}）`
+            text: `[${from}（${fromSessionId}）发来] ${body}\n（要回复就用 send 发回 to=session/${fromSessionId}）`
         })
         await this.appendRunLog(namespace, employee, fromSessionId, 'note',
             `发给 ${targets.map((id) => this.describeSession(namespace, employee, id)).join('、')}：${excerpt(body, 200)}`)
@@ -635,7 +635,7 @@ export class EmployeeService {
         const clones = this.store.employees.sessions(namespace, employee.id, 100)
             .filter((row) => row.role === 'clone' && this.host.session(namespace, row.sessionId)?.active)
         if (clones.length > 0) {
-            lines.push('正在运行的分身（用 employee_send 联系，employee_sessions 看详情）：')
+            lines.push('正在运行的分身（用 send 联系，find kind=session 看详情）：')
             for (const row of clones) lines.push(`- ${row.title}（${row.sessionId}）：${excerpt(row.task, 120)}`)
         }
         const logs = await this.recentRunLogExcerpts(namespace, employee, 2)
@@ -766,7 +766,7 @@ export class EmployeeService {
             }
             changed = true
         } else if (kind === 'memory_drop') {
-            if (!isMain) throw new EmployeeError('只有主会话能删员工记忆。要删哪条，用 employee_send 告诉主会话。', 403)
+            if (!isMain) throw new EmployeeError('只有主会话能删员工记忆。要删哪条，用 send 告诉主会话（to=parent）。', 403)
             message = this.dropCuratedMemory(namespace, employee, flat, ref)
             changed = true
         } else if (kind === 'inbox_done') {
@@ -824,7 +824,7 @@ export class EmployeeService {
         const target = /^[0-9a-f-]{6,36}$/.test(needle)
             ? current.find((memory) => memory.id.startsWith(needle))
             : current.find((memory) => memory.text.includes(text)) ?? current.find((memory) => text.includes(memory.text))
-        if (!target) throw new EmployeeError('没找到这条员工记忆。text 填记忆 id 前 8 位（employee_whoami 里能看到）。', 404)
+        if (!target) throw new EmployeeError('没找到这条员工记忆。text 填记忆 id 前 8 位（whoami 里能看到）。', 404)
         const reason = ref ? `主会话删除：${ref}` : '主会话整理时删除'
         this.store.memories.update(target.id, namespace, { status: 'archived', reason })
         this.store.memories.addEvent({
@@ -856,11 +856,11 @@ export class EmployeeService {
         if (inbox.length === 0 && !(whenFull && issues.length >= MAX_OPEN_ISSUES)) return null
         return [
             '[HAQI 整理记忆]',
-            `收件箱有 ${inbox.length} 条，遗留问题 ${issues.length}/${MAX_OPEN_ISSUES} 条。先看 employee_whoami 里的清单，然后：`,
-            '1. 已解决或过时的遗留问题：employee_log issue_close，text 填问题 id 前 8 位。',
+            `收件箱有 ${inbox.length} 条，遗留问题 ${issues.length}/${MAX_OPEN_ISSUES} 条。先看 whoami 里的清单，然后：`,
+            '1. 已解决或过时的遗留问题：log issue_close，text 填问题 id 前 8 位。',
             '2. 收件箱里值得留的：问题用 issue_open，经验或事实用 memory_add（ref 可填 principle / experience / fact）。重复的合并成一条。',
             `3. 满了（问题 ${MAX_OPEN_ISSUES} 条、记忆 ${MAX_EMPLOYEE_MEMORIES} 条或 ${EMPLOYEE_MEMORY_MAX_CHARS} 字）就先删旧的：memory_drop / issue_close。`,
-            '4. 处理完：employee_log inbox_done，text 填处理过的收件箱 id 前 8 位，用逗号隔开。',
+            '4. 处理完：log inbox_done，text 填处理过的收件箱 id 前 8 位，用逗号隔开。',
             '只整理，不做别的事。'
         ].join('\n')
     }

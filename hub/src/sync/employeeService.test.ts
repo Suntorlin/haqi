@@ -445,7 +445,7 @@ describe('EmployeeService', () => {
         expect(clone.outcome).toBe('created')
         expect(h.roles).toEqual(['main', 'clone'])
         expect(h.spawnInputs[1]!.text).toContain('[HAQI 分身任务]')
-        expect(h.spawnInputs[1]!.text).toContain(`to = ${main.sessionId}`)
+        expect(h.spawnInputs[1]!.text).toContain(`to=session/${main.sessionId}`)
         expect(h.store.employees.session(clone.sessionId, 'default')).toMatchObject({ role: 'clone', spawnedBy: main.sessionId })
         expect([...h.groupMembers].sort()).toEqual([main.sessionId, clone.sessionId].sort())
         expect(h.groupPosts.some((post) => post.line.kind === 'system' && post.line.text.includes('总管 开了分身'))).toBe(true)
