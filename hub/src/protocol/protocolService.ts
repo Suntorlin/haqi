@@ -392,7 +392,7 @@ export class ProtocolService {
                 const byRun = (status: string) => runs.filter((run) => run.status === status).length
                 return [
                     `Last 7 days. Tasks: ${tasks.length} changed · ${byStatus('done')} done · ${byStatus('abandoned')} abandoned · ${byStatus('active') + byStatus('guiding')} open.`,
-                    `Scheduled runs: ${runs.length} · ${byRun('success')} success · ${byRun('failed')} failed · ${byRun('skipped')} skipped.`
+                    `Scheduled runs: ${runs.length} · ${byRun('done')} done · ${byRun('failed')} failed · ${byRun('skipped')} skipped · ${byRun('running') + byRun('waiting')} still open.`
                 ].join('\n')
             }
         }

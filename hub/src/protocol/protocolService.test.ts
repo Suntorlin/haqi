@@ -270,6 +270,18 @@ describe('ProtocolService look', () => {
         expect(service.find('ns', 'plain1', 'session')).toContain('session/plain1 (you)')
     })
 
+    it('counts scheduled runs by the status names the schedule store writes', async () => {
+        const { host } = fakeHost({
+            sessions: [session('brain1', { employeeId: 'xh' })],
+            employees: [{ id: 'xh', name: '小哈', mainSessionId: 'brain1' }],
+            brain: 'xh'
+        })
+        host.schedules = () => [{ id: 's1', name: 'daily', enabled: true, nextRunAt: null, timezone: 'UTC', employeeId: null, spec: {} }]
+        host.scheduleRuns = () => ['done', 'done', 'failed', 'running'].map((status) => ({ status, startedAt: host.now(), summary: null }))
+        const text = await new ProtocolService(host).stats('ns', 'brain1', 'health')
+        expect(text).toContain('Scheduled runs: 4 · 2 done · 1 failed · 0 skipped · 1 still open.')
+    })
+
     it('refuses stats outside 小哈 and employee main sessions', async () => {
         const { host } = fakeHost({ sessions: [session('plain1')] })
         expect((await refused(() => new ProtocolService(host).stats('ns', 'plain1', 'load'))).body.code).toBe('forbidden')
