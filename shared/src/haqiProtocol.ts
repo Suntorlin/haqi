@@ -212,12 +212,15 @@ export function isHaqiErrorBody(value: unknown): value is HaqiErrorBody {
  */
 export function haqiServerInstructions(): string {
     const domains = Object.entries(HAQI_DOMAINS).map(([key, domain]) => {
-        const names = HAQI_CAPABILITIES.filter((capability) => capability.domain === key).map((capability) => capability.name)
+        const names = HAQI_CAPABILITIES.filter((capability) => capability.domain === key)
+            .map((capability) => capability.audience === 'all' ? capability.name : `${capability.name}*`)
         return `- ${domain.title} (${key}): ${names.join(', ')}. ${domain.summary}.`
     })
     return [
         'HAQI tools. Each tool is in one of these groups:',
         ...domains,
+        'A tool with * is only for some roles or some work. For example, stats is only for 小哈 and the main session of an employee.',
+        'You see only the tools of your role. whoami lists them.',
         '',
         'Common steps:',
         '1. To know your role, your employee, your group and the tools you can use, call whoami.',
