@@ -945,12 +945,8 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
         });
     };
 
-    const allowedTools = Array.from(new Set(
-        happyServer.toolNames.flatMap((toolName) => [
-            `mcp__haqi__${toolName}`,
-            `mcp__hapi__${toolName}`
-        ])
-    ));
+    // One MCP server, registered once as "haqi" (HAQI protocol v1). The old "hapi" alias doubled every tool name.
+    const allowedTools = happyServer.toolNames.map((toolName) => `mcp__haqi__${toolName}`);
 
     let loopError: unknown = null;
     let loopFailed = false;
@@ -971,10 +967,6 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
             },
             mcpServers: {
                 'haqi': {
-                    type: 'http' as const,
-                    url: happyServer.url,
-                },
-                'hapi': {
                     type: 'http' as const,
                     url: happyServer.url,
                 }

@@ -55,10 +55,6 @@ export async function buildHapiMcpBridge(client: ApiSessionClient): Promise<Hapi
             haqi: {
                 command: bridgeCommand.command,
                 args: bridgeCommand.args
-            },
-            hapi: {
-                command: bridgeCommand.command,
-                args: bridgeCommand.args
             }
         }
     };

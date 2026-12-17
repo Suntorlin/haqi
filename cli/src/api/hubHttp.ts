@@ -8,6 +8,13 @@ import { getAuthToken } from "@/api/auth";
 
 type JsonObject = Record<string, unknown>;
 
+/** A refused HAQI protocol call: what went wrong, its code, and what the agent can do next. */
+export class HubProtocolError extends Error {
+    constructor(message: string, readonly code: string, readonly next: string, readonly status: number) {
+        super(message);
+    }
+}
+
 let cachedWebToken: { token: string; expiresAt: number } | null = null;
 
 export function resolveHubUrl(path: string): string {
@@ -78,6 +85,10 @@ export async function requestHubJson(path: string, init?: RequestInit): Promise<
         const message = typeof payload?.error === "string"
             ? payload.error
             : `Request failed (${response.status})`;
+        // A HAQI protocol refusal carries a code and the next step; keep both for the agent.
+        if (typeof payload?.code === "string" && typeof payload?.next === "string") {
+            throw new HubProtocolError(message, payload.code, payload.next, response.status);
+        }
         throw new Error(message);
     }
 

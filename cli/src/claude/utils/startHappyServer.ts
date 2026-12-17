@@ -16,57 +16,13 @@ import { ApiSessionClient } from "@/api/apiSession";
 import { randomUUID } from "node:crypto";
 import { isLowSignalTitle, normalizeTitleCandidate } from "@/utils/titlePolicy";
 import { configuration } from "@/configuration";
-import { requestHubJson } from "@/api/hubHttp";
+import { HubProtocolError, requestHubJson } from "@/api/hubHttp";
+import { HAQI_TOOL_NAMES, haqiCapability, haqiServerInstructions } from "@hapi/protocol/haqiProtocol";
 import { localMediaLinks, replaceMarkdownSection } from "@/mcp/reportMarkdown";
 import { checkAiTone, formatAiToneNotice } from "@/agent/utils/aiTone";
 import { isWritingRulesEnabled } from "@/agent/utils/haqiAgentInstructions";
-import {
-    changeTitleInputSchema,
-    scheduledRunDoneInputSchema,
-    scheduleCreateInputSchema,
-    scheduleListInputSchema,
-    scheduleUpdateInputSchema,
-    SCHEDULE_TOOL_DESCRIPTIONS,
-    MEMORY_PROPOSE_DESCRIPTION,
-    MEMORY_SEARCH_DESCRIPTION,
-    memoryProposeInputSchema,
-    memorySearchInputSchema,
-    EMPLOYEE_WHOAMI_DESCRIPTION,
-    EMPLOYEE_LOG_DESCRIPTION,
-    employeeWhoamiInputSchema,
-    employeeLogInputSchema,
-    EMPLOYEE_SPAWN_DESCRIPTION,
-    EMPLOYEE_SESSIONS_DESCRIPTION,
-    EMPLOYEE_SEND_DESCRIPTION,
-    employeeSpawnInputSchema,
-    employeeSessionsInputSchema,
-    employeeSendInputSchema,
-    reportAddAssetInputSchema,
-    reportCreateInputSchema,
-    handoffFoldersInputSchema,
-    HANDOFF_FOLDERS_DESCRIPTION,
-    REPORT_ADD_ASSET_DESCRIPTION,
-    REPORT_CREATE_DESCRIPTION,
-    reportKitWarning,
-    reportLayoutHints,
-    reportCreateShareInputSchema,
-    reportGetInputSchema,
-    reportListInputSchema,
-    reportUpdateInputSchema,
-    reviewLoopWorkerSubmitInputSchema,
-    taskDraftSubmitInputSchema,
-    taskEscalateInputSchema,
-    TASK_ESCALATE_DESCRIPTION,
-    taskPlanSubmitInputSchema,
-    subtaskDoneInputSchema,
-    taskDecisionAskInputSchema,
-    taskDecisionAnswerInputSchema,
-    taskIntegratedInputSchema,
-    taskReviewSubmitInputSchema,
-    TASK_RUN_TOOL_DESCRIPTIONS,
-    TASK_DRAFT_SUBMIT_DESCRIPTION,
-    reviewLoopReviewerSubmitInputSchema
-} from "@/mcp/hapiMcpTools";
+import { HAQI_TOOL_TEXT, reportKitWarning, reportLayoutHints } from "@/mcp/hapiMcpTools";
+import type { RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 type JsonObject = Record<string, unknown>;
 
@@ -163,15 +119,20 @@ export async function startHappyServer(client: ApiSessionClient) {
         ? { folder: handoff.folder, summary: handoff.summary, shortTitle: handoff.short_title }
         : undefined;
 
+    // A refused HAQI protocol call carries its code and the next step; the agent reads both.
     const buildToolError = (label: string, error: unknown) => ({
         content: [
             {
                 type: "text" as const,
-                text: `${label}: ${error instanceof Error ? error.message : String(error)}`
+                text: error instanceof HubProtocolError
+                    ? `${label}: ${error.message}\nCode: ${error.code}\nNext: ${error.next}`
+                    : `${label}: ${error instanceof Error ? error.message : String(error)}`
             }
         ],
         isError: true
     });
+
+    const textResult = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: false });
 
     // Handler that sends title updates via the client
     const handler = async (title: string, shortTitle?: string) => {
@@ -218,16 +179,61 @@ export async function startHappyServer(client: ApiSessionClient) {
     // Create the MCP server
     //
 
+    // The instructions go into the agent's system prompt when it connects, also when the tool schemas load later.
     const mcp = new McpServer({
-        name: "HAPI MCP",
+        name: "HAQI MCP",
         version: "1.0.0",
-    });
+    }, { instructions: haqiServerInstructions() });
 
-    mcp.registerTool<any, any>('change_title', {
-        description: 'Change the title of the current chat session',
-        title: 'Change Chat Title',
-        inputSchema: changeTitleInputSchema,
-    }, async (args: { title: string; short_title?: string }) => {
+    type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError: boolean };
+    const registered = new Map<string, RegisteredTool>();
+
+    /**
+     * A write that 小哈 must not do on a voice request. The hub decides (it reads the session's own messages), so a
+     * prompt cannot talk the session past it. An older hub without the protocol routes lets the call through.
+     */
+    const confirmed = async (name: string): Promise<ToolResult | null> => {
+        try {
+            await requestHubJson('/api/protocol/guard', { method: 'POST', body: JSON.stringify({ sessionId: client.sessionId, tool: name }) });
+            return null;
+        } catch (error) {
+            return error instanceof HubProtocolError ? buildToolError(`${name} not done`, error) : null;
+        }
+    };
+
+    /** Registers one tool of the HAQI protocol registry: the title and the audience from the registry, the text here. */
+    const tool = <A,>(name: string, handler: (args: A) => Promise<ToolResult>) => {
+        const capability = haqiCapability(name);
+        const text = HAQI_TOOL_TEXT[name];
+        if (!capability || !text) throw new Error(`HAQI tool ${name} is not in the protocol registry`);
+        const run = capability.risk === 'confirm'
+            ? async (args: A) => (await confirmed(name)) ?? await handler(args)
+            : handler;
+        registered.set(name, mcp.registerTool<any, any>(name, { title: capability.title, description: text.description, inputSchema: text.inputSchema }, run as any));
+    };
+
+    /**
+     * Shows only the tools of this session's role. It runs when the agent lists the tools (it connects after the first
+     * message, when the hub knows the session's task or schedule). When the hub cannot tell, every tool stays.
+     */
+    const applyRole = async (): Promise<void> => {
+        let allowed: Set<string> | null = null;
+        try {
+            const payload = await requestHubJson(`/api/protocol/whoami?brief=1&sessionId=${encodeURIComponent(client.sessionId)}`, { signal: AbortSignal.timeout(3000) });
+            if (Array.isArray(payload.tools)) allowed = new Set(payload.tools.map(String));
+        } catch (error) {
+            logger.debug('[hapiMCP] role unknown, keeping every tool', error);
+        }
+        for (const [name, registeredTool] of registered) {
+            const show = !allowed || allowed.has(name);
+            if (show !== registeredTool.enabled) {
+                if (show) registeredTool.enable();
+                else registeredTool.disable();
+            }
+        }
+    };
+
+    tool('change_title', async (args: { title: string; short_title?: string }) => {
         const response = await handler(args.title, args.short_title);
         logger.debug('[hapiMCP] Response:', response);
         
@@ -257,11 +263,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('report_create', {
-        description: REPORT_CREATE_DESCRIPTION,
-        title: 'Create Report',
-        inputSchema: reportCreateInputSchema
-    }, async (args: {
+    tool('report_create', async (args: {
         session_id?: string
         task_id?: string
         title?: string
@@ -304,11 +306,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('memory_propose', {
-        description: MEMORY_PROPOSE_DESCRIPTION,
-        title: 'Propose Memory',
-        inputSchema: memoryProposeInputSchema
-    }, async (args: { text: string; said_by_user?: boolean }) => {
+    tool('memory_propose', async (args: { text: string; said_by_user?: boolean }) => {
         try {
             const payload = await requestHubJson('/api/memories/propose', {
                 method: 'POST',
@@ -322,11 +320,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('memory_search', {
-        description: MEMORY_SEARCH_DESCRIPTION,
-        title: 'Search Memory',
-        inputSchema: memorySearchInputSchema
-    }, async (args: { query: string; limit?: number; tag?: string }) => {
+    tool('memory_search', async (args: { query: string; limit?: number; tag?: string }) => {
         try {
             // The session id scopes the search: an employee session sees the shared pool plus its own memories only.
             const query = new URLSearchParams({ q: args.query, limit: String(args.limit ?? 8), sessionId: client.sessionId });
@@ -340,99 +334,108 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('employee_whoami', {
-        description: EMPLOYEE_WHOAMI_DESCRIPTION,
-        title: 'Employee Identity',
-        inputSchema: employeeWhoamiInputSchema
-    }, async () => {
+    tool('whoami', async () => {
         try {
-            const payload = await requestHubJson(`/api/employees/whoami?sessionId=${encodeURIComponent(client.sessionId)}`);
-            return { content: [{ type: 'text' as const, text: summarizeJson(payload) }], isError: false };
+            const payload = await requestHubJson(`/api/protocol/whoami?sessionId=${encodeURIComponent(client.sessionId)}`);
+            return textResult(typeof payload.text === 'string' ? payload.text : summarizeJson(payload));
         } catch (error) {
-            return buildToolError('Failed to resolve employee identity', error);
+            return buildToolError('Failed to resolve who you are', error);
         }
     });
 
-    mcp.registerTool<any, any>('employee_log', {
-        description: EMPLOYEE_LOG_DESCRIPTION,
-        title: 'Employee Run Log',
-        inputSchema: employeeLogInputSchema
-    }, async (args: { kind: string; text: string; ref?: string }) => {
+    tool('log', async (args: { kind: string; text: string; ref?: string }) => {
         try {
             const payload = await requestHubJson('/api/employees/log', {
                 method: 'POST',
                 body: JSON.stringify({ sessionId: client.sessionId, kind: args.kind, text: args.text, ref: args.ref })
             });
-            const message = typeof payload.message === 'string' ? payload.message : 'Logged.';
-            return { content: [{ type: 'text' as const, text: message }], isError: false };
+            return textResult(typeof payload.message === 'string' ? payload.message : 'Logged.');
         } catch (error) {
-            return buildToolError('Failed to write employee log', error);
+            return buildToolError('Failed to write the work log', error);
         }
     });
 
-    mcp.registerTool<any, any>('employee_spawn', {
-        description: EMPLOYEE_SPAWN_DESCRIPTION,
-        title: 'Start a Clone',
-        inputSchema: employeeSpawnInputSchema
-    }, async (args: { task: string; title?: string; key?: string }) => {
+    tool('find', async (args: { kind: string; query?: string; limit?: number }) => {
+        try {
+            const query = new URLSearchParams({ sessionId: client.sessionId, kind: args.kind });
+            if (args.query) query.set('query', args.query);
+            if (args.limit) query.set('limit', String(args.limit));
+            const payload = await requestHubJson(`/api/protocol/find?${query.toString()}`);
+            return textResult(String(payload.text ?? ''));
+        } catch (error) {
+            return buildToolError(`Failed to find ${args.kind}`, error);
+        }
+    });
+
+    tool('get', async (args: { ref: string; turns?: number }) => {
+        try {
+            const query = new URLSearchParams({ sessionId: client.sessionId, ref: args.ref });
+            if (args.turns) query.set('turns', String(args.turns));
+            const payload = await requestHubJson(`/api/protocol/get?${query.toString()}`);
+            return textResult(String(payload.text ?? ''));
+        } catch (error) {
+            return buildToolError(`Failed to get ${args.ref}`, error);
+        }
+    });
+
+    tool('stats', async (args: { view: string }) => {
+        try {
+            const query = new URLSearchParams({ sessionId: client.sessionId, view: args.view });
+            const payload = await requestHubJson(`/api/protocol/stats?${query.toString()}`);
+            return textResult(String(payload.text ?? ''));
+        } catch (error) {
+            return buildToolError(`Failed to read ${args.view} stats`, error);
+        }
+    });
+
+    tool('send', async (args: { to: string; kind?: string; text: string; thread?: string; deadline_minutes?: number }) => {
+        try {
+            const payload = await requestHubJson('/api/protocol/send', {
+                method: 'POST',
+                body: JSON.stringify({ sessionId: client.sessionId, to: args.to, kind: args.kind ?? 'tell', text: args.text, thread: args.thread, deadline_minutes: args.deadline_minutes })
+            });
+            return textResult(`${String(payload.message ?? 'Sent.')}\nthread=${String(payload.thread ?? '')}`);
+        } catch (error) {
+            return buildToolError('Failed to send the message', error);
+        }
+    });
+
+    tool('spawn', async (args: { task: string; title?: string; key?: string }) => {
         try {
             const payload = await requestHubJson('/api/employees/clones', {
                 method: 'POST',
                 body: JSON.stringify({ sessionId: client.sessionId, text: args.task, title: args.title, key: args.key })
             });
             const summary = payload.outcome === 'sent'
-                ? `The live clone ${String(payload.sessionId)} got the job.`
-                : `Clone started: ${String(payload.sessionId)}. It reports back to you with employee_send; go on with your other work.`;
+                ? `The live clone session/${String(payload.sessionId)} got the job.`
+                : `Clone started: session/${String(payload.sessionId)}. It sends its result back to you with send; go on with your other work.`;
             return buildToolResult(payload, summary);
         } catch (error) {
             return buildToolError('Failed to start the clone', error);
         }
     });
 
-    mcp.registerTool<any, any>('employee_sessions', {
-        description: EMPLOYEE_SESSIONS_DESCRIPTION,
-        title: 'List My Sessions',
-        inputSchema: employeeSessionsInputSchema
-    }, async () => {
+    tool('ask_user', async (args: { task_id?: string; question: string; context?: string; options: Array<{ label: string; good?: string; cost?: string }>; recommended?: string }) => {
         try {
-            const payload = await requestHubJson(`/api/employees/sessions?sessionId=${encodeURIComponent(client.sessionId)}`);
-            const sessions = Array.isArray(payload.sessions) ? payload.sessions as JsonObject[] : [];
-            const lines = sessions.slice(0, 30).map((view) => {
-                const self = view.sessionId === client.sessionId ? ' (you)' : '';
-                const state = view.active ? (view.busy ? 'busy' : 'online') : 'offline';
-                const job = typeof view.task === 'string' ? ` · job: ${view.task.replace(/\s+/g, ' ').slice(0, 160)}` : '';
-                const result = typeof view.result === 'string' ? ` · result: ${view.result.replace(/\s+/g, ' ').slice(0, 200)}` : '';
-                return `- ${String(view.sessionId)}${self} · ${String(view.role)} · ${state} · ${String(view.title)}${job}${result}`;
-            });
-            return { content: [{ type: 'text' as const, text: lines.length > 0 ? lines.join('\n') : 'No sessions.' }], isError: false };
-        } catch (error) {
-            return buildToolError('Failed to list the sessions', error);
-        }
-    });
-
-    mcp.registerTool<any, any>('employee_send', {
-        description: EMPLOYEE_SEND_DESCRIPTION,
-        title: 'Message My Sessions',
-        inputSchema: employeeSendInputSchema
-    }, async (args: { to: string; text: string }) => {
-        try {
-            const payload = await requestHubJson('/api/employees/send', {
+            if (args.task_id) {
+                const payload = await requestHubJson(`/api/tasks/${encodeURIComponent(args.task_id)}/decisions`, {
+                    method: 'POST',
+                    body: JSON.stringify({ question: args.question, context: args.context, options: args.options, recommended: args.recommended, sessionId: client.sessionId })
+                });
+                return textResult(typeof payload.message === 'string' ? payload.message : 'Asked.');
+            }
+            const options = args.options.map((option) => [option.label, option.good && `+ ${option.good}`, option.cost && `- ${option.cost}`].filter(Boolean).join(' '));
+            await requestHubJson('/api/protocol/ask_user', {
                 method: 'POST',
-                body: JSON.stringify({ sessionId: client.sessionId, to: args.to, text: args.text })
+                body: JSON.stringify({ sessionId: client.sessionId, question: args.question, options, recommended: args.recommended })
             });
-            const failed = Array.isArray(payload.failed) ? payload.failed : [];
-            const message = typeof payload.message === 'string' ? payload.message : 'Sent.';
-            return { content: [{ type: 'text' as const, text: message }], isError: failed.length > 0 && !(Array.isArray(payload.delivered) && payload.delivered.length > 0) };
+            return textResult('The user got a notification. Now end your turn with the question and the options. The answer comes as the next user message.');
         } catch (error) {
-            return buildToolError('Failed to send the message', error);
+            return buildToolError('Failed to ask the user', error);
         }
     });
 
-    mcp.registerTool<any, any>('report_update', {
-        description: 'Update a report. To change one part, give section (its "## " heading) and markdown for that part only; do not send the whole report again. Local image paths in markdown are uploaded as in report_create. The result is a short line, not the report.',
-        title: 'Update Report',
-        inputSchema: reportUpdateInputSchema
-    }, async (args: {
+    tool('report_update', async (args: {
         report_id: string
         task_id?: string
         title?: string
@@ -469,11 +472,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('handoff_folders', {
-        description: HANDOFF_FOLDERS_DESCRIPTION,
-        title: 'Handoff Folders',
-        inputSchema: handoffFoldersInputSchema
-    }, async () => {
+    tool('handoff_folders', async () => {
         try {
             const payload = await requestHubJson(`/api/handoff/folders?sessionId=${encodeURIComponent(client.sessionId)}`);
             if (payload.enabled === false) {
@@ -489,45 +488,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('report_get', {
-        description: 'Get full report details by report_id',
-        title: 'Get Report',
-        inputSchema: reportGetInputSchema
-    }, async (args: { report_id: string }) => {
-        try {
-            const payload = await requestHubJson(`/api/reports/${encodeURIComponent(args.report_id)}`);
-            return buildToolResult(payload, `Report loaded: ${args.report_id}`);
-        } catch (error) {
-            return buildToolError(`Failed to load report ${args.report_id}`, error);
-        }
-    });
-
-    mcp.registerTool<any, any>('report_list', {
-        description: 'List reports in current namespace',
-        title: 'List Reports',
-        inputSchema: reportListInputSchema
-    }, async (args: { limit?: number; session_id?: string }) => {
-        try {
-            const query = new URLSearchParams();
-            if (typeof args.limit === 'number') {
-                query.set('limit', `${args.limit}`);
-            }
-            if (typeof args.session_id === 'string' && args.session_id.trim().length > 0) {
-                query.set('sessionId', args.session_id.trim());
-            }
-            const suffix = query.size > 0 ? `?${query.toString()}` : '';
-            const payload = await requestHubJson(`/api/reports${suffix}`);
-            return buildToolResult(payload, 'Reports loaded.');
-        } catch (error) {
-            return buildToolError('Failed to list reports', error);
-        }
-    });
-
-    mcp.registerTool<any, any>('report_add_asset', {
-        description: REPORT_ADD_ASSET_DESCRIPTION,
-        title: 'Add Report Asset',
-        inputSchema: reportAddAssetInputSchema
-    }, async (args: {
+    tool('report_add_asset', async (args: {
         report_id: string
         filename?: string
         mime_type?: string
@@ -555,11 +516,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('report_create_share', {
-        description: 'Create a public share link for a report. Public links use /share/r/<token> (for example <report-public-base-url>/share/r/FrG7h-uOFtuKw0Ay1S8NNWhuBB9uNgDq).',
-        title: 'Create Report Share',
-        inputSchema: reportCreateShareInputSchema
-    }, async (args: { report_id: string; expires_in_hours?: number; created_by?: string }) => {
+    tool('report_create_share', async (args: { report_id: string; expires_in_hours?: number; created_by?: string }) => {
         try {
             const payload = await requestHubJson(`/api/reports/${encodeURIComponent(args.report_id)}/shares`, {
                 method: 'POST',
@@ -579,11 +536,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('task_escalate', {
-        description: TASK_ESCALATE_DESCRIPTION,
-        title: 'Escalate Into a Task',
-        inputSchema: taskEscalateInputSchema
-    }, async (args: { text: string; files?: string[] }) => {
+    tool('task_escalate', async (args: { text: string; files?: string[] }) => {
         try {
             // The files are read here, on the session's machine, like report_create's html_path.
             const files = await Promise.all((args.files ?? []).map(async (path) => ({
@@ -603,8 +556,8 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    const taskRunTool = (name: keyof typeof TASK_RUN_TOOL_DESCRIPTIONS, title: string, inputSchema: unknown, path: (args: any) => string, body: (args: any) => unknown) => {
-        mcp.registerTool<any, any>(name, { description: TASK_RUN_TOOL_DESCRIPTIONS[name], title, inputSchema: inputSchema as any }, async (args: any) => {
+    const taskRunTool = (name: string, title: string, path: (args: any) => string, body: (args: any) => unknown) => {
+        tool(name, async (args: any) => {
             try {
                 const payload = await requestHubJson(path(args), { method: 'POST', body: JSON.stringify(body(args)) });
                 const message = typeof payload.message === 'string' ? payload.message : 'Done.';
@@ -615,22 +568,19 @@ export async function startHappyServer(client: ApiSessionClient) {
         });
     };
     const taskPath = (args: { task_id: string }, rest: string) => `/api/tasks/${encodeURIComponent(args.task_id)}/${rest}`;
-    taskRunTool('task_plan_submit', 'Submit Task Plan', taskPlanSubmitInputSchema, (a) => taskPath(a, 'plan'), (a) => ({
+    taskRunTool('task_plan_submit', 'Submit Task Plan', (a) => taskPath(a, 'plan'), (a) => ({
         subtasks: a.subtasks.map((s: any) => ({ id: s.id, title: s.title, brief: s.brief, criteria: s.criteria ?? [], dependsOn: s.depends_on ?? [] }))
     }));
-    taskRunTool('subtask_done', 'Subtask Done', subtaskDoneInputSchema, (a) => taskPath(a, 'subtasks/done'), (a) => ({
+    taskRunTool('subtask_done', 'Subtask Done', (a) => taskPath(a, 'subtasks/done'), (a) => ({
         subtaskId: a.subtask_id, summary: a.summary, evidence: a.evidence ?? []
     }));
-    taskRunTool('task_decision_ask', 'Ask the User to Decide', taskDecisionAskInputSchema, (a) => taskPath(a, 'decisions'), (a) => ({
-        question: a.question, context: a.context, options: a.options, recommended: a.recommended, sessionId: client.sessionId
-    }));
-    taskRunTool('task_decision_answer', 'Decide for the Employee', taskDecisionAnswerInputSchema, (a) => taskPath(a, `decisions/${encodeURIComponent(a.decision_id)}/employee`), (a) => ({
+    taskRunTool('task_decision_answer', 'Decide for the Employee', (a) => taskPath(a, `decisions/${encodeURIComponent(a.decision_id)}/employee`), (a) => ({
         label: a.label, reason: a.reason, sessionId: client.sessionId
     }));
-    taskRunTool('task_integrated', 'Branches Merged', taskIntegratedInputSchema, (a) => taskPath(a, 'integrated'), (a) => ({
+    taskRunTool('task_integrated', 'Branches Merged', (a) => taskPath(a, 'integrated'), (a) => ({
         branch: a.branch, worktreePath: a.worktree_path, summary: a.summary
     }));
-    taskRunTool('task_review_submit', 'Submit Task Review', taskReviewSubmitInputSchema, (a) => taskPath(a, 'review'), (a) => ({
+    taskRunTool('task_review_submit', 'Submit Task Review', (a) => taskPath(a, 'review'), (a) => ({
         results: a.results.map((r: any) => ({ criterionId: r.criterion_id, status: r.status, evidence: r.evidence })), suggestions: a.suggestions ?? []
     }));
 
@@ -669,11 +619,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         return `- ${String(schedule.id)} · ${String(schedule.name)} · ${JSON.stringify(schedule.spec)} ${String(schedule.timezone)} · ${schedule.enabled ? 'active' : 'paused'} · next ${next} · last ${lastText}`;
     };
 
-    mcp.registerTool<any, any>('scheduled_run_done', {
-        description: SCHEDULE_TOOL_DESCRIPTIONS.scheduled_run_done,
-        title: 'Scheduled Run Done',
-        inputSchema: scheduledRunDoneInputSchema
-    }, async (args: { status: string; summary: string; links?: string[] }) => {
+    tool('scheduled_run_done', async (args: { status: string; summary: string; links?: string[] }) => {
         try {
             await requestHubJson('/api/schedules/runs/done', {
                 method: 'POST',
@@ -685,11 +631,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('schedule_create', {
-        description: SCHEDULE_TOOL_DESCRIPTIONS.schedule_create,
-        title: 'Create Scheduled Task',
-        inputSchema: scheduleCreateInputSchema
-    }, async (args: ScheduleArgs) => {
+    tool('schedule_create', async (args: ScheduleArgs) => {
         try {
             const payload = await requestHubJson('/api/schedules', {
                 method: 'POST',
@@ -702,25 +644,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('schedule_list', {
-        description: SCHEDULE_TOOL_DESCRIPTIONS.schedule_list,
-        title: 'List Scheduled Tasks',
-        inputSchema: scheduleListInputSchema
-    }, async () => {
-        try {
-            const payload = await requestHubJson('/api/schedules');
-            const schedules = Array.isArray(payload.schedules) ? payload.schedules as JsonObject[] : [];
-            return { content: [{ type: 'text' as const, text: schedules.length > 0 ? schedules.map(describeSchedule).join('\n') : 'No scheduled tasks.' }], isError: false };
-        } catch (error) {
-            return buildToolError('Failed to list scheduled tasks', error);
-        }
-    });
-
-    mcp.registerTool<any, any>('schedule_update', {
-        description: SCHEDULE_TOOL_DESCRIPTIONS.schedule_update,
-        title: 'Update Scheduled Task',
-        inputSchema: scheduleUpdateInputSchema
-    }, async (args: ScheduleArgs & { id: string }) => {
+    tool('schedule_update', async (args: ScheduleArgs & { id: string }) => {
         try {
             const payload = await requestHubJson(`/api/schedules/${encodeURIComponent(args.id)}`, {
                 method: 'PATCH',
@@ -732,11 +656,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('task_draft_submit', {
-        description: TASK_DRAFT_SUBMIT_DESCRIPTION,
-        title: 'Submit Task Draft',
-        inputSchema: taskDraftSubmitInputSchema
-    }, async (args: {
+    tool('task_draft_submit', async (args: {
         task_id: string
         tag?: string
         repo_path?: string
@@ -779,11 +699,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('review_loop_worker_submit', {
-        description: 'Submit your execution results for the current ReviewLoop round',
-        title: 'Submit Review Loop Worker Output',
-        inputSchema: reviewLoopWorkerSubmitInputSchema
-    }, async (args: {
+    tool('review_loop_worker_submit', async (args: {
         loop_id: string
         round_id: string
         raw_response: string
@@ -821,11 +737,7 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
-    mcp.registerTool<any, any>('review_loop_reviewer_submit', {
-        description: 'Submit your review verdict for the current ReviewLoop round',
-        title: 'Submit Review Loop Verdict',
-        inputSchema: reviewLoopReviewerSubmitInputSchema
-    }, async (args: {
+    tool('review_loop_reviewer_submit', async (args: {
         loop_id: string
         round_id: string
         action: 'continue' | 'pass' | 'abort' | 'notify_user'
@@ -864,6 +776,9 @@ export async function startHappyServer(client: ApiSessionClient) {
         }
     });
 
+    const missing = HAQI_TOOL_NAMES.filter((name) => !registered.has(name));
+    if (missing.length > 0) logger.warn(`[hapiMCP] tools in the HAQI registry without a handler: ${missing.join(', ')}`);
+
     const transport = new StreamableHTTPServerTransport({
         // NOTE: Returning session id here will result in claude
         // sdk spawn to fail with `Invalid Request: Server already initialized`
@@ -877,6 +792,23 @@ export async function startHappyServer(client: ApiSessionClient) {
 
     const server = createServer(async (req, res) => {
         try {
+            // Read the body here to see a tools/list; the transport takes the parsed body instead of the stream.
+            if (req.method === 'POST') {
+                const chunks: Buffer[] = [];
+                for await (const chunk of req) chunks.push(chunk as Buffer);
+                const raw = Buffer.concat(chunks).toString('utf8');
+                let body: unknown;
+                try {
+                    body = raw ? JSON.parse(raw) as unknown : undefined;
+                } catch {
+                    res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null }));
+                    return;
+                }
+                const messages = Array.isArray(body) ? body : [body];
+                if (messages.some((message) => (message as { method?: unknown } | undefined)?.method === 'tools/list')) await applyRole();
+                await transport.handleRequest(req, res, body);
+                return;
+            }
             await transport.handleRequest(req, res);
         } catch (error) {
             logger.debug("Error handling request:", error);
@@ -895,37 +827,7 @@ export async function startHappyServer(client: ApiSessionClient) {
 
     return {
         url: baseUrl.toString(),
-        toolNames: [
-            'change_title',
-            'memory_propose',
-            'memory_search',
-            'employee_whoami',
-            'employee_log',
-            'employee_spawn',
-            'employee_sessions',
-            'employee_send',
-            'report_create',
-            'report_update',
-            'report_get',
-            'report_list',
-            'report_add_asset',
-            'report_create_share',
-            'handoff_folders',
-            'task_draft_submit',
-            'task_escalate',
-            'task_plan_submit',
-            'subtask_done',
-            'task_decision_ask',
-            'task_decision_answer',
-            'task_integrated',
-            'task_review_submit',
-            'review_loop_worker_submit',
-            'review_loop_reviewer_submit',
-            'scheduled_run_done',
-            'schedule_create',
-            'schedule_list',
-            'schedule_update'
-        ],
+        toolNames: [...HAQI_TOOL_NAMES],
         stop: () => {
             logger.debug('[hapiMCP] Stopping server');
             mcp.close();

@@ -53,11 +53,6 @@ export function ensureOpencodeConfig(
                 type: 'local',
                 command: [mcpServer.command, ...mcpServer.args],
                 enabled: true
-            },
-            hapi: {
-                type: 'local',
-                command: [mcpServer.command, ...mcpServer.args],
-                enabled: true
             }
         },
         instructions: [instructionsPath]
