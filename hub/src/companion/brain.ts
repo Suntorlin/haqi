@@ -121,7 +121,7 @@ export function envelope(id: string, input: ConsultInput, now = new Date()): str
         tail ? `最近几轮对话：\n${tail}` : '',
         `现在时间：${now.toISOString()}`,
         '',
-        '你是小哈的大脑。你能读 HAQI 的全部数据，也能用 employee_send、会话和任务工具去问别的会话。查清楚再答。',
+        '你是小哈的大脑。用 HAQI 工具查清楚再答：find 列会话、员工、机器、任务、定时和报告，get 看一项的详情，stats 看需要用户处理的事、负载和近 7 天结果，send 去问别的会话或员工（kind=ask，回复会作为新消息回到这里）。',
         '规则：',
         '1. 语音请求没经过确认，可能听错。不做写入或不可逆的操作。需要操作时，说清要做什么，请用户到 HAQI 页面确认。',
         '2. 回复的最后单独一行写：小哈说：<一到两句口语结论，60 字以内，带关键数字>。',

@@ -36,6 +36,7 @@ import { createSessionTaskRoutes } from './routes/sessionTasks'
 import { createTaskRoutes } from './routes/tasks'
 import { createScheduleRoutes } from './routes/schedules'
 import { createEmployeeRoutes } from './routes/employees'
+import { createProtocolRoutes } from './routes/protocol'
 import { createInboundRoutes } from './routes/inbound'
 import { createInsightsRoutes } from './routes/insights'
 import { createSettingsRoutes } from './routes/settings'
@@ -175,6 +176,7 @@ function createWebApp(options: {
     app.route('/api', createTaskRoutes(options.getSyncEngine))
     app.route('/api', createScheduleRoutes(options.getSyncEngine))
     app.route('/api', createEmployeeRoutes(options.getSyncEngine))
+    app.route('/api', createProtocolRoutes(options.getSyncEngine, options.store, async (path, init) => app.request(path, init)))
     app.route('/api', createInsightsRoutes(options.getSyncEngine))
     const reportPublicBaseUrlState: { value: ReportPublicBaseUrlSettings } = {
         value: options.reportPublicBaseUrl

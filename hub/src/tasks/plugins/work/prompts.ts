@@ -22,12 +22,12 @@ export type TaskBrief = {
 }
 
 /** The user reads questions, options and summaries on a phone: the user's writing rule, for every session. */
-const PLAIN_WORDS = 'task_decision_ask 的问题和选项、subtask_done 的 summary 会直接给用户看：结论先行；一句话只说一件事，句子短（约 25 字）；写清谁做了什么；不用黑话，缩写先解释；问题只问一件事，背景放 context。'
+const PLAIN_WORDS = 'ask_user 的问题和选项、subtask_done 的 summary 会直接给用户看：结论先行；一句话只说一件事，句子短（约 25 字）；写清谁做了什么；不用黑话，缩写先解释；问题只问一件事，背景放 context。'
 
 /** Rules every session that touches code gets: the user's hard limits. */
 function hardRules(brief: TaskBrief): string[] {
     return [
-        '不推送（git push）、不部署、不花钱、不对外发送消息、不动线上和生产目录。需要做这些时，先调用 task_decision_ask 问用户，等回答。',
+        '不推送（git push）、不部署、不花钱、不对外发送消息、不动线上和生产目录。需要做这些时，先调用 ask_user 问用户，等回答。',
         brief.plainFolder
             ? `${brief.repoPath} 不是 git 仓库：不建分支，不提交。别的子任务可能同时在这个目录里干活，只动你负责的文件，新文件放进以你的子任务 id 命名的子目录。`
             : '只在你自己的目录里改。提交到你自己的分支（git commit），不要合并到主分支。'
@@ -82,7 +82,7 @@ export function workPrompt(brief: TaskBrief, subtask: TaskSubtask): string {
         '',
         '## 规则',
         ...hardRules(brief).map((rule) => `- ${rule}`),
-        '- 遇到要用户拍板的事（方案分歧、超出范围、验收标准说不清），调用 task_decision_ask，给 2–4 个选项、每个选项的好处和代价、你的建议。然后先做不依赖这个决定的部分；回答会发到这个会话。',
+        '- 遇到要用户拍板的事（方案分歧、超出范围、验收标准说不清），调用 ask_user（填 task_id），给 2–4 个选项、每个选项的好处和代价、你的建议。然后先做不依赖这个决定的部分；回答会发到这个会话。',
         '',
         '## 做完以后',
         '1. 按“验证”一栏自己验证，跑相关的测试。',
@@ -100,7 +100,7 @@ export function integratePrompt(brief: TaskBrief, done: TaskSubtask[], target: {
         '',
         '## 要做的事',
         `1. 在仓库 ${brief.repoPath} 新建一个 worktree：git -C ${brief.repoPath} worktree add ${target.worktree} -b ${target.branch}（从当前主分支）。不要在仓库主目录切分支或改文件。`,
-        `2. 在 ${target.worktree} 里依次 git merge 上面的分支。冲突能确定的就解决；拿不准的调用 task_decision_ask 问用户。`,
+        `2. 在 ${target.worktree} 里依次 git merge 上面的分支。冲突能确定的就解决；拿不准的调用 ask_user 问用户。`,
         '3. 跑项目的测试。',
         `4. 调用 task_integrated：task_id 填 "${brief.taskId}"，branch 填 "${target.branch}"，worktree_path 填 "${target.worktree}"，summary 写合并结果和测试结果。`,
         '',
@@ -190,7 +190,7 @@ export function deliverPrompt(brief: TaskBrief, input: {
 export function remindPrompt(taskId: string, subtask: TaskSubtask): string {
     return [
         `${WORK_MARKER} 任务 ${taskId}：你还在做子任务「${subtask.title}」吗？`,
-        `做完了请调用 subtask_done（subtask_id 填 "${subtask.id}"）。卡住了请调用 task_decision_ask，说清卡在哪、有哪些办法。`
+        `做完了请调用 subtask_done（subtask_id 填 "${subtask.id}"）。卡住了请调用 ask_user，说清卡在哪、有哪些办法。`
     ].join('\n')
 }
 
@@ -206,7 +206,7 @@ export function leadUserMessagePrompt(taskId: string, text: string, state: strin
         '## 子任务现在的状态',
         ...state.map((line) => `- ${line}`),
         '',
-        '直接回复用户：结论先行，句子短。要用户拍板的事用 task_decision_ask 问。不要自己改代码；子任务由执行会话做。'
+        '直接回复用户：结论先行，句子短。要用户拍板的事用 ask_user 问。不要自己改代码；子任务由执行会话做。'
     ].join('\n')
 }
 
@@ -214,7 +214,7 @@ export function askBackPrompt(taskId: string, question: string, text: string): s
     return [
         `${WORK_MARKER} 任务 ${taskId}：你问用户「${question}」，用户没选，反问了：「${text}」`,
         '1. 先查清楚再回答，只读，不做依赖这个决定的事。',
-        '2. 调用 task_decision_ask 重新问一次：context 第一句直接回答用户的反问；问题和选项按需要改。新问题会替换旧的。',
+        '2. 调用 ask_user 重新问一次：context 第一句直接回答用户的反问；问题和选项按需要改。新问题会替换旧的。',
         '3. 问完停下，等用户选。'
     ].join('\n')
 }

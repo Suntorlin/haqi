@@ -913,6 +913,11 @@ export class SyncEngine {
         this.memoryNotifier = notifier
     }
 
+    /** A push notification to the user of the namespace; the HAQI protocol uses it for send to=user. No-op without push. */
+    async notifyUser(namespace: string, notice: { title: string; body: string; url: string; tag: string }): Promise<void> {
+        await this.pushNotifier?.(namespace, notice)
+    }
+
     /** Push to the user's devices; the task run uses it when the user has to step in. */
     setPushNotifier(notifier: (namespace: string, notice: { title: string; body: string; url: string; tag: string }) => Promise<void>): void {
         this.pushNotifier = notifier
