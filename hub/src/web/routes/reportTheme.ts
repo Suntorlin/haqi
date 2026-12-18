@@ -204,6 +204,8 @@ tr.nrow td{border-top:0;padding:0 0 8px}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 @media (max-width:900px){.layout,.layout.has-toc{display:block;padding:16px 12px 120px}nav.toc{display:none}
 .split,.split.media,.split.media:has(>.col.m:last-child){grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery figure img,.gallery figure.shot img{height:180px}
+/* on a phone a gallery is one row that scrolls sideways: its height stays 180px while the pictures load, so the text below does not jump */
+.gallery{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding-bottom:2px}.gallery::-webkit-scrollbar{display:none}.gallery figure img,.gallery figure.shot img{max-width:80vw;min-width:96px}
 .timeline .tl-item{grid-template-columns:1fr;gap:0}.bar-row{grid-template-columns:90px 1fr 64px}
 .layout,.layout.has-toc{padding:8px 8px 84px}.doc{padding:24px 32px 24px 16px;margin-right:0;border-radius:16px}h1{font-size:20px;line-height:28px}.cbtn,tr.blk .cbtn{right:-27px;width:22px;height:22px;font-size:12px;line-height:20px}.stats>.blk>.cbtn,.cards>.blk>.cbtn{right:4px;top:4px}.tw{margin-right:-32px;padding-right:32px}.bar .in{padding:8px 12px;gap:8px}.bar .st{font-size:12px;line-height:16px}.bar .st span{display:block;white-space:nowrap}.bar .st .sep{display:none}.bar .btn{min-height:40px;padding:0 12px;font-size:13px;line-height:20px}#clear{display:none}#dclear{display:inline-block;margin-left:auto}#drawer header .x{margin-left:8px}.toast{bottom:68px}}
 @media (hover:none) and (max-width:900px){.doc{padding:24px 16px 24px}.tw{margin-right:0;padding-right:0}}

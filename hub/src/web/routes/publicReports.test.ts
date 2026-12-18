@@ -212,7 +212,7 @@ describe('public report inline media', () => {
 
         expect(body).toContain(`<video controls playsinline preload="metadata" src="/share/r/${share.token}/assets/${video.id}"></video><figcaption>Demo run</figcaption>`)
         expect(body).toContain(`<audio controls preload="metadata" src="/share/r/${share.token}/assets/${audio.id}"></audio>`)
-        expect(body).toContain(`<img src="/share/r/${share.token}/assets/${shot.id}"`)
+        expect(body).toContain(`<img loading="lazy" decoding="async" src="/share/r/${share.token}/assets/${shot.id}"`)
         expect(body).toContain(`<a href="/share/r/${share.token}/assets/${pdf.id}" target="_blank" rel="noreferrer">Spec</a> <a class="dl" href="/share/r/${share.token}/assets/${pdf.id}?download=1" download>下载</a>`)
         expect(body).not.toContain('<h2>附件</h2>')
         expect(body).not.toContain(unused.id)
@@ -320,7 +320,7 @@ describe('public report design', () => {
         const html = await (await app.request(`http://localhost/share/r/${share.token}`)).text()
         expect(html).not.toContain('<h1>Design Report</h1>')
         expect(html).toContain('<span class="pill ok">done</span>')
-        expect(html).toContain('<figure class="inline-media"><img src="https://example.com/a.png" alt="首页截图"><figcaption>首页截图</figcaption></figure>')
+        expect(html).toContain('<figure class="inline-media"><img loading="lazy" decoding="async" src="https://example.com/a.png" alt="首页截图"><figcaption>首页截图</figcaption></figure>')
         expect(html).toContain('<div class="dec" data-dec="H 级：维持不能加入，还是允许加入？">')
         expect(html).toContain('<button class="seg rec" type="button" data-opt="维持不能加入">维持不能加入（推荐）</button>')
         expect(html).toContain('<button class="seg" type="button" data-opt="允许加入但强提醒">')
@@ -385,7 +385,7 @@ describe('report layout blocks', () => {
 
         expect(html).toContain('<div class="tile key"><div class="tv">265</div><div class="tk">整页 HTML</div><div class="tn">37%</div></div>')
         expect(html).toContain('<div class="callout warn"><div class="cl">风险</div><p>旧报告不变。</p>')
-        expect(html).toContain('<div class="gallery"><figure class="inline-media"><img src="https://example.com/a.png"')
+        expect(html).toContain('<div class="gallery"><figure class="inline-media"><img loading="lazy" decoding="async" src="https://example.com/a.png"')
         expect(html).toContain('<div class="split media"><div class="col m">')
         expect(html).toContain('<div class="card rec"><h3>甲（推荐）</h3>')
         expect(html).toContain('<details class="fold"><summary>日志</summary><div class="fold-body"><pre><code>log line')

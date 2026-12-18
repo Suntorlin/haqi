@@ -140,7 +140,9 @@ function renderMarkdown(markdown: string, resolveAsset: AssetResolver): string {
                 return `${open} <a class="dl" href="${escapeHtml(url + sep + 'download=1')}" download>下载</a>`
             }
             default:
-                return defaultImage({ ...token, href: url })
+                // Loaded when the reader gets near, decoded off the main thread: a report with dozens of full-size
+                // pictures otherwise pulls them all at once, and a phone runs out of memory or keeps jumping.
+                return defaultImage({ ...token, href: url }).replace(/^<img /, '<img loading="lazy" decoding="async" ')
         }
     }
 
