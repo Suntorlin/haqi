@@ -115,6 +115,8 @@ export interface ProtocolHost {
         pending(namespace: string): ProtocolNotice[]
         markDelivered(ids: string[]): void
         namespacesWaitingSince(before: number): string[]
+        /** Drops reports older than the keep time. */
+        prune?(): void
     }
 }
 
@@ -697,6 +699,7 @@ export class ProtocolService {
 
     /** Sends the digest to 小哈 for every account whose oldest waiting report waited too long. */
     async flushNotices(): Promise<number> {
+        this.host.notices.prune?.()
         const brain = this.host.brainEmployeeId()
         if (!brain) return 0
         let sent = 0

@@ -192,7 +192,8 @@ export function hubProtocolHost(engine: SyncEngine, store: Store, dispatch: Disp
             add: (namespace, notice) => { store.xiaohaNotices.add(namespace, notice) },
             pending: (namespace) => store.xiaohaNotices.pending(namespace),
             markDelivered: (ids) => store.xiaohaNotices.markDelivered(ids),
-            namespacesWaitingSince: (before) => store.xiaohaNotices.namespacesWaitingSince(before)
+            namespacesWaitingSince: (before) => store.xiaohaNotices.namespacesWaitingSince(before),
+            prune: () => { store.xiaohaNotices.prune() }
         }
     }
 }
