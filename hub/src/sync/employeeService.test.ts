@@ -162,6 +162,16 @@ describe('EmployeeService', () => {
         expect(h.store.employees.get(employee.id, 'default')?.mainSessionId).toBe('resumed-1')
     })
 
+    it('knows its main session even when the session metadata lost employeeId', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const woke = await h.service.wake('default', employee.id, { source: 'test' })
+        // A restart without the identity env (a Claude account switch) leaves no employeeId in the metadata.
+        ;(h.service as unknown as { host: { sessionEmployeeId: () => string | null } }).host.sessionEmployeeId = () => null
+        expect(h.service.employeeForSession('default', woke.sessionId).id).toBe(employee.id)
+        expect(() => h.service.employeeForSession('default', 'stranger')).toThrow('这个会话不属于任何数字员工')
+    })
+
     it('keeps issues in their own table and dedupes by text: seen_count grows, no second row', async () => {
         const h = harness()
         const employee = await makeEmployee(h)
