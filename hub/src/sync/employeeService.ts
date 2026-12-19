@@ -254,6 +254,17 @@ export class EmployeeService {
         return this.store.employees.list(namespace)
     }
 
+    /** The user dragged the staff list into a new order: ids top to bottom. Unknown ids are refused. */
+    reorder(namespace: string, ids: string[]): StoredEmployee[] {
+        const known = new Set(this.store.employees.list(namespace).map((employee) => employee.id))
+        const unknown = ids.find((id) => !known.has(id))
+        if (unknown) throw new EmployeeError(`没有这个员工：${unknown}`, 404)
+        if (new Set(ids).size !== ids.length) throw new EmployeeError('顺序里有重复的员工', 400)
+        this.store.employees.setOrder(namespace, ids)
+        for (const id of ids) this.host.changed(namespace, id)
+        return this.store.employees.list(namespace)
+    }
+
     get(namespace: string, id: string): StoredEmployee {
         const employee = this.store.employees.get(id, namespace)
         if (!employee) throw new EmployeeError('没有这个员工', 404)

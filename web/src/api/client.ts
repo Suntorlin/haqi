@@ -456,6 +456,11 @@ export class ApiClient {
         return await this.request<{ employee: import('../types/api').Employee }>(`/api/employees/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) })
     }
 
+    /** The user's order of the staff list, top to bottom; returns the list in the new order. */
+    async reorderEmployees(ids: string[]): Promise<import('../types/api').EmployeesResponse> {
+        return await this.request<import('../types/api').EmployeesResponse>('/api/employees/order', { method: 'POST', body: JSON.stringify({ ids }) })
+    }
+
     async deleteEmployee(id: string): Promise<{ ok: boolean }> {
         return await this.request<{ ok: boolean }>(`/api/employees/${encodeURIComponent(id)}`, { method: 'DELETE' })
     }

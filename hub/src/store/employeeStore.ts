@@ -5,6 +5,7 @@ import {
     expireStaleEmployeeIssues,
     insertEmployeeInboxItem,
     insertEmployeeBusySpan,
+    setEmployeeOrder,
     listEmployeeBusySpans,
     type EmployeeBusySpan,
     listEmployeeInbox,
@@ -53,6 +54,7 @@ export class EmployeeStore {
     byMainSession(sessionId: string, namespace: string): StoredEmployee | null { return getEmployeeByMainSession(this.db, sessionId, namespace) }
     getByName(name: string, namespace: string): StoredEmployee | null { return getEmployeeByName(this.db, name, namespace) }
     list(namespace: string): StoredEmployee[] { return listEmployees(this.db, namespace) }
+    setOrder(namespace: string, ids: string[]): void { setEmployeeOrder(this.db, namespace, ids) }
     listAll(): StoredEmployee[] { return listAllEmployees(this.db) }
     update(id: string, namespace: string, patch: EmployeeDbPatch): StoredEmployee | null { return updateEmployee(this.db, id, namespace, patch) }
     delete(id: string, namespace: string): boolean { return deleteEmployee(this.db, id, namespace) }

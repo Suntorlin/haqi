@@ -160,6 +160,23 @@ async function makeEmployee(h: Harness) {
 }
 
 describe('EmployeeService', () => {
+    it('keeps the order the user dragged the staff list into, new employees last', async () => {
+        const h = harness()
+        const make = async (name: string) => await h.service.create('default', { name, machineId: 'machine-1', directory: `/tmp/${name}`, agent: 'claude' })
+        const a = await make('Alpha')
+        const b = await make('Beta')
+        const c = await make('Gamma')
+        expect(h.service.list('default').map((employee) => employee.name)).toEqual(['Alpha', 'Beta', 'Gamma'])
+
+        const ordered = h.service.reorder('default', [c.id, a.id, b.id])
+        expect(ordered.map((employee) => employee.name)).toEqual(['Gamma', 'Alpha', 'Beta'])
+        await make('Delta')
+        expect(h.service.list('default').map((employee) => employee.name)).toEqual(['Gamma', 'Alpha', 'Beta', 'Delta'])
+
+        expect(() => h.service.reorder('default', [a.id, 'nobody'])).toThrow('没有这个员工')
+        expect(() => h.service.reorder('default', [a.id, a.id])).toThrow('重复')
+    })
+
     it('serializes concurrent wakes: two triggers end in one main session', async () => {
         const h = harness()
         const employee = await makeEmployee(h)

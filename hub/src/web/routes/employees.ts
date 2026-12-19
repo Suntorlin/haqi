@@ -86,6 +86,15 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
         return c.json({ employees: ctx.employees.list(c.get('namespace')) })
     })
 
+    /** The user's order of the staff list, top to bottom. Before /employees/:id. */
+    app.post('/employees/order', async (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        const parsed = z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(500) }).safeParse(await c.req.json().catch(() => null))
+        if (!parsed.success) return c.json({ error: firstIssue(parsed.error) }, 400)
+        return run(c, () => ({ employees: ctx.employees.reorder(c.get('namespace'), parsed.data.ids) }))
+    })
+
     /** The workbench overview: one row per employee with log, inbox, issue and memory counts. Before /employees/:id. */
     app.get('/employees/overview', (c) => {
         const ctx = withEmployees(c)

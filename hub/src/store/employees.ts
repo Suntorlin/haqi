@@ -126,7 +126,9 @@ export const EMPLOYEE_SCHEMA_SQL = `
 
 /** Columns added after the employee tables first shipped; added in place, so an older hub still opens the database. */
 export const EMPLOYEE_ADDED_COLUMNS: Array<{ table: string; column: string; type: string }> = [
-    { table: 'employees', column: 'last_log_at', type: 'INTEGER' }
+    { table: 'employees', column: 'last_log_at', type: 'INTEGER' },
+    // The user's order of the staff list; null (never ordered) sorts after the ordered ones, oldest first.
+    { table: 'employees', column: 'sort_order', type: 'INTEGER' }
 ]
 
 type DbEmployeeRow = {
@@ -266,8 +268,14 @@ export function getEmployeeByName(db: Database, name: string, namespace: string)
 }
 
 export function listEmployees(db: Database, namespace: string): StoredEmployee[] {
-    const rows = db.prepare('SELECT * FROM employees WHERE namespace = ? ORDER BY created_at').all(namespace) as DbEmployeeRow[]
+    const rows = db.prepare('SELECT * FROM employees WHERE namespace = ? ORDER BY sort_order IS NULL, sort_order, created_at').all(namespace) as DbEmployeeRow[]
     return rows.map(toStoredEmployee)
+}
+
+/** The user's order of the staff list: position i for ids[i]. Ids of another account are left alone. */
+export function setEmployeeOrder(db: Database, namespace: string, ids: string[]): void {
+    const update = db.prepare('UPDATE employees SET sort_order = ? WHERE id = ? AND namespace = ?')
+    db.transaction(() => { ids.forEach((id, index) => update.run(index, id, namespace)) })()
 }
 
 /** Every employee in every namespace, for the background sweeps. */

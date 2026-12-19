@@ -12,7 +12,7 @@ type Operations = {
 const inventory = {
     attention: [], // Projection over sessions, tasks and groups. No new API.
     people: [
-        'getEmployees', 'getEmployeesOverview', 'getEmployee', 'createEmployee', 'updateEmployee',
+        'getEmployees', 'getEmployeesOverview', 'getEmployee', 'createEmployee', 'updateEmployee', 'reorderEmployees',
         'deleteEmployee', 'wakeEmployee', 'spawnEmployeeClone', 'getEmployeeSessions', 'generateEmployeeMemory',
         'syncEmployeeMemory', 'maintainEmployee', 'getEmployeeIdentity', 'saveEmployeeIdentity',
         'getEmployeeMemory', 'getEmployeeMetrics', 'getEmployeeReviews', 'generateEmployeeReview',

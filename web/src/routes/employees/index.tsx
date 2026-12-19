@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import type { ReactNode } from 'react'
 import { SCHEDULE_AGENTS } from '@hapi/protocol/schedules'
 import type { Employee, EmployeeInput } from '@/types/api'
 import { LoadingState } from '@/components/LoadingState'
@@ -171,6 +175,23 @@ function CreateEmployeeDialog(props: {
  * - page: the phone's top-level page, with the tab bar.
  * - panel: the desktop list column beside the detail pane.
  */
+/** One row of the staff list that the user can drag to a new place (mouse: drag; touch: hold, then drag). */
+function SortableRow(props: { id: string; disabled: boolean; children: (drag: { ref: (node: HTMLElement | null) => void; style: React.CSSProperties; handlers: Record<string, unknown> }) => ReactNode }) {
+    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: props.id, disabled: props.disabled })
+    return props.children({
+        ref: setNodeRef,
+        style: {
+            transform: CSS.Transform.toString(transform),
+            transition,
+            position: 'relative',
+            zIndex: isDragging ? 10 : undefined,
+            opacity: isDragging ? 0.85 : undefined,
+            touchAction: props.disabled ? undefined : 'manipulation'
+        },
+        handlers: props.disabled ? {} : { ...attributes, ...listeners }
+    })
+}
+
 export default function EmployeesListPage(props: {
     variant?: 'page' | 'panel'
     selectedId?: string | null
@@ -187,7 +208,12 @@ export default function EmployeesListPage(props: {
     const [ownCreateOpen, setOwnCreateOpen] = useState(false)
     const createOpen = props.createOpen ?? ownCreateOpen
     const setCreateOpen = props.onCreateOpenChange ?? setOwnCreateOpen
-    const { create } = useEmployeeActions(api)
+    const { create, reorder } = useEmployeeActions(api)
+    // Same feel as the session list: a mouse drags after 4 px, a finger after holding 220 ms, so taps still open.
+    const sensors = useSensors(
+        useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+        useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } })
+    )
 
     const handleCreate = async (input: EmployeeInput) => {
         const employee = await create.mutateAsync(input)
@@ -202,9 +228,12 @@ export default function EmployeesListPage(props: {
     const shown = needle ? employees.filter((employee) => title(employee).toLowerCase().includes(needle)) : employees
     const archived = shown.filter((employee) => employee.status === 'retired')
     const [showArchived, setShowArchived] = useState(false)
-    const row = (employee: Employee) => (
+    const row = (employee: Employee, drag?: { ref: (node: HTMLElement | null) => void; style: React.CSSProperties; handlers: Record<string, unknown> }) => (
         <FeedRow
             key={employee.id}
+            ref={drag?.ref as React.Ref<HTMLButtonElement> | undefined}
+            style={drag?.style}
+            {...(drag?.handlers ?? {})}
             onClick={() => open(employee.id)}
             aria-current={panel && props.selectedId === employee.id ? 'page' : undefined}
             avatar={<EmployeeFace employee={employee} size={44} muted={employeeIsOffline(employee, liveSessions)} />}
@@ -213,6 +242,16 @@ export default function EmployeesListPage(props: {
             subtitle={employee.directory}
         />
     )
+    // The order is the whole list (archived ones keep their place after the active ones); a search turns dragging off.
+    const active = shown.filter((employee) => employee.status !== 'retired')
+    const handleDragEnd = (event: DragEndEvent) => {
+        const { active: dragged, over } = event
+        if (!over || dragged.id === over.id) return
+        const ids = active.map((employee) => employee.id)
+        const moved = arrayMove(ids, ids.indexOf(String(dragged.id)), ids.indexOf(String(over.id)))
+        const rest = employees.filter((employee) => employee.status === 'retired').map((employee) => employee.id)
+        reorder.mutate([...moved, ...rest])
+    }
 
     const header = {
         title: t('employees.title'),
@@ -246,7 +285,15 @@ export default function EmployeesListPage(props: {
                         <div className="px-6 py-12 text-center text-footnote text-[var(--social-fg-muted)]">{t('employees.search.noMatch')}</div>
                     ) : null}
                     {/* Phone and desktop share one row: the feed row with the orb (B1). */}
-                    {shown.filter((employee) => employee.status !== 'retired').map(row)}
+                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                        <SortableContext items={active.map((employee) => employee.id)} strategy={verticalListSortingStrategy}>
+                            {active.map((employee) => (
+                                <SortableRow key={employee.id} id={employee.id} disabled={Boolean(needle)}>
+                                    {(drag) => row(employee, drag)}
+                                </SortableRow>
+                            ))}
+                        </SortableContext>
+                    </DndContext>
                     {/* Archived (retired) employees fold at the end, like archived chats; a search opens the fold. */}
                     {archived.length > 0 ? (
                         <>
@@ -259,7 +306,7 @@ export default function EmployeesListPage(props: {
                                 <ChevronRightIcon className={cn('h-3.5 w-3.5 transition-transform', showArchived || needle ? 'rotate-90' : '')} />
                                 {t('groups.archived', { n: archived.length })}
                             </button>
-                            {showArchived || needle ? archived.map(row) : null}
+                            {showArchived || needle ? archived.map((employee) => row(employee)) : null}
                         </>
                     ) : null}
                 </>
