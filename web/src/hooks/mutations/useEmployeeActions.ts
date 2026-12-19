@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
-import type { EmployeeInput, EmployeePatch } from '@/types/api'
+import type { EmployeeInput, EmployeePatch, EmployeesResponse } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
 
 function requireApi(api: ApiClient | null): ApiClient {
@@ -31,6 +31,25 @@ export function useEmployeeActions(api: ApiClient | null) {
             queryClient.removeQueries({ queryKey: queryKeys.employee(id) })
             return invalidate()
         },
+    })
+
+    // The list shows the new order at once; a failed save puts the old order back.
+    const reorder = useMutation({
+        mutationFn: async (ids: string[]) => await requireApi(api).reorderEmployees(ids),
+        onMutate: async (ids: string[]) => {
+            await queryClient.cancelQueries({ queryKey: queryKeys.employees, exact: true })
+            const previous = queryClient.getQueryData<EmployeesResponse>(queryKeys.employees)
+            if (previous) {
+                const position = new Map(ids.map((id, index) => [id, index]))
+                const employees = [...previous.employees].sort((a, b) => (position.get(a.id) ?? Infinity) - (position.get(b.id) ?? Infinity))
+                queryClient.setQueryData<EmployeesResponse>(queryKeys.employees, { ...previous, employees })
+            }
+            return { previous }
+        },
+        onError: (_error, _ids, context) => {
+            if (context?.previous) queryClient.setQueryData(queryKeys.employees, context.previous)
+        },
+        onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.employees, exact: true }),
     })
 
     const wake = useMutation({
@@ -70,5 +89,5 @@ export function useEmployeeActions(api: ApiClient | null) {
         onSettled: invalidate,
     })
 
-    return { create, update, remove, wake, spawnClone, generateMemory, syncMemory, maintain, generateReview, scoreReview }
+    return { create, update, remove, reorder, wake, spawnClone, generateMemory, syncMemory, maintain, generateReview, scoreReview }
 }
