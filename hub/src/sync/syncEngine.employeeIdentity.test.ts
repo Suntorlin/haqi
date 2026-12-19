@@ -65,6 +65,28 @@ describe('SyncEngine employee identity on restart', () => {
         expect(rpcCalls[0]![12]).toMatchObject(EMPLOYEE_REF)
     })
 
+    it('switches the account of a session without a native transcript by starting it fresh', async () => {
+        const { engine, store, rpcCalls, internals, spawnedSessionId } = createHarness()
+        const session = store.sessions.getOrCreateSession(
+            'lead-without-transcript',
+            {
+                path: '/repo', host: 'dev', machineId: 'machine-1', flavor: 'claude',
+                claudeAccount: { id: 'account-expired', email: 'a@example.com', automatic: false, status: 'active', updatedAt: 1 }
+            },
+            null,
+            'default'
+        )
+        spawnedSessionId.value = session.id
+        internals.getSession = () => ({ ...session, active: false })
+
+        const result = await engine.switchClaudeAccount(session.id, 'default', { accountId: 'account-b', automatic: false })
+
+        expect(result.type).toBe('success')
+        expect(rpcCalls[0]![9]).toBeUndefined()
+        expect(rpcCalls[0]![10]).toEqual({ accountId: 'account-b', automatic: false })
+        expect(rpcCalls[0]![11]).toBeUndefined()
+    })
+
     it('gives a main session that lost employeeId its identity back on resume', async () => {
         const { engine, store, rpcCalls, spawnedSessionId } = createHarness()
         const session = store.sessions.getOrCreateSession(
