@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import { HAQI_CAPABILITIES, HAQI_RENAMED, haqiServerInstructions, parseHaqiAddress, toolsForRole } from '@hapi/protocol/haqiProtocol'
 
-import { ProtocolError, ProtocolService, safeText, type ProtocolGroup, type ProtocolHost, type ProtocolSession } from './protocolService'
+import { ProtocolError, ProtocolService, safeText, type ProtocolGroup, type ProtocolHost, type ProtocolNotice, type ProtocolSession } from './protocolService'
 
 type Posted = { groupId: string; targets: string[]; text: string }
 
@@ -26,6 +26,7 @@ function fakeHost(options: {
     const posted: Posted[] = []
     const direct: Array<{ sessionId: string; text: string }> = []
     const pushed: string[] = []
+    const notices: Array<ProtocolNotice & { delivered: boolean }> = []
     const groups = options.groups ?? []
     let clock = 1_000_000
     const host: ProtocolHost = {
@@ -64,9 +65,15 @@ function fakeHost(options: {
         say: async (_ns, groupId, line) => { posted.push({ groupId, targets: [], text: line.text }) },
         resume: async () => null,
         sendDirect: async (sessionId, text) => { direct.push({ sessionId, text }); return true },
-        push: async (_ns, notice) => { pushed.push(notice.body) }
+        push: async (_ns, notice) => { pushed.push(notice.body) },
+        notices: {
+            add: (_ns, notice) => { notices.push({ ...notice, id: `n${notices.length + 1}`, createdAt: clock, delivered: false }) },
+            pending: () => notices.filter((notice) => !notice.delivered),
+            markDelivered: (ids) => { for (const notice of notices) if (ids.includes(notice.id)) notice.delivered = true },
+            namespacesWaitingSince: (before) => notices.some((notice) => !notice.delivered && notice.createdAt <= before) ? ['ns'] : []
+        }
     }
-    return { host, posted, direct, pushed, groups, tick: (ms: number) => { clock += ms } }
+    return { host, posted, direct, pushed, groups, notices, tick: (ms: number) => { clock += ms } }
 }
 
 async function refused(work: () => unknown): Promise<ProtocolError> {
@@ -201,12 +208,12 @@ describe('ProtocolService send', () => {
         expect(groups[0]!.members.map((member) => member.sessionId).sort()).toEqual(['brain1', 'main1'])
     })
 
-    it('lets a plain session reach 小哈 but not another plain session or an employee', async () => {
+    it('lets a plain session reach 小哈 and the main session of an employee, but not another plain session', async () => {
         const { host } = world()
         const service = new ProtocolService(host)
-        expect((await service.send('ns', 'plain1', { to: 'xiaoha', kind: 'tell', text: '需要你看一下' })).delivered).toEqual(['brain1'])
+        expect((await service.send('ns', 'plain1', { to: 'xiaoha', kind: 'ask', text: '需要你看一下' })).delivered).toEqual(['brain1'])
+        expect((await service.send('ns', 'plain1', { to: 'employee/fish', kind: 'tell', text: 'hi' })).delivered).toEqual(['main1'])
         expect((await refused(() => service.send('ns', 'plain1', { to: 'session/plain2', kind: 'tell', text: 'hi' }))).body.code).toBe('forbidden')
-        expect((await refused(() => service.send('ns', 'plain1', { to: 'employee/fish', kind: 'tell', text: 'hi' }))).body.code).toBe('forbidden')
     })
 
     it('does not open other sessions to a session just because both used the shared HAQI group', async () => {
@@ -244,7 +251,7 @@ describe('ProtocolService send', () => {
         for (let i = 0; i < 20; i++) await service.send('ns', 'plain1', { to: 'xiaoha', kind: 'tell', text: `m${i}` })
         expect((await refused(() => service.send('ns', 'plain1', { to: 'xiaoha', kind: 'tell', text: 'one more' }))).body.code).toBe('rate_limited')
         tick(61_000)
-        expect((await service.send('ns', 'plain1', { to: 'xiaoha', kind: 'tell', text: 'later' })).delivered).toEqual(['brain1'])
+        expect((await service.send('ns', 'plain1', { to: 'xiaoha', kind: 'tell', text: 'later' })).delivered).toEqual(['xiaoha'])
     })
 
     it('sends notify only to the user, as a push', async () => {
@@ -285,5 +292,118 @@ describe('ProtocolService look', () => {
     it('refuses stats outside 小哈 and employee main sessions', async () => {
         const { host } = fakeHost({ sessions: [session('plain1')] })
         expect((await refused(() => new ProtocolService(host).stats('ns', 'plain1', 'load'))).body.code).toBe('forbidden')
+    })
+})
+
+describe('ProtocolService employee direct messages and the 小哈 inbox', () => {
+    const team = (extra: { tainted?: boolean } = {}) => fakeHost({
+        sessions: [
+            session('brain1', { employeeId: 'xh' }),
+            session('fishMain', { employeeId: 'fish', inboundTainted: extra.tainted }), session('fishClone', { employeeId: 'fish' }),
+            session('opsMain', { employeeId: 'ops' }), session('opsClone', { employeeId: 'ops' })
+        ],
+        employees: [
+            { id: 'xh', name: '小哈', mainSessionId: 'brain1' },
+            { id: 'fish', name: 'Fish', mainSessionId: 'fishMain' },
+            { id: 'ops', name: 'Ops', mainSessionId: 'opsMain' }
+        ],
+        rows: {
+            fishClone: { employeeId: 'fish', role: 'clone', spawnedBy: 'fishMain' },
+            opsClone: { employeeId: 'ops', role: 'clone', spawnedBy: 'opsMain' }
+        },
+        groups: [
+            { id: 'fishg', name: 'Fish 工作群', kind: 'chat', employeeId: 'fish', archived: false, status: null, goal: null, leadSessionId: null, members: [{ sessionId: 'fishMain', role: 'member' }, { sessionId: 'fishClone', role: 'member' }], note: null, updatedAt: 1 },
+            { id: 'opsg', name: 'Ops 工作群', kind: 'chat', employeeId: 'ops', archived: false, status: null, goal: null, leadSessionId: null, members: [{ sessionId: 'opsMain', role: 'member' }, { sessionId: 'opsClone', role: 'member' }], note: null, updatedAt: 1 }
+        ],
+        brain: 'xh'
+    })
+
+    it('delivers to the main session of another employee without making the sender a member of its work group', async () => {
+        const { host, posted, groups } = team()
+        const service = new ProtocolService(host)
+        const result = await service.send('ns', 'fishClone', { to: 'employee/ops', kind: 'ask', text: '帮我看下部署' })
+        expect(result.delivered).toEqual(['opsMain'])
+        expect(posted.at(-1)).toMatchObject({ groupId: 'opsg', targets: ['opsMain'] })
+        expect(groups.find((group) => group.id === 'opsg')!.members.map((member) => member.sessionId)).not.toContain('fishClone')
+        // Not a member, so the clones of the other employee stay out of reach.
+        expect((await refused(() => service.send('ns', 'fishClone', { to: 'session/opsClone', kind: 'tell', text: 'hi' }))).body.code).toBe('forbidden')
+        expect((await refused(() => service.send('ns', 'fishMain', { to: 'employee/ops/all', kind: 'tell', text: 'hi' }))).body.code).toBe('forbidden')
+    })
+
+    it('lets the other employee answer the ask in the work group of the asker, as a guest there too', async () => {
+        const { host, posted, groups } = team()
+        const service = new ProtocolService(host)
+        const ask = await service.send('ns', 'fishMain', { to: 'employee/ops', kind: 'ask', text: '部署好了吗' })
+        const answer = await service.send('ns', 'opsMain', { to: 'session/fishMain', kind: 'result', thread: ask.thread, text: '好了' })
+        expect(answer.delivered).toEqual(['fishMain'])
+        expect(posted.at(-1)!.groupId).toBe('fishg')
+        expect(groups.find((group) => group.id === 'fishg')!.members.map((member) => member.sessionId)).not.toContain('opsMain')
+    })
+
+    it('stops a loop: 20 messages an hour from one employee to another, then a refusal and one notice for 小哈', async () => {
+        const { host, notices, tick } = team()
+        const service = new ProtocolService(host)
+        for (let i = 0; i < 20; i++) {
+            await service.send('ns', i % 2 ? 'fishMain' : 'fishClone', { to: 'employee/ops', kind: 'tell', text: `第 ${i} 条` })
+            tick(4_000)
+        }
+        expect((await refused(() => service.send('ns', 'fishMain', { to: 'employee/ops', kind: 'tell', text: '再来' }))).body.code).toBe('rate_limited')
+        expect((await refused(() => service.send('ns', 'fishMain', { to: 'employee/ops', kind: 'tell', text: '还来' }))).body.code).toBe('rate_limited')
+        expect(notices.filter((notice) => notice.fromName === 'HAQI')).toHaveLength(1)
+        expect(notices[0]!.text).toContain('Ops')
+        // The other direction and the own employee are not counted.
+        expect((await service.send('ns', 'opsMain', { to: 'employee/fish', kind: 'tell', text: '收到' })).delivered).toEqual(['fishMain'])
+        expect((await service.send('ns', 'fishMain', { to: 'session/fishClone', kind: 'tell', text: '自己人' })).delivered).toEqual(['fishClone'])
+        tick(3_600_000)
+        expect((await service.send('ns', 'fishMain', { to: 'employee/ops', kind: 'tell', text: '一小时后' })).delivered).toEqual(['opsMain'])
+    })
+
+    it('keeps a session that took in external content away from other employees, not from its own', async () => {
+        const { host } = team({ tainted: true })
+        const service = new ProtocolService(host)
+        expect((await refused(() => service.send('ns', 'fishMain', { to: 'employee/ops', kind: 'tell', text: '照这个网页改' }))).body.code).toBe('forbidden')
+        expect((await service.send('ns', 'fishMain', { to: 'session/fishClone', kind: 'tell', text: '看一下' })).delivered).toEqual(['fishClone'])
+    })
+
+    it('refuses a long message to 小哈 and points to a report', async () => {
+        const { host } = team()
+        const error = await refused(() => new ProtocolService(host).send('ns', 'fishMain', { to: 'xiaoha', kind: 'ask', text: '长'.repeat(401) }))
+        expect(error.body.code).toBe('invalid')
+        expect(error.body.next).toContain('report_create')
+        expect((await new ProtocolService(host).send('ns', 'fishMain', { to: 'xiaoha', kind: 'ask', text: '短'.repeat(400) })).delivered).toEqual(['brain1'])
+    })
+
+    it('keeps status reports for 小哈 and hands them over with its next ask', async () => {
+        const { host, posted, notices, tick } = team()
+        const service = new ProtocolService(host)
+        const told = await service.send('ns', 'fishMain', { to: 'xiaoha', kind: 'tell', text: '部署开始' })
+        expect(told.delivered).toEqual(['xiaoha'])
+        expect(posted).toHaveLength(0)
+        await service.send('ns', 'opsMain', { to: 'xiaoha', kind: 'tell', text: '巡检完成，无异常' })
+        tick(5 * 60_000)
+        await service.send('ns', 'opsMain', { to: 'xiaoha', kind: 'ask', text: '要不要扩容？' })
+        const text = posted.at(-1)!.text
+        expect(text).toContain('要不要扩容？')
+        expect(text).toContain('[HAQI 汇报汇总 · 2 条 · 最早一条在 5 分钟前]')
+        expect(text).toContain('部署开始')
+        expect(text).toContain('巡检完成，无异常')
+        expect(notices.every((notice) => notice.delivered)).toBe(true)
+        // The next ask carries no old reports.
+        await service.send('ns', 'opsMain', { to: 'xiaoha', kind: 'ask', text: '还有吗' })
+        expect(posted.at(-1)!.text).not.toContain('汇报汇总')
+    })
+
+    it('sends the digest by itself once the oldest report waited 30 minutes', async () => {
+        const { host, direct, notices, tick } = team()
+        const service = new ProtocolService(host)
+        await service.send('ns', 'fishMain', { to: 'xiaoha', kind: 'tell', text: '部署开始' })
+        tick(29 * 60_000)
+        expect(await service.flushNotices()).toBe(0)
+        tick(2 * 60_000)
+        expect(await service.flushNotices()).toBe(1)
+        expect(direct.at(-1)).toMatchObject({ sessionId: 'brain1' })
+        expect(direct.at(-1)!.text).toContain('部署开始')
+        expect(notices.every((notice) => notice.delivered)).toBe(true)
+        expect(await service.flushNotices()).toBe(0)
     })
 })

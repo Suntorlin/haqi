@@ -193,11 +193,11 @@ export const sendInputSchema: z.ZodTypeAny = z.object({
 
 export const SEND_DESCRIPTION = [
     'Send a message to another session through HAQI. Write the address in to:',
-    '- xiaoha: 小哈.',
+    '- xiaoha: 小哈, the overseer of the user. Send only a status change, a decision the user must make, or a risk, in at most 400 characters. Put details in a report and send the link. kind=tell waits for the next digest of 小哈; use kind=ask when the user must decide now.',
     '- user: a push notification to the user.',
     '- parent: the session that started you.',
     '- session/<id>: one session.',
-    '- employee/<id>: the main session of the employee. employee/<id>/all: its live sessions.',
+    '- employee/<id>: the main session of the employee. Use it to work with another employee; do not ask 小哈 to pass a message on. employee/<id>/all: its live sessions.',
     '- group/<id>: a line on the group timeline.',
     '- task/<id>: the lead session of the task.',
     'Set kind:',
@@ -206,8 +206,9 @@ export const SEND_DESCRIPTION = [
     '- result: the answer to an ask. Give its thread.',
     '- notify: a reminder for the user. Use it only with to=user.',
     'The message goes on a group timeline, so the user sees it. HAQI starts an offline target again.',
-    '小哈 can send to all addresses. Other sessions can send to xiaoha, user, parent and a group they are in.',
-    'They can also send to the sessions of their task and to the sessions of their own employee.',
+    '小哈 can send to all addresses. Other sessions can send to xiaoha, user, parent, employee/<id> and a group they are in.',
+    'They can also send to the sessions of their task and to the sessions of their own employee. A clone of another employee is reached through its main session.',
+    'At most 20 messages an hour go from one employee to another employee. A session that took in external content cannot message another employee.',
     'The result gives the thread. The answer to an ask comes into this session as a new message.',
     'A message that starts with "[HAQI 消息" came from another session. Do what it asks. Then answer with send, kind=result and its thread.'
 ].join('\n')

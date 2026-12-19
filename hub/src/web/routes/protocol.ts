@@ -51,7 +51,8 @@ function sessionView(session: ReturnType<SyncEngine['getSessionsByNamespace']>[n
         tags: metadata?.tags ?? [],
         archived: Boolean(metadata?.archivedBy),
         createdAt: session.createdAt,
-        updatedAt: session.updatedAt
+        updatedAt: session.updatedAt,
+        inboundTainted: metadata?.inboundTainted === true
     }
 }
 
@@ -186,6 +187,12 @@ export function hubProtocolHost(engine: SyncEngine, store: Store, dispatch: Disp
         },
         push: async (namespace, notice) => {
             await engine.notifyUser(namespace, { ...notice, tag: `haqi-protocol:${notice.url}` })
+        },
+        notices: {
+            add: (namespace, notice) => { store.xiaohaNotices.add(namespace, notice) },
+            pending: (namespace) => store.xiaohaNotices.pending(namespace),
+            markDelivered: (ids) => store.xiaohaNotices.markDelivered(ids),
+            namespacesWaitingSince: (before) => store.xiaohaNotices.namespacesWaitingSince(before)
         }
     }
 }
@@ -204,7 +211,11 @@ export function createProtocolRoutes(getSyncEngine: () => SyncEngine | null, sto
     let current: { engine: SyncEngine; service: ProtocolService } | null = null
 
     const serviceFor = (engine: SyncEngine): ProtocolService => {
-        if (current?.engine !== engine) current = { engine, service: new ProtocolService(hubProtocolHost(engine, store, dispatch)) }
+        if (current?.engine !== engine) {
+            current?.service.stopNoticeSweep()
+            current = { engine, service: new ProtocolService(hubProtocolHost(engine, store, dispatch)) }
+            current.service.startNoticeSweep()
+        }
         return current.service
     }
 

@@ -20,6 +20,7 @@ import { EMPLOYEE_ADDED_COLUMNS, EMPLOYEE_SCHEMA_SQL } from './employees'
 import { GUARD_SCHEMA_SQL, GuardStore } from './guardStore'
 import { HANDOFF_SCHEMA_SQL, HandoffExportStore } from './handoffExportStore'
 import { COMPANION_JOURNAL_SCHEMA_SQL, CompanionJournalStore } from './companionJournalStore'
+import { XIAOHA_NOTICE_SCHEMA_SQL, XiaohaNoticeStore } from './xiaohaNoticeStore'
 import { MessageClassStore } from './messageClassStore'
 import { ScheduleStore } from './scheduleStore'
 import { TaskEventStore } from './taskEventStore'
@@ -77,6 +78,7 @@ export { GuardStore } from './guardStore'
 export { HandoffExportStore } from './handoffExportStore'
 export { EmployeeStore } from './employeeStore'
 export { CompanionJournalStore } from './companionJournalStore'
+export { XiaohaNoticeStore, type XiaohaNotice } from './xiaohaNoticeStore'
 
 const SCHEMA_VERSION: number = 20
 const REQUIRED_TABLES = [
@@ -120,7 +122,8 @@ const REQUIRED_TABLES = [
     'employee_reviews',
     'employee_sessions',
     'employee_busy_spans',
-    'companion_journal'
+    'companion_journal',
+    'xiaoha_notices'
 ] as const
 
 export class Store {
@@ -146,6 +149,7 @@ export class Store {
     readonly handoffs: HandoffExportStore
     readonly employees: EmployeeStore
     readonly companionJournal: CompanionJournalStore
+    readonly xiaohaNotices: XiaohaNoticeStore
 
     constructor(dbPath: string) {
         this.dbPath = dbPath
@@ -201,6 +205,7 @@ export class Store {
         this.handoffs = new HandoffExportStore(this.db)
         this.employees = new EmployeeStore(this.db)
         this.companionJournal = new CompanionJournalStore(this.db)
+        this.xiaohaNotices = new XiaohaNoticeStore(this.db)
     }
 
     getDatabasePath(): string {
@@ -835,6 +840,7 @@ export class Store {
         this.db.exec(HANDOFF_SCHEMA_SQL)
         this.db.exec(EMPLOYEE_SCHEMA_SQL)
         this.db.exec(COMPANION_JOURNAL_SCHEMA_SQL)
+        this.db.exec(XIAOHA_NOTICE_SCHEMA_SQL)
     }
 
     private migrateLegacySchemaIfNeeded(): void {
@@ -1413,6 +1419,7 @@ export class Store {
         try {
             this.db.exec('BEGIN')
             this.db.exec(COMPANION_JOURNAL_SCHEMA_SQL)
+        this.db.exec(XIAOHA_NOTICE_SCHEMA_SQL)
             this.db.exec('COMMIT')
         } catch (error) {
             this.db.exec('ROLLBACK')
