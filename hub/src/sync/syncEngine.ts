@@ -514,9 +514,10 @@ export class SyncEngine {
     readonly machineProbe: MachineProbeService
     private readonly autoApprovalInFlight: Set<string> = new Set()
     private readonly activeGroupRoutesBySession: Map<string, GroupRouteContext> = new Map()
-    // Routes registered at queue-dispatch time for flavors (claude/gemini) that don't
-    // echo routeContext in their user-message echo. Prevents the echo from clearing the route.
-    private readonly queuePendingRoutes: Map<string, GroupRouteContext> = new Map()
+    // Routes of group messages in a session's queue (claude/gemini), oldest first. A message queued while the session
+    // is busy waits here and does not take over the running turn: claude echoes its route when the queue hands the
+    // message over; gemini echoes no route, so its echo takes the oldest one.
+    private readonly queuePendingRoutes: Map<string, GroupRouteContext[]> = new Map()
     private readonly bufferedCodexMirrorsBySession: Map<string, BufferedCodexGroupMirror> = new Map()
     private readonly pendingNoteRefreshDraftByTaskKey: Map<string, string> = new Map()
     private readonly pendingNoteRefreshMirroredByTaskKey: Set<string> = new Set()
@@ -1359,8 +1360,7 @@ export class SyncEngine {
         if (activeRoute) {
             this.clearPendingNoteRefreshDraft(activeRoute)
         }
-        const pendingRoute = this.queuePendingRoutes.get(payload.sid)
-        if (pendingRoute) {
+        for (const pendingRoute of this.queuePendingRoutes.get(payload.sid) ?? []) {
             this.clearPendingNoteRefreshDraft(pendingRoute)
         }
         this.activeGroupRoutesBySession.delete(payload.sid)
@@ -1946,6 +1946,39 @@ export class SyncEngine {
             && (left.traceId ?? null) === (right.traceId ?? null)
     }
 
+    /**
+     * A group message goes into the queue of a claude or gemini session. An idle session starts its route at once.
+     * A busy one keeps the route of its running turn: the new route waits until the queue hands the message over.
+     */
+    private queueRoute(sessionId: string, route: GroupRouteContext): void {
+        const pending = this.queuePendingRoutes.get(sessionId) ?? []
+        pending.push(route)
+        this.queuePendingRoutes.set(sessionId, pending)
+        const busy = Boolean(this.sessionCache.getSession(sessionId)?.thinking) || this.activeGroupRoutesBySession.has(sessionId)
+        if (!busy) {
+            this.activeGroupRoutesBySession.set(sessionId, route)
+        }
+    }
+
+    /** The queue did not take the message: forget its route. */
+    private unqueueRoute(sessionId: string, route: GroupRouteContext): void {
+        this.dropQueuedRoute(sessionId, route)
+        const active = this.activeGroupRoutesBySession.get(sessionId)
+        if (active && this.isSameGroupRoute(active, route)) {
+            this.activeGroupRoutesBySession.delete(sessionId)
+        }
+    }
+
+    /** A route started or finished: take it, and the routes merged into it, out of the queue. */
+    private dropQueuedRoute(sessionId: string, route: GroupRouteContext): void {
+        const pending = this.queuePendingRoutes.get(sessionId)
+        if (!pending) return
+        const taskIds = new Set(routeTaskIds(route))
+        const left = pending.filter((entry) => !this.isSameGroupRoute(entry, route) && !(entry.taskId && taskIds.has(entry.taskId)))
+        if (left.length > 0) this.queuePendingRoutes.set(sessionId, left)
+        else this.queuePendingRoutes.delete(sessionId)
+    }
+
     private isCodexGroupSession(sessionId: string, namespace: string): boolean {
         const session = this.getSessionByNamespace(sessionId, namespace)
         return session?.metadata?.flavor === 'codex'
@@ -2069,6 +2102,7 @@ export class SyncEngine {
                     }
                 }
                 this.activeGroupRoutesBySession.set(sessionId, routeFromMeta)
+                this.dropQueuedRoute(sessionId, routeFromMeta)
                 for (const taskId of routeTaskIds(routeFromMeta)) {
                     this.groupService.updateTaskExecutionStatus({
                         groupId: routeFromMeta.groupId,
@@ -2078,12 +2112,16 @@ export class SyncEngine {
                     })
                 }
             } else {
-                // No routeContext in this user message. If a queue-pending route
-                // exists (claude/gemini don't echo routeContext in their user echo),
-                // keep the route alive rather than clearing it.
-                const pendingRoute = this.queuePendingRoutes.get(sessionId)
-                if (pendingRoute) {
-                    this.activeGroupRoutesBySession.set(sessionId, pendingRoute)
+                // No routeContext in this user message. Gemini echoes no route when its queue hands over a group
+                // message: the oldest queued route starts. Claude echoes the route of a group message, so an echo
+                // without one is a message of the user: the running route stays as it is, and the queued ones wait.
+                const pending = this.queuePendingRoutes.get(sessionId) ?? []
+                if (pending.length > 0) {
+                    if (this.getSessionByNamespace(sessionId, namespace)?.metadata?.flavor === 'gemini') {
+                        const next = pending.shift()!
+                        if (pending.length === 0) this.queuePendingRoutes.delete(sessionId)
+                        this.activeGroupRoutesBySession.set(sessionId, next)
+                    }
                 } else {
                     const activeRoute = this.activeGroupRoutesBySession.get(sessionId)
                     if (activeRoute) {
@@ -2156,7 +2194,8 @@ export class SyncEngine {
                 })
             }
             this.activeGroupRoutesBySession.delete(sessionId)
-            this.queuePendingRoutes.delete(sessionId)
+            // Only the route of this turn is done; the routes still in the queue wait for their own turns.
+            this.dropQueuedRoute(sessionId, route)
             return
         }
 
@@ -2253,33 +2292,26 @@ export class SyncEngine {
         }
 
         if (flavor === 'claude') {
-            // Pre-register route in both maps. queuePendingRoutes prevents the
-            // user-message echo (which lacks routeContext) from clearing the route.
-            this.activeGroupRoutesBySession.set(targetSessionId, routeContext)
-            this.queuePendingRoutes.set(targetSessionId, routeContext)
+            this.queueRoute(targetSessionId, routeContext)
             const result = await this.enqueueAfterWake(woke, () => this.enqueueClaudeMessage(targetSessionId, {
                 text: payload.command,
                 meta: { routeContext }
             }))
             if (!result.success) {
-                this.activeGroupRoutesBySession.delete(targetSessionId)
-                this.queuePendingRoutes.delete(targetSessionId)
+                this.unqueueRoute(targetSessionId, routeContext)
                 throw new Error(result.error ?? 'Failed to enqueue Claude task')
             }
             return
         }
 
         if (flavor === 'gemini') {
-            // Same treatment as claude
-            this.activeGroupRoutesBySession.set(targetSessionId, routeContext)
-            this.queuePendingRoutes.set(targetSessionId, routeContext)
+            this.queueRoute(targetSessionId, routeContext)
             const result = await this.enqueueAfterWake(woke, () => this.enqueueCodexMessage(targetSessionId, {
                 text: payload.command,
                 meta: { routeContext }
             }))
             if (!result.success) {
-                this.activeGroupRoutesBySession.delete(targetSessionId)
-                this.queuePendingRoutes.delete(targetSessionId)
+                this.unqueueRoute(targetSessionId, routeContext)
                 throw new Error(result.error ?? 'Failed to enqueue Gemini task')
             }
             return
@@ -2379,25 +2411,17 @@ ${note.content}
             const flavor = session?.metadata?.flavor ?? 'claude'
 
             if (flavor === 'claude') {
-                // Pre-register route for claude (similar to dispatchGroupTask)
-                this.activeGroupRoutesBySession.set(member.sessionId!, routeContext)
-                this.queuePendingRoutes.set(member.sessionId!, routeContext)
+                this.queueRoute(member.sessionId!, routeContext)
                 const result = await this.enqueueClaudeMessage(member.sessionId!, message)
                 if (!result.success) {
-                    // Clean up on failure
-                    this.activeGroupRoutesBySession.delete(member.sessionId!)
-                    this.queuePendingRoutes.delete(member.sessionId!)
+                    this.unqueueRoute(member.sessionId!, routeContext)
                     console.warn(`[SyncEngine] Failed to broadcast note to claude session ${member.sessionId}: ${result.error}`)
                 }
             } else if (flavor === 'gemini') {
-                // Same treatment as claude
-                this.activeGroupRoutesBySession.set(member.sessionId!, routeContext)
-                this.queuePendingRoutes.set(member.sessionId!, routeContext)
+                this.queueRoute(member.sessionId!, routeContext)
                 const result = await this.enqueueCodexMessage(member.sessionId!, message)
                 if (!result.success) {
-                    // Clean up on failure
-                    this.activeGroupRoutesBySession.delete(member.sessionId!)
-                    this.queuePendingRoutes.delete(member.sessionId!)
+                    this.unqueueRoute(member.sessionId!, routeContext)
                     console.warn(`[SyncEngine] Failed to broadcast note to gemini session ${member.sessionId}: ${result.error}`)
                 }
             } else if (flavor === 'codex') {
