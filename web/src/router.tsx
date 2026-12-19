@@ -1,6 +1,6 @@
 import { H01Icon } from '@/companion/H01'
 import { VoiceRoom, VoiceCompanion } from '@/companion/VoiceCompanion'
-import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { ScrollRow } from '@/components/ui/ScrollRow'
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
@@ -35,7 +35,6 @@ import {
     loadReviewLoopsIndexPage,
     loadGalleryPage,
     loadScheduledDetailPage,
-    loadSessionChat,
     loadSettingsPage,
     loadMePage
 } from '@/lib/route-preload'
@@ -53,6 +52,8 @@ import { FitText } from '@/components/ui/FitText'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import { applySessionTagOrder, loadHiddenSessionTags, loadSessionTagOrder, moveSessionTag, persistHiddenSessionTags, persistSessionTagOrder } from '@/components/sessionTagOrder'
 import { SessionTagManagerDialog } from '@/components/SessionTagManagerDialog'
+import { SessionChatView } from '@/routes/sessions/SessionChatView'
+import { SessionsLayoutContext, type SessionsLayoutContextValue } from '@/routes/sessions/sessionsLayoutContext'
 import {
     loadLastSessionConfig,
     loadPreferredAgent,
@@ -71,28 +72,20 @@ import { LoadingState } from '@/components/LoadingState'
 import { useAppContext } from '@/lib/app-context'
 import { useAppGoBack } from '@/hooks/useAppGoBack'
 import { isTelegramApp } from '@/hooks/useTelegram'
-import { useMessages } from '@/hooks/queries/useMessages'
-import { useConversationTurns } from '@/hooks/queries/useConversationTurns'
 import { useEmployees } from '@/hooks/queries/useEmployees'
 import { useSchedules } from '@/hooks/queries/useSchedules'
 import { useMachines } from '@/hooks/queries/useMachines'
-import { useSession } from '@/hooks/queries/useSession'
 import { useSessions } from '@/hooks/queries/useSessions'
 import { useTaskActions, useTasks } from '@/hooks/queries/useTasks'
-import { useSlashCommands } from '@/hooks/queries/useSlashCommands'
-import { useSkills } from '@/hooks/queries/useSkills'
-import { useSendMessage } from '@/hooks/mutations/useSendMessage'
 import { useGroupActions } from '@/hooks/mutations/useGroupActions'
 import { useSpawnSession } from '@/hooks/mutations/useSpawnSession'
 import { queryKeys } from '@/lib/query-keys'
 import { useToast } from '@/lib/toast-context'
 import { useTranslation } from '@/lib/use-translation'
-import { fetchLatestMessages, seedMessageWindowFromSession } from '@/lib/message-window-store'
 import { useSessionListDensity, type SessionListDensity } from '@/hooks/useSessionListDensity'
 import { useSessionSidebarVisibility } from '@/hooks/useSessionSidebarVisibility'
 import { useLongPress } from '@/hooks/useLongPress'
 import { usePlatform } from '@/hooks/usePlatform'
-import { useChatViewMode } from '@/hooks/useChatViewMode'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { RenameSessionDialog } from '@/components/RenameSessionDialog'
@@ -129,7 +122,6 @@ import { useReviewLoops } from '@/hooks/queries/useReviewLoops'
 import type { ReviewLoop } from '@/types/api'
 import { ReviewLoopStatusBadge, CreateLoopModal, type CreateLoopData } from '@/components/ReviewLoop'
 
-const SessionChat = lazy(() => loadSessionChat().then((m) => ({ default: m.SessionChat })))
 const NewSession = lazy(() => loadNewSession().then((m) => ({ default: m.NewSession })))
 const NewTaskForm = lazy(() => loadNewTaskForm().then((m) => ({ default: m.NewTaskForm })))
 
@@ -151,18 +143,6 @@ type NewSessionSearch = {
     directory?: string
     machineId?: string
     tag?: string
-}
-
-type SessionsLayoutContextValue = {
-    toggleSidebarFromHeader: () => void
-    showDesktopSidebar: boolean
-    density: SessionListDensity
-}
-
-const SessionsLayoutContext = createContext<SessionsLayoutContextValue | null>(null)
-
-function useSessionsLayoutContext() {
-    return useContext(SessionsLayoutContext)
 }
 
 function toNewSessionSearch(preset?: NewSessionPreset): NewSessionSearch {
@@ -705,193 +685,8 @@ function SessionsIndexPage() {
 }
 
 function SessionPage() {
-    const { api } = useAppContext()
-    const { t } = useTranslation()
-    const goBack = useAppGoBack()
-    const navigate = useNavigate()
-    const queryClient = useQueryClient()
-    const { addToast } = useToast()
-    const sessionsLayout = useSessionsLayoutContext()
-    const density = sessionsLayout?.density ?? 'comfortable'
     const { sessionId } = useParams({ from: '/sessions/$sessionId' })
-    const {
-        session,
-        isFetching: sessionFetching,
-        error: sessionError,
-        notFound: sessionNotFound,
-        refetch: refetchSession,
-    } = useSession(api, sessionId)
-    const { viewMode, setViewMode } = useChatViewMode()
-    const {
-        messages,
-        warning: messagesWarning,
-        isLoading: messagesLoading,
-        isLoadingMore: messagesLoadingMore,
-        hasMore: messagesHasMore,
-        newestSeq,
-        loadMore: loadMoreMessages,
-        refetch: refetchMessages,
-        pendingCount,
-        messagesVersion,
-        flushPending,
-        setAtBottom,
-    } = useMessages(api, sessionId, { enabled: viewMode === 'normal' || viewMode === 'cli' })
-    const {
-        turns,
-        warning: turnsWarning,
-        isLoading: turnsLoading,
-        isLoadingMore: turnsLoadingMore,
-        hasMore: turnsHasMore,
-        loadMore: loadMoreTurns,
-        refetch: refetchTurns
-    } = useConversationTurns(api, sessionId, { enabled: viewMode === 'brief' || viewMode === 'pages' })
-    const {
-        sendMessage,
-        retryMessage,
-        isSending,
-    } = useSendMessage(api, sessionId, {
-        resolveSessionId: async (currentSessionId) => {
-            if (!api || !session || session.active) {
-                return currentSessionId
-            }
-            try {
-                return await api.resumeSession(currentSessionId)
-            } catch (error) {
-                const message = error instanceof Error ? error.message : t('session.resumeFailed')
-                addToast({
-                    title: t('session.resumeFailed'),
-                    body: message,
-                    sessionId: currentSessionId,
-                    url: ''
-                })
-                throw error
-            }
-        },
-        onSessionResolved: (resolvedSessionId) => {
-            void (async () => {
-                if (api) {
-                    if (session && resolvedSessionId !== session.id) {
-                        seedMessageWindowFromSession(session.id, resolvedSessionId)
-                        queryClient.setQueryData(queryKeys.session(resolvedSessionId), {
-                            session: { ...session, id: resolvedSessionId, active: true }
-                        })
-                    }
-                    try {
-                        await Promise.all([
-                            queryClient.prefetchQuery({
-                                queryKey: queryKeys.session(resolvedSessionId),
-                                queryFn: () => api.getSession(resolvedSessionId),
-                            }),
-                            fetchLatestMessages(api, resolvedSessionId),
-                        ])
-                    } catch {
-                    }
-                }
-                navigate({
-                    to: '/sessions/$sessionId',
-                    params: { sessionId: resolvedSessionId },
-                    replace: true
-                })
-            })()
-        },
-        onBlocked: (reason) => {
-            if (reason === 'no-api') {
-                addToast({
-                    title: t('send.blocked.title'),
-                    body: t('send.blocked.noConnection'),
-                    sessionId: sessionId ?? '',
-                    url: ''
-                })
-            }
-            // 'no-session' and 'pending' don't need toast - either invalid state or expected behavior
-        }
-    })
-
-    // Get agent type from session metadata for slash commands
-    const agentType = session?.metadata?.flavor ?? 'claude'
-    const {
-        getSuggestions: getSlashSuggestions,
-    } = useSlashCommands(api, sessionId, agentType)
-    const {
-        getSuggestions: getSkillSuggestions,
-    } = useSkills(api, sessionId)
-
-    const getAutocompleteSuggestions = useCallback(async (query: string) => {
-        if (query.startsWith('$')) {
-            return await getSkillSuggestions(query)
-        }
-        return await getSlashSuggestions(query)
-    }, [getSkillSuggestions, getSlashSuggestions])
-
-    const refreshSelectedSession = useCallback(() => {
-        void refetchSession()
-        void refetchMessages()
-        void refetchTurns()
-    }, [refetchMessages, refetchSession, refetchTurns])
-
-    if (!session) {
-        if (sessionError && !sessionFetching) {
-            return (
-                <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center">
-                    <div className="max-w-sm text-footnote text-[var(--social-fg-muted)]">
-                        {sessionNotFound ? t('session.load.notFound') : t('session.load.failed')}
-                    </div>
-                    <div className="flex items-center gap-2">
-                        {sessionNotFound ? null : (
-                            <Button size="sm" onClick={() => void refetchSession()}>
-                                {t('session.load.retry')}
-                            </Button>
-                        )}
-                        <Button size="sm" variant="outline" onClick={() => navigate({ to: '/sessions' })}>
-                            {t('session.load.back')}
-                        </Button>
-                    </div>
-                </div>
-            )
-        }
-        return (
-            <div className="flex-1 flex items-center justify-center p-4">
-                <LoadingState label={t('loading.session')} className="text-footnote" />
-            </div>
-        )
-    }
-
-    return (
-        <Suspense fallback={null}>
-            <SessionChat
-                api={api}
-                session={session}
-                messages={messages}
-                messagesWarning={messagesWarning}
-                hasMoreMessages={messagesHasMore}
-                isLoadingMessages={messagesLoading}
-                isLoadingMoreMessages={messagesLoadingMore}
-                turns={turns}
-                turnsWarning={turnsWarning}
-                hasMoreTurns={turnsHasMore}
-                isLoadingTurns={turnsLoading}
-                isLoadingMoreTurns={turnsLoadingMore}
-                isSending={isSending}
-                pendingCount={pendingCount}
-                newestMessageSeq={newestSeq}
-                messagesVersion={messagesVersion}
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-                onBack={goBack}
-                onRefresh={refreshSelectedSession}
-                onLoadMore={loadMoreMessages}
-                onLoadMoreTurns={loadMoreTurns}
-                onSend={sendMessage}
-                onFlushPending={flushPending}
-                onAtBottomChange={setAtBottom}
-                onRetryMessage={retryMessage}
-                autocompleteSuggestions={getAutocompleteSuggestions}
-                onToggleSidebar={sessionsLayout?.toggleSidebarFromHeader}
-                sidebarVisible={sessionsLayout?.showDesktopSidebar ?? false}
-                density={density}
-            />
-        </Suspense>
-    )
+    return <SessionChatView sessionId={sessionId} />
 }
 
 function SessionDetailRoute() {
