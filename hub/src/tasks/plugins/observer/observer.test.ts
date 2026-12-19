@@ -35,6 +35,14 @@ describe('observer', () => {
         ])
     })
 
+    it('marks a stopped subtask running again once its session is back (resumed or moved to another account)', () => {
+        const back = { ...base, subtask: { ...subtask, state: 'stopped' as const } }
+        expect(observe([back], [signal('stopped:api', 'stopped')], now)).toEqual([
+            { type: 'clear', key: 'stopped:api' },
+            { type: 'state', subtaskId: 'api', state: 'running' }
+        ])
+    })
+
     it('reminds a silent executor first, and tells the user only if it stays silent', () => {
         const silent = { ...base, lastMessageAt: now - OBSERVER_LIMITS.silentRemindMs - 1 }
         expect(observe([silent], [], now)).toMatchObject([{ type: 'remind' }, { type: 'signal', notify: false, signal: { kind: 'reminded' } }])
