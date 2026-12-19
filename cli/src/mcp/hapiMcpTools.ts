@@ -157,7 +157,7 @@ export const LOG_DESCRIPTION = [
 export const spawnInputSchema: z.ZodTypeAny = z.object({
     task: z.string().min(1).max(20_000).describe('The one job the clone does, with everything it needs to know'),
     title: z.string().min(1).max(80).optional().describe('Short name of the job; shown in the session list'),
-    key: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/).optional().describe('Optional name of a long-lived clone: the next job with the same key goes to it while it is alive')
+    key: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/).optional().describe('Optional name of a long-lived clone: the next job with the same key goes to it while it is alive. The key "resident" is your resident clone: it keeps its context, comes back when it went offline, and does not count against the 5 clones')
 })
 
 export const SPAWN_DESCRIPTION = 'Start a clone of yourself: a new session with your identity that does one job in parallel. The clone sends its result back to you with send (to=parent, kind=result). Only 小哈 and the main session of an employee can use it. At most 5 clones run at the same time. A clone cannot start clones. Use it for independent jobs. For large code changes, use task_escalate.'

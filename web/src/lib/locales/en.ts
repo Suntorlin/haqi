@@ -2058,6 +2058,7 @@ export default {
   'employees.detail.cloneHint': 'Start another session with this identity that does only the job above, next to the main session',
   'employees.detail.clone.created': 'Clone started on the job.',
   'employees.detail.clone.sent': 'The clone with this name is still online; it got the job.',
+  'employees.detail.clone.resumed': 'The resident clone came back with what it knew; it got the job.',
   'employees.detail.workGroup': 'Work group',
   'employees.detail.workGroupHint': 'The main session and the clones hand out jobs and report results here',
   'employees.detail.sessionResult': 'Result: {text}',

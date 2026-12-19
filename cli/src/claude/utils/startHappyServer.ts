@@ -408,6 +408,8 @@ export async function startHappyServer(client: ApiSessionClient) {
             });
             const summary = payload.outcome === 'sent'
                 ? `The live clone session/${String(payload.sessionId)} got the job.`
+                : payload.outcome === 'resumed'
+                ? `The resident clone session/${String(payload.sessionId)} came back and got the job.`
                 : `Clone started: session/${String(payload.sessionId)}. It sends its result back to you with send; go on with your other work.`;
             return buildToolResult(payload, summary);
         } catch (error) {

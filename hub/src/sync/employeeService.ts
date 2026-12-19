@@ -116,9 +116,15 @@ export type CloneSettings = {
 
 export type EmployeeCloneResult = {
     sessionId: string
-    /** created: a new clone; sent: a live clone with the same key got the job. */
-    outcome: 'created' | 'sent'
+    /** created: a new clone; sent: a live clone with the same key got the job; resumed: the resident clone came back. */
+    outcome: 'created' | 'sent' | 'resumed'
 }
+
+/**
+ * The key of the resident clone: the one clone an employee keeps for small talk and small jobs. It keeps its context
+ * between jobs, comes back (resume) when it went offline, and does not count against MAX_LIVE_CLONES.
+ */
+export const RESIDENT_CLONE_KEY = 'resident'
 
 /** What a line into the employee's work group is: a note for the record, or a message the target sessions receive. */
 export type EmployeeGroupLine =
@@ -430,6 +436,7 @@ export class EmployeeService {
         }
 
         const clones = this.store.employees.sessions(namespace, employeeId, 100).filter((row) => row.role === 'clone')
+        const resident = input.key === RESIDENT_CLONE_KEY
         if (input.key) {
             const named = clones.find((row) => row.key === input.key && this.host.session(namespace, row.sessionId)?.active)
             if (named && await this.host.send(named.sessionId, this.cloneJob(text, input.spawnedBy), { source: 'employee-clone' })) {
@@ -437,17 +444,22 @@ export class EmployeeService {
                 return { sessionId: named.sessionId, outcome: 'sent' }
             }
         }
-        const running = clones.filter((row) => this.host.session(namespace, row.sessionId)?.active).length
-        if (running >= MAX_LIVE_CLONES) {
+        if (resident) {
+            // The resident clone went offline: bring the same session back, so it keeps what it knows.
+            const resumed = await this.resumeResidentClone(namespace, employee, clones, text, input.spawnedBy)
+            if (resumed) return resumed
+        }
+        const running = clones.filter((row) => row.key !== RESIDENT_CLONE_KEY && this.host.session(namespace, row.sessionId)?.active).length
+        if (!resident && running >= MAX_LIVE_CLONES) {
             throw new EmployeeError(`已有 ${running} 个分身在跑（上限 ${MAX_LIVE_CLONES}）。等它们做完，或先关掉一个。`, 429)
         }
         if (!this.host.machineOnline(namespace, employee.machineId)) {
             throw new EmployeeError('员工的默认机器不在线，无法开分身', 503)
         }
 
-        const title = excerpt(input.title?.trim() || text, 40)
+        const title = resident ? '常驻分身' : excerpt(input.title?.trim() || text, 40)
         const statePackage = await this.buildStatePackage(namespace, employee)
-        const brief = this.cloneBrief(employee, text, input.spawnedBy)
+        const brief = this.cloneBrief(employee, text, input.spawnedBy, resident)
         const spawned = await this.host.spawn({
             namespace, employee, text: `${statePackage}\n\n${brief}`, meta: { source: 'employee-clone' }, role: 'clone',
             settings: { model: input.model, thinkEffort: input.thinkEffort, serviceTier: input.serviceTier, yolo: input.yolo, claudeAccountId: input.claudeAccountId }
@@ -475,20 +487,43 @@ export class EmployeeService {
         return { sessionId, outcome: 'created' }
     }
 
+    /** The newest resident clone row whose session still exists, resumed and given the job; null when it cannot come back. */
+    private async resumeResidentClone(
+        namespace: string, employee: StoredEmployee, clones: StoredEmployeeSession[], text: string, spawnedBy: string | null
+    ): Promise<EmployeeCloneResult | null> {
+        const row = clones.find((item) => item.key === RESIDENT_CLONE_KEY && this.host.session(namespace, item.sessionId))
+        if (!row) return null
+        const resumedId = await this.host.resume(namespace, row.sessionId).catch(() => null)
+        if (!resumedId) return null
+        if (resumedId !== row.sessionId) {
+            this.store.employees.moveSession(row.sessionId, resumedId, namespace)
+            this.moveRunLog(row.sessionId, resumedId)
+        }
+        this.registerRunLog(resumedId, employee)
+        this.joinWorkGroup(namespace, employee, [resumedId])
+        if (!await this.host.send(resumedId, this.cloneJob(text, spawnedBy), { source: 'employee-clone' })) return null
+        await this.appendRunLog(namespace, employee, resumedId, 'goal', `新任务：${excerpt(text, 200)}`)
+        this.host.changed(namespace, employee.id)
+        return { sessionId: resumedId, outcome: 'resumed' }
+    }
+
     /** What a clone is told after the state package: it is a clone, its one job, where the result goes, the rules. */
-    private cloneBrief(employee: StoredEmployee, text: string, spawnedBy: string | null): string {
+    private cloneBrief(employee: StoredEmployee, text: string, spawnedBy: string | null, resident = false): string {
         const replyTo = spawnedBy
             ? `做完用 send 把结果发给派活的会话（to=session/${spawnedBy}，kind=result）。`
             : '派活的是用户：结果写进 log 的 done，用户在网页上看。'
         return [
-            '[HAQI 分身任务]',
-            `你是「${employee.name}」的分身，不是总管。总管是主会话${employee.mainSessionId ? ` ${employee.mainSessionId}` : '（现在没有在线的主会话）'}。`,
+            resident ? '[HAQI 常驻分身]' : '[HAQI 分身任务]',
+            `你是「${employee.name}」的${resident ? '常驻分身' : '分身'}，不是总管。总管是主会话${employee.mainSessionId ? ` ${employee.mainSessionId}` : '（现在没有在线的主会话）'}。`,
+            ...(resident ? ['总管把简单的对话和小活交给你。你会一直在，后面的活还会发到这个会话，记住前面做过的事。'] : []),
             `派你来的：${spawnedBy ? `会话 ${spawnedBy}` : '用户'}。`,
-            '你的任务：',
+            resident ? '第一件活：' : '你的任务：',
             text,
             '',
             '规则：',
-            '1. 只做这一件事。开始用 log 记 goal，做完记 done，写清结果。',
+            resident
+                ? '1. 一次做一件活。每件开始用 log 记 goal，做完记 done，写清结果。'
+                : '1. 只做这一件事。开始用 log 记 goal，做完记 done，写清结果。',
             `2. ${replyTo}`,
             '3. 要别的分身或总管配合：find（kind=session）看谁在线，send 发消息。',
             '4. 你不能再开分身。活太大，用 task_escalate 拆成任务。',

@@ -26,6 +26,9 @@ type Harness = {
     alerts: string[]
     setOnline: (online: boolean) => void
     slowSpawn: (ms: number) => void
+    /** The session stops but stays on record, as a process that ended: resume can bring it back. */
+    stopSession: (sessionId: string) => void
+    resumes: string[]
 }
 
 function harness(): Harness {
@@ -37,6 +40,8 @@ function harness(): Harness {
     let clock = 1_000_000
     const state = { spawns: 0 }
     const liveSessions = new Set<string>()
+    const stoppedSessions = new Set<string>()
+    const resumes: string[] = []
     const archived: string[] = []
 
     const spawnInputs: Array<{ text: string; meta?: Record<string, unknown>; settings?: Record<string, unknown> }> = []
@@ -57,9 +62,17 @@ function harness(): Harness {
             liveSessions.add(`session-${state.spawns}`)
             return { sessionId: `session-${state.spawns}` }
         },
-        resume: async () => null,
+        resume: async (_namespace, sessionId) => {
+            if (!stoppedSessions.has(sessionId)) return null
+            resumes.push(sessionId)
+            stoppedSessions.delete(sessionId)
+            liveSessions.add(sessionId)
+            return sessionId
+        },
         send: async (sessionId, text, meta) => { sends.push({ sessionId, text, meta }); return true },
-        session: (_namespace, sessionId) => liveSessions.has(sessionId) ? { active: true, busy: false, summaryText: null } : null,
+        session: (_namespace, sessionId) => liveSessions.has(sessionId)
+            ? { active: true, busy: false, summaryText: null }
+            : stoppedSessions.has(sessionId) ? { active: false, busy: false, summaryText: null } : null,
         archive: async (sessionId) => { liveSessions.delete(sessionId); archived.push(sessionId) },
         sessionEmployeeId: () => store.employees.listAll()[0]?.id ?? null,
         rename: async () => {},
@@ -127,7 +140,9 @@ function harness(): Harness {
         alerts,
         get spawns() { return state.spawns },
         setOnline: (value) => { online = value },
-        slowSpawn: (ms) => { spawnDelay = ms }
+        slowSpawn: (ms) => { spawnDelay = ms },
+        stopSession: (sessionId) => { liveSessions.delete(sessionId); stoppedSessions.add(sessionId) },
+        resumes
     }
 }
 
@@ -487,6 +502,47 @@ describe('EmployeeService', () => {
 
         const empty = h.service.metrics('default', employee.id, t0 + 500_000, t0 + 600_000)
         expect(empty.mainBusy).toEqual({ spans: 0, medianMs: null, p90Ms: null, maxMs: null, over60s: 0 })
+    })
+
+    it('the resident clone keeps its session: sent while live, resumed when stopped, outside the clone limit', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const main = await h.service.wake('default', employee.id, { source: 'test' })
+
+        const first = await h.service.spawnClone('default', employee.id, { text: '你好，帮我看下今天的日程', key: 'resident', spawnedBy: main.sessionId })
+        expect(first.outcome).toBe('created')
+        expect(h.spawnInputs.at(-1)!.text).toContain('[HAQI 常驻分身]')
+        expect(h.store.employees.session(first.sessionId, 'default')).toMatchObject({ role: 'clone', key: 'resident', title: '常驻分身' })
+
+        // Five other clones fill the limit; the resident clone does not count, and a sixth is still refused.
+        for (let i = 0; i < 5; i += 1) {
+            await h.service.spawnClone('default', employee.id, { text: `活 ${i}`, spawnedBy: main.sessionId })
+        }
+        await expect(h.service.spawnClone('default', employee.id, { text: '第六件', spawnedBy: main.sessionId })).rejects.toThrow('上限')
+
+        const second = await h.service.spawnClone('default', employee.id, { text: '再查一下明天的', key: 'resident', spawnedBy: main.sessionId })
+        expect(second).toEqual({ sessionId: first.sessionId, outcome: 'sent' })
+
+        h.stopSession(first.sessionId)
+        const spawnsBefore = h.spawns
+        const third = await h.service.spawnClone('default', employee.id, { text: '后天呢', key: 'resident', spawnedBy: main.sessionId })
+        expect(third).toEqual({ sessionId: first.sessionId, outcome: 'resumed' })
+        expect(h.resumes).toEqual([first.sessionId])
+        expect(h.spawns).toBe(spawnsBefore)
+        expect(h.sends.at(-1)).toMatchObject({ sessionId: first.sessionId })
+        expect(h.sends.at(-1)!.text).toContain('后天呢')
+    })
+
+    it('a stopped clone with an ordinary key is not resumed: a new clone takes the job', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const main = await h.service.wake('default', employee.id, { source: 'test' })
+        const first = await h.service.spawnClone('default', employee.id, { text: '盯一下构建', key: 'ci', spawnedBy: main.sessionId })
+        h.stopSession(first.sessionId)
+        const second = await h.service.spawnClone('default', employee.id, { text: '再盯一次', key: 'ci', spawnedBy: main.sessionId })
+        expect(second.outcome).toBe('created')
+        expect(second.sessionId).not.toBe(first.sessionId)
+        expect(h.resumes).toEqual([])
     })
 
     it('a clone does one job next to the main session: own row, own role, joins the work group', async () => {
