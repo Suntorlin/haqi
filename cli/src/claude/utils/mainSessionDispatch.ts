@@ -7,9 +7,12 @@ import type { MessageQueueItem, MessageQueueMerger } from '@/utils/MessageQueue2
  */
 export const MAIN_SESSION_DISALLOWED_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'Agent', 'Task'] as const
 
-/** True when the runner started this process as the main session of a digital employee. */
+/**
+ * True when the runner started this process as the main session of a digital employee that only hands out work.
+ * The hub sets HAPI_EMPLOYEE_DISPATCH_ONLY for every main session except the 小哈 brain.
+ */
 export function isEmployeeMainSession(env: NodeJS.ProcessEnv = process.env): boolean {
-    return env.HAPI_EMPLOYEE_ROLE?.trim() === 'main'
+    return env.HAPI_EMPLOYEE_ROLE?.trim() === 'main' && env.HAPI_EMPLOYEE_DISPATCH_ONLY?.trim() === '1'
 }
 
 /** The disallowed tools of a turn: the list of the message or the mode, plus the main-session list when it applies. */

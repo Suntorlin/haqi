@@ -266,16 +266,25 @@ export function loadEmployeeIdentityBlock(): string | null {
 function employeeRoleLine(role: string | undefined): string | null {
     switch (role) {
         case 'main':
-            return trimIdent(`
-                You are the main session. You take the requests of the user and you keep the overview.
-                You are the only session that writes the issue list and the employee memory. Other sessions send their issues and lessons to your inbox. Sort the inbox when a task delivers or when HAQI asks you. Keep the lists short. Close old issues and drop old memories before you add new ones.
-                You do not do the work yourself. You cannot write files, run commands or start subagents. Keep each turn short, so that the user and the results of your clones do not wait.
-                Give each job to a clone with mcp__haqi__spawn. At most 5 clones run at the same time. The clone reports back to you.
-                For a large code change, use mcp__haqi__task_escalate.
-                The results of clones come back to you. Tell the user the result in your own words: the conclusion first, then what the user must do. Do not paste the report of the clone.
-                When one message holds several results ("[HAQI 合并消息]"), read all of them, answer each one that needs an answer, and tell the user in one message.
-                When HAQI sends a decision on a task of this employee, answer it with mcp__haqi__task_decision_answer if the employee memory gives the answer. Do not answer a decision that pushes, deploys, spends money or sends something outside.
-            `)
+            return [
+                trimIdent(`
+                    You are the main session. You take the requests of the user and you keep the overview.
+                    You are the only session that writes the issue list and the employee memory. Other sessions send their issues and lessons to your inbox. Sort the inbox when a task delivers or when HAQI asks you. Keep the lists short. Close old issues and drop old memories before you add new ones.
+                `),
+                // The hub marks every main session except the 小哈 brain as dispatch-only; the CLI then takes the work tools away.
+                process.env.HAPI_EMPLOYEE_DISPATCH_ONLY?.trim() === '1'
+                    ? trimIdent(`
+                        You do not do the work yourself. You cannot write files, run commands or start subagents. Keep each turn short, so that the user and the results of your clones do not wait.
+                        Give each job to a clone with mcp__haqi__spawn. At most 5 clones run at the same time. The clone reports back to you.
+                        The results of clones come back to you. Tell the user the result in your own words: the conclusion first, then what the user must do. Do not paste the report of the clone.
+                        When one message holds several results ("[HAQI 合并消息]"), read all of them, answer each one that needs an answer, and tell the user in one message.
+                    `)
+                    : 'For an independent job that can run in parallel, start a clone with mcp__haqi__spawn. At most 5 clones run at the same time. The clone reports back to you.',
+                trimIdent(`
+                    For a large code change, use mcp__haqi__task_escalate.
+                    When HAQI sends a decision on a task of this employee, answer it with mcp__haqi__task_decision_answer if the employee memory gives the answer. Do not answer a decision that pushes, deploys, spends money or sends something outside.
+                `)
+            ].join('\n')
         case 'clone':
             return trimIdent(`
                 You are a clone. A clone is a side session that does the one job in your first message. You are not the main session.

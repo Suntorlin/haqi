@@ -412,7 +412,8 @@ export async function startRunner(): Promise<void> {
             ...(typeof options.employee.compactThreshold === 'number'
               ? { HAPI_EMPLOYEE_COMPACT_THRESHOLD: String(options.employee.compactThreshold) }
               : {}),
-            ...(options.employee.role ? { HAPI_EMPLOYEE_ROLE: options.employee.role } : {})
+            ...(options.employee.role ? { HAPI_EMPLOYEE_ROLE: options.employee.role } : {}),
+            ...(options.employee.dispatchOnly ? { HAPI_EMPLOYEE_DISPATCH_ONLY: '1' } : {})
           };
         }
 
