@@ -3,7 +3,7 @@ import { loop } from '@/claude/loop';
 import { AgentState, MessageRouteContextSchema, SessionModelMode } from '@/api/types';
 import { EnhancedMode, PermissionMode } from './loop';
 import { MessageQueue2 } from '@/utils/MessageQueue2';
-import { createGroupMessageMerger, isEmployeeMainSession, withMainSessionDisallowedTools } from './utils/mainSessionDispatch';
+import { createGroupMessageMerger, isEmployeeMainSession, withMainSessionDisallowedTools } from '@/agent/utils/mainSessionDispatch';
 import { hashObject } from '@/utils/deterministicJson';
 import { extractSDKMetadataAsync } from '@/claude/sdk/metadataExtractor';
 import { parseSpecialCommand } from '@/parsers/specialCommands';

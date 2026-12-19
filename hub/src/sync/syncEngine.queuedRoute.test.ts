@@ -94,13 +94,15 @@ describe('a group message queued while the session is busy', () => {
         expect(t.mirrored().some((line) => line.includes('answer to the user'))).toBe(false)
     })
 
-    it('gemini: the echo without a route takes the oldest queued task', async () => {
+    it('older gemini that echoes no route: the echo takes the oldest queued task', async () => {
         const t = setup('gemini')
         const a = t.task('job A')
         const b = t.task('job B')
         const c = t.task('job C')
+        t.idle()
+        await t.dispatch(a.id, 'job A')
         t.busy()
-        t.emit({ role: 'user', content: { type: 'text', text: 'job A' }, meta: { routeContext: t.route(a.id) } })
+        t.emit({ role: 'user', content: { type: 'text', text: 'job A' }, meta: {} })
         await t.dispatch(b.id, 'job B')
         await t.dispatch(c.id, 'job C')
         t.ready()
@@ -116,6 +118,26 @@ describe('a group message queued while the session is busy', () => {
         t.emit({ role: 'user', content: { type: 'text', text: 'job C' }, meta: {} })
         t.ready()
         expect(t.status(c.id)).toBe('completed')
+    })
+
+    it('gemini that echoes routes: a message of the user does not take a queued task', async () => {
+        const t = setup('gemini')
+        const a = t.task('job A')
+        const b = t.task('job B')
+        t.busy()
+        t.emit({ role: 'user', content: { type: 'text', text: 'job A' }, meta: { routeContext: t.route(a.id) } })
+        await t.dispatch(b.id, 'job B')
+        t.ready()
+        expect(t.status(a.id)).toBe('completed')
+
+        t.emit({ role: 'user', content: { type: 'text', text: 'a question of the user' }, meta: {} })
+        t.say('answer to the user')
+        t.ready()
+        expect(t.status(b.id)).not.toBe('completed')
+
+        t.emit({ role: 'user', content: { type: 'text', text: 'job B' }, meta: { routeContext: t.route(b.id) } })
+        t.ready()
+        expect(t.status(b.id)).toBe('completed')
     })
 
     it('claude: an idle session still starts the route at once', async () => {

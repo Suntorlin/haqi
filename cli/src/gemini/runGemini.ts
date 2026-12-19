@@ -1,9 +1,10 @@
 import { logger } from '@/ui/logger';
 import { geminiLoop } from './loop';
 import { MessageQueue2 } from '@/utils/MessageQueue2';
+import { createGroupMessageMerger, isEmployeeMainSession } from '@/agent/utils/mainSessionDispatch';
 import { hashObject } from '@/utils/deterministicJson';
 import { registerKillSessionHandler } from '@/claude/registerKillSessionHandler';
-import type { AgentState } from '@/api/types';
+import { MessageRouteContextSchema, type AgentState, type MessageRouteContext } from '@/api/types';
 import type { GeminiSession } from './session';
 import type { GeminiMode, PermissionMode } from './types';
 import { bootstrapSession } from '@/agent/sessionFactory';
@@ -49,11 +50,19 @@ export async function runGemini(opts: {
 
     const messageQueue = new MessageQueue2<GeminiMode>((mode) => hashObject({
         permissionMode: mode.permissionMode,
-        model: mode.model
+        model: mode.model,
+        routeContext: mode.routeContext
     }));
 
     const sessionWrapperRef: { current: GeminiSession | null } = { current: null };
-    let currentPermissionMode: PermissionMode = opts.permissionMode ?? 'default';
+    // The main session of a digital employee only talks and hands out work: read-only mode, so Gemini asks before every
+    // tool that is not a read, and the permission handler refuses the ones that change files or run commands.
+    const employeeMainSession = isEmployeeMainSession();
+    let currentPermissionMode: PermissionMode = employeeMainSession ? 'read-only' : opts.permissionMode ?? 'default';
+    if (employeeMainSession) {
+        // Results of clones that queue up while the main session is busy go into one turn, not one turn each.
+        messageQueue.setMerger(createGroupMessageMerger(messageQueue.modeHasher));
+    }
     const resolvedModel = resolveGeminiRuntimeConfig({ model: opts.model }).model;
 
     const hookServer = await startHookServer({
@@ -178,7 +187,7 @@ export async function runGemini(opts: {
         return { id, text: textValue };
     };
 
-    const resolveQueueEnqueuePayload = (payload: unknown): { text: string; attachments?: Array<{
+    const resolveQueueEnqueuePayload = (payload: unknown): { text: string; routeContext?: MessageRouteContext; attachments?: Array<{
         id: string;
         filename: string;
         mimeType: string;
@@ -226,7 +235,13 @@ export async function runGemini(opts: {
             throw new Error('Message requires text or attachments');
         }
 
-        return { text, attachments };
+        const routeValue = (payload as { meta?: { routeContext?: unknown } }).meta?.routeContext;
+        const route = routeValue === undefined ? undefined : MessageRouteContextSchema.safeParse(routeValue);
+        if (route && !route.success) {
+            throw new Error('Invalid enqueue routeContext');
+        }
+
+        return { text, attachments, ...(route?.success ? { routeContext: route.data } : {}) };
     };
 
     session.onUserMessage((message) => {
@@ -252,7 +267,7 @@ export async function runGemini(opts: {
         }
         const config = payload as { permissionMode?: unknown };
 
-        if (config.permissionMode !== undefined) {
+        if (config.permissionMode !== undefined && !employeeMainSession) {
             currentPermissionMode = resolvePermissionMode(config.permissionMode);
         }
 
@@ -276,7 +291,8 @@ export async function runGemini(opts: {
             const formattedText = formatMessageWithAttachments(parsed.text, parsed.attachments);
             const mode: GeminiMode = {
                 permissionMode: currentPermissionMode,
-                model: resolvedModel
+                model: resolvedModel,
+                ...(parsed.routeContext ? { routeContext: parsed.routeContext } : {})
             };
             messageQueue.push(formattedText, mode, {
                 deferUserMessageUntilDequeue: true,

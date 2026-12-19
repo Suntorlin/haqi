@@ -518,6 +518,9 @@ export class SyncEngine {
     // is busy waits here and does not take over the running turn: claude echoes its route when the queue hands the
     // message over; gemini echoes no route, so its echo takes the oldest one.
     private readonly queuePendingRoutes: Map<string, GroupRouteContext[]> = new Map()
+    // Sessions whose queue echoes the route of a group message (claude, and gemini from this CLI version on): for them
+    // an echo without a route is a message of the user and takes no queued route.
+    private readonly routeEchoingSessions: Set<string> = new Set()
     private readonly bufferedCodexMirrorsBySession: Map<string, BufferedCodexGroupMirror> = new Map()
     private readonly pendingNoteRefreshDraftByTaskKey: Map<string, string> = new Map()
     private readonly pendingNoteRefreshMirroredByTaskKey: Set<string> = new Set()
@@ -1375,6 +1378,7 @@ export class SyncEngine {
         }
         this.activeGroupRoutesBySession.delete(payload.sid)
         this.queuePendingRoutes.delete(payload.sid)
+        this.routeEchoingSessions.delete(payload.sid)
     }
 
     handleMachineAlive(payload: { machineId: string; time: number; load?: MachineLoad }): void {
@@ -2112,6 +2116,7 @@ export class SyncEngine {
                     }
                 }
                 this.activeGroupRoutesBySession.set(sessionId, routeFromMeta)
+                this.routeEchoingSessions.add(sessionId)
                 this.dropQueuedRoute(sessionId, routeFromMeta)
                 for (const taskId of routeTaskIds(routeFromMeta)) {
                     this.groupService.updateTaskExecutionStatus({
@@ -2122,12 +2127,15 @@ export class SyncEngine {
                     })
                 }
             } else {
-                // No routeContext in this user message. Gemini echoes no route when its queue hands over a group
-                // message: the oldest queued route starts. Claude echoes the route of a group message, so an echo
-                // without one is a message of the user: the running route stays as it is, and the queued ones wait.
+                // No routeContext in this user message. An older gemini CLI echoes no route when its queue hands over
+                // a group message: the oldest queued route starts. Claude, and a gemini session that has echoed a route,
+                // echo the route of a group message, so an echo without one is a message of the user: the running
+                // route stays as it is, and the queued ones wait.
                 const pending = this.queuePendingRoutes.get(sessionId) ?? []
                 if (pending.length > 0) {
-                    if (this.getSessionByNamespace(sessionId, namespace)?.metadata?.flavor === 'gemini') {
+                    const echoesNoRoute = this.getSessionByNamespace(sessionId, namespace)?.metadata?.flavor === 'gemini'
+                        && !this.routeEchoingSessions.has(sessionId)
+                    if (echoesNoRoute) {
                         const next = pending.shift()!
                         if (pending.length === 0) this.queuePendingRoutes.delete(sessionId)
                         this.activeGroupRoutesBySession.set(sessionId, next)

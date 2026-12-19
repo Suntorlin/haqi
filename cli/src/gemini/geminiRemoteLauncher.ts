@@ -1,4 +1,5 @@
 import React from 'react';
+import { isEmployeeMainSession } from '@/agent/utils/mainSessionDispatch';
 import { logger } from '@/ui/logger';
 import { buildHapiMcpBridge } from '@/codex/utils/buildHapiMcpBridge';
 import { convertAgentMessage } from '@/agent/messageConverter';
@@ -83,7 +84,8 @@ class GeminiRemoteLauncher extends RemoteLauncherBase {
         this.permissionHandler = new GeminiPermissionHandler(
             session.client,
             backend,
-            () => session.getPermissionMode() as PermissionMode | undefined
+            () => session.getPermissionMode() as PermissionMode | undefined,
+            isEmployeeMainSession()
         );
         this.applyDisplayMode(session.getPermissionMode() as PermissionMode, runtimeConfig.model);
 
@@ -107,7 +109,8 @@ class GeminiRemoteLauncher extends RemoteLauncherBase {
 
             this.applyDisplayMode(batch.mode.permissionMode, batch.mode.model);
             if (batch.deferUserMessageUntilDequeue) {
-                session.sendUserMessage(batch.message);
+                // The echo carries the group route, so the hub starts the right group task for this turn.
+                session.sendUserMessage(batch.message, batch.mode.routeContext ? { routeContext: batch.mode.routeContext } : undefined);
             }
             messageBuffer.addMessage(batch.message, 'user');
 
