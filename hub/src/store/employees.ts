@@ -128,7 +128,10 @@ export const EMPLOYEE_SCHEMA_SQL = `
 export const EMPLOYEE_ADDED_COLUMNS: Array<{ table: string; column: string; type: string }> = [
     { table: 'employees', column: 'last_log_at', type: 'INTEGER' },
     // The user's order of the staff list; null (never ordered) sorts after the ordered ones, oldest first.
-    { table: 'employees', column: 'sort_order', type: 'INTEGER' }
+    { table: 'employees', column: 'sort_order', type: 'INTEGER' },
+    // Pinned to the top of the staff list (1), and snoozed into its 挂起 section until a time (epoch ms).
+    { table: 'employees', column: 'pinned', type: 'INTEGER' },
+    { table: 'employees', column: 'snooze_until', type: 'INTEGER' }
 ]
 
 type DbEmployeeRow = {
@@ -151,6 +154,8 @@ type DbEmployeeRow = {
     daily_reset_hour: number
     compact_threshold: number
     webhook_slug: string | null
+    pinned?: number | null
+    snooze_until?: number | null
     created_at: number
     updated_at: number
 }
@@ -190,6 +195,8 @@ function toStoredEmployee(row: DbEmployeeRow): StoredEmployee {
         dailyResetHour: row.daily_reset_hour,
         compactThreshold: row.compact_threshold,
         webhookSlug: row.webhook_slug,
+        pinned: row.pinned === 1,
+        snoozeUntil: row.snooze_until ?? null,
         createdAt: row.created_at,
         updatedAt: row.updated_at
     }
@@ -211,7 +218,7 @@ function toStoredIssue(row: DbIssueRow): StoredEmployeeIssue {
     }
 }
 
-export type NewEmployee = Omit<StoredEmployee, 'id' | 'mainSessionId' | 'mainSessionStartedAt' | 'mainSessionCompactions' | 'createdAt' | 'updatedAt'> & { id?: string }
+export type NewEmployee = Omit<StoredEmployee, 'id' | 'mainSessionId' | 'mainSessionStartedAt' | 'mainSessionCompactions' | 'createdAt' | 'updatedAt' | 'pinned' | 'snoozeUntil'> & { id?: string }
 
 export function insertEmployee(db: Database, input: NewEmployee): StoredEmployee {
     const now = Date.now()
@@ -303,7 +310,9 @@ const EMPLOYEE_PATCH_COLUMNS: Record<string, string> = {
     mainSessionCompactions: 'main_session_compactions',
     dailyResetHour: 'daily_reset_hour',
     compactThreshold: 'compact_threshold',
-    webhookSlug: 'webhook_slug'
+    webhookSlug: 'webhook_slug',
+    pinned: 'pinned',
+    snoozeUntil: 'snooze_until'
 }
 
 export function updateEmployee(db: Database, id: string, namespace: string, patch: EmployeeDbPatch): StoredEmployee | null {
@@ -312,7 +321,8 @@ export function updateEmployee(db: Database, id: string, namespace: string, patc
     for (const [key, column] of Object.entries(EMPLOYEE_PATCH_COLUMNS)) {
         if (!(key in patch)) continue
         sets.push(`${column} = @${column}`)
-        params[column] = (patch as Record<string, unknown>)[key]
+        const value = (patch as Record<string, unknown>)[key]
+        params[column] = typeof value === 'boolean' ? (value ? 1 : 0) : value
     }
     if (sets.length === 0) return getEmployee(db, id, namespace)
     db.prepare(`UPDATE employees SET ${sets.join(', ')}, updated_at = @now WHERE id = @id AND namespace = @namespace`).run(params as never)

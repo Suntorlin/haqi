@@ -2057,6 +2057,7 @@ export default {
   'employees.detail.delete': '删除员工',
   'employees.detail.archive': '归档员工',
   'employees.detail.unarchive': '取消归档',
+  'employees.list.drag': '拖动调整顺序',
   'employees.detail.deleteTitle': '删除员工 {name}？',
   'employees.detail.deleteBody': '库里的员工记录、记忆归属和遗留问题会一起删除；vault 里的员工目录保留。',
   'employees.detail.section.overview': '概览',

@@ -7,7 +7,14 @@ import type { ReactNode } from 'react'
 import { SCHEDULE_AGENTS } from '@hapi/protocol/schedules'
 import type { Employee, EmployeeInput } from '@/types/api'
 import { LoadingState } from '@/components/LoadingState'
-import { ChevronRightIcon, PlusCircleIcon } from '@/components/mobile/icons'
+import { ArchiveBoxIcon, ChevronRightIcon, GripIcon, PinIcon, PlusCircleIcon } from '@/components/mobile/icons'
+import { ContextMenuItem } from '@/components/mobile/ContextMenu'
+import { SessionActionMenu } from '@/components/SessionActionMenu'
+import { SessionSnoozeDialog } from '@/components/SessionSnoozeDialog'
+import { useLongPress } from '@/hooks/useLongPress'
+import { SNOOZE_FOREVER } from '@/lib/session-pins'
+import { formatSnoozeStatus } from '@/lib/session-snooze'
+import { EMPLOYEE_SNOOZE_FOREVER } from '@hapi/protocol/schemas'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
 import { MobileSearchField } from '@/components/mobile/MobileSearchField'
 import { TabScreen } from '@/components/mobile/TabScreen'
@@ -175,21 +182,100 @@ function CreateEmployeeDialog(props: {
  * - page: the phone's top-level page, with the tab bar.
  * - panel: the desktop list column beside the detail pane.
  */
-/** One row of the staff list that the user can drag to a new place (mouse: drag; touch: hold, then drag). */
-function SortableRow(props: { id: string; disabled: boolean; children: (drag: { ref: (node: HTMLElement | null) => void; style: React.CSSProperties; handlers: Record<string, unknown> }) => ReactNode }) {
-    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: props.id, disabled: props.disabled })
-    return props.children({
-        ref: setNodeRef,
-        style: {
-            transform: CSS.Transform.toString(transform),
-            transition,
-            position: 'relative',
-            zIndex: isDragging ? 10 : undefined,
-            opacity: isDragging ? 0.85 : undefined,
-            touchAction: props.disabled ? undefined : 'manipulation'
-        },
-        handlers: props.disabled ? {} : { ...attributes, ...listeners }
+/** snoozeUntil as the snooze helpers count it: no end is Infinity there. */
+function wakeTime(employee: Employee): number | null {
+    const until = employee.snoozeUntil ?? null
+    return until === null ? null : until >= EMPLOYEE_SNOOZE_FOREVER ? SNOOZE_FOREVER : until
+}
+
+/** Snoozed and not yet back: the row folds into the 挂起 section. */
+export function isEmployeeSnoozed(employee: Employee, now: number): boolean {
+    const until = wakeTime(employee)
+    return until !== null && until > now
+}
+
+/**
+ * One row of the staff list, like a session row: a tap opens the employee, a long press or right click opens its
+ * menu (pin, snooze, archive), and a grip drags it (phones: on the right; desktop: a thin strip on the left on hover).
+ */
+function EmployeeRow(props: {
+    employee: Employee
+    sortable: boolean
+    selected: boolean
+    offline: boolean
+    onOpen: () => void
+    onPatch: (patch: { pinned?: boolean; snoozeUntil?: number | null; status?: Employee['status'] }) => Promise<unknown>
+}) {
+    const { t, locale } = useTranslation()
+    const employee = props.employee
+    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: employee.id, disabled: !props.sortable })
+    const [menuOpen, setMenuOpen] = useState(false)
+    const [anchor, setAnchor] = useState({ x: 0, y: 0 })
+    const [snoozeOpen, setSnoozeOpen] = useState(false)
+    const longPress = useLongPress({
+        onLongPress: (point) => { setAnchor(point); setMenuOpen(true) },
+        onClick: () => { if (!menuOpen) props.onOpen() },
+        threshold: 500
     })
+    const now = Date.now()
+    const until = wakeTime(employee)
+    const snoozeStatus = until !== null && until > now ? formatSnoozeStatus(until, now, locale, t) : null
+    const saveSnooze = async (value: number | null) => {
+        await props.onPatch({ snoozeUntil: value === null ? null : value === SNOOZE_FOREVER ? EMPLOYEE_SNOOZE_FOREVER : value })
+    }
+    const retired = employee.status === 'retired'
+    return (
+        <div
+            ref={setNodeRef}
+            style={{ transform: CSS.Transform.toString(transform), transition }}
+            className={cn('group/employee relative', isDragging ? 'z-10 bg-[var(--social-surface)] opacity-70' : '')}
+        >
+            <FeedRow
+                {...longPress}
+                aria-current={props.selected ? 'page' : undefined}
+                avatar={<EmployeeFace employee={employee} size={44} muted={props.offline} />}
+                title={title(employee)}
+                aside={(
+                    <>
+                        {employee.pinned ? <PinIcon className="h-3.5 w-3.5" aria-label={t('session.action.pin')} /> : null}
+                        {snoozeStatus ? <span>{snoozeStatus}</span> : <StatusBadge status={employee.status} />}
+                    </>
+                )}
+                subtitle={employee.directory}
+            />
+            {props.sortable ? (
+                <button
+                    type="button"
+                    aria-label={t('employees.list.drag')}
+                    {...attributes}
+                    {...listeners}
+                    className="absolute inset-y-0 right-0 flex w-11 touch-none select-none items-center justify-center text-[var(--social-fg-subtle)] opacity-60 active:cursor-grabbing lg:left-0 lg:right-auto lg:w-3 lg:cursor-grab lg:opacity-0 lg:hover:opacity-100 lg:focus-visible:opacity-100 group-hover/employee:lg:opacity-100"
+                >
+                    <GripIcon className="h-4 w-4 lg:h-3 lg:w-3" />
+                </button>
+            ) : null}
+            <SessionActionMenu
+                isOpen={menuOpen}
+                onClose={() => setMenuOpen(false)}
+                sessionActive
+                pinned={Boolean(employee.pinned)}
+                onTogglePin={retired ? undefined : () => void props.onPatch({ pinned: !employee.pinned })}
+                onSnooze={retired ? undefined : (value) => void saveSnooze(value)}
+                onSnoozeCustom={() => setSnoozeOpen(true)}
+                onUnsnooze={snoozeStatus === null ? undefined : () => void saveSnooze(null)}
+                snoozeStatus={snoozeStatus ?? undefined}
+                endItems={(
+                    <ContextMenuItem
+                        icon={<ArchiveBoxIcon />}
+                        label={retired ? t('employees.detail.unarchive') : t('employees.detail.archive')}
+                        onSelect={() => { setMenuOpen(false); void props.onPatch({ status: retired ? 'active' : 'retired' }) }}
+                    />
+                )}
+                anchorPoint={anchor}
+            />
+            <SessionSnoozeDialog isOpen={snoozeOpen} onClose={() => setSnoozeOpen(false)} onSnooze={saveSnooze} />
+        </div>
+    )
 }
 
 export default function EmployeesListPage(props: {
@@ -208,7 +294,7 @@ export default function EmployeesListPage(props: {
     const [ownCreateOpen, setOwnCreateOpen] = useState(false)
     const createOpen = props.createOpen ?? ownCreateOpen
     const setCreateOpen = props.onCreateOpenChange ?? setOwnCreateOpen
-    const { create, reorder } = useEmployeeActions(api)
+    const { create, reorder, update } = useEmployeeActions(api)
     // Same feel as the session list: a mouse drags after 4 px, a finger after holding 220 ms, so taps still open.
     const sensors = useSensors(
         useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
@@ -228,30 +314,50 @@ export default function EmployeesListPage(props: {
     const shown = needle ? employees.filter((employee) => title(employee).toLowerCase().includes(needle)) : employees
     const archived = shown.filter((employee) => employee.status === 'retired')
     const [showArchived, setShowArchived] = useState(false)
-    const row = (employee: Employee, drag?: { ref: (node: HTMLElement | null) => void; style: React.CSSProperties; handlers: Record<string, unknown> }) => (
-        <FeedRow
+    const now = Date.now()
+    const offline = (employee: Employee) => employeeIsOffline(employee, liveSessions)
+    const patch = (employee: Employee) => async (change: { pinned?: boolean; snoozeUntil?: number | null; status?: Employee['status'] }) =>
+        await update.mutateAsync({ id: employee.id, patch: change })
+    const row = (employee: Employee, sortable: boolean) => (
+        <EmployeeRow
             key={employee.id}
-            ref={drag?.ref as React.Ref<HTMLButtonElement> | undefined}
-            style={drag?.style}
-            {...(drag?.handlers ?? {})}
-            onClick={() => open(employee.id)}
-            aria-current={panel && props.selectedId === employee.id ? 'page' : undefined}
-            avatar={<EmployeeFace employee={employee} size={44} muted={employeeIsOffline(employee, liveSessions)} />}
-            title={title(employee)}
-            aside={<StatusBadge status={employee.status} />}
-            subtitle={employee.directory}
+            employee={employee}
+            sortable={sortable}
+            selected={panel && props.selectedId === employee.id}
+            offline={offline(employee)}
+            onOpen={() => open(employee.id)}
+            onPatch={patch(employee)}
         />
     )
-    // The order is the whole list (archived ones keep their place after the active ones); a search turns dragging off.
-    const active = shown.filter((employee) => employee.status !== 'retired')
+    // Like the session list: pinned on top, then the rest; snoozed ones fold into 挂起, archived ones fold last.
+    const working = shown.filter((employee) => employee.status !== 'retired' && !isEmployeeSnoozed(employee, now))
+    const pinnedRows = working.filter((employee) => employee.pinned)
+    const restRows = working.filter((employee) => !employee.pinned)
+    const snoozed = shown.filter((employee) => employee.status !== 'retired' && isEmployeeSnoozed(employee, now))
+    const [showSnoozed, setShowSnoozed] = useState(false)
+    // A drag moves a row within its own group (pinned or not); the saved order is the whole list.
     const handleDragEnd = (event: DragEndEvent) => {
         const { active: dragged, over } = event
         if (!over || dragged.id === over.id) return
-        const ids = active.map((employee) => employee.id)
-        const moved = arrayMove(ids, ids.indexOf(String(dragged.id)), ids.indexOf(String(over.id)))
-        const rest = employees.filter((employee) => employee.status === 'retired').map((employee) => employee.id)
-        reorder.mutate([...moved, ...rest])
+        const move = (ids: string[]) => ids.includes(String(dragged.id)) && ids.includes(String(over.id))
+            ? arrayMove(ids, ids.indexOf(String(dragged.id)), ids.indexOf(String(over.id)))
+            : ids
+        const pinnedIds = move(pinnedRows.map((employee) => employee.id))
+        const restIds = move(restRows.map((employee) => employee.id))
+        const others = employees.filter((employee) => !pinnedIds.includes(employee.id) && !restIds.includes(employee.id)).map((employee) => employee.id)
+        reorder.mutate([...pinnedIds, ...restIds, ...others])
     }
+    const fold = (label: string, count: number, openState: boolean, toggle: () => void) => (
+        <button
+            type="button"
+            aria-expanded={openState}
+            onClick={toggle}
+            className="flex min-h-11 w-full items-center gap-2 px-5 pt-3 text-left text-footnote font-semibold text-[var(--social-fg-muted)]"
+        >
+            <ChevronRightIcon className={cn('h-3.5 w-3.5 transition-transform', openState ? 'rotate-90' : '')} />
+            {label} · {count}
+        </button>
+    )
 
     const header = {
         title: t('employees.title'),
@@ -286,14 +392,20 @@ export default function EmployeesListPage(props: {
                     ) : null}
                     {/* Phone and desktop share one row: the feed row with the orb (B1). */}
                     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                        <SortableContext items={active.map((employee) => employee.id)} strategy={verticalListSortingStrategy}>
-                            {active.map((employee) => (
-                                <SortableRow key={employee.id} id={employee.id} disabled={Boolean(needle)}>
-                                    {(drag) => row(employee, drag)}
-                                </SortableRow>
-                            ))}
+                        <SortableContext items={pinnedRows.map((employee) => employee.id)} strategy={verticalListSortingStrategy}>
+                            {pinnedRows.map((employee) => row(employee, !needle))}
+                        </SortableContext>
+                        <SortableContext items={restRows.map((employee) => employee.id)} strategy={verticalListSortingStrategy}>
+                            {restRows.map((employee) => row(employee, !needle))}
                         </SortableContext>
                     </DndContext>
+                    {/* Snoozed employees fold under 挂起 until their wake time, like snoozed chats; a search opens the fold. */}
+                    {snoozed.length > 0 ? (
+                        <>
+                            {fold(t('sessions.snoozed.section'), snoozed.length, showSnoozed || Boolean(needle), () => setShowSnoozed((value) => !value))}
+                            {showSnoozed || needle ? snoozed.map((employee) => row(employee, false)) : null}
+                        </>
+                    ) : null}
                     {/* Archived (retired) employees fold at the end, like archived chats; a search opens the fold. */}
                     {archived.length > 0 ? (
                         <>
@@ -306,7 +418,7 @@ export default function EmployeesListPage(props: {
                                 <ChevronRightIcon className={cn('h-3.5 w-3.5 transition-transform', showArchived || needle ? 'rotate-90' : '')} />
                                 {t('groups.archived', { n: archived.length })}
                             </button>
-                            {showArchived || needle ? archived.map((employee) => row(employee)) : null}
+                            {showArchived || needle ? archived.map((employee) => row(employee, false)) : null}
                         </>
                     ) : null}
                 </>

@@ -36,7 +36,8 @@ type SessionActionMenuProps = {
     /** Set while snoozed: offers "wake up", with `snoozeStatus` (when it comes back) as its second line. */
     onUnsnooze?: () => void
     snoozeStatus?: string
-    onRename: () => void
+    /** Left out by lists whose items are renamed elsewhere (the staff list). */
+    onRename?: () => void
     onTags?: () => void
     tags?: string[]
     availableTags?: string[]
@@ -50,8 +51,10 @@ type SessionActionMenuProps = {
     onTasks?: () => void
     onSpawnSameConfig?: () => void
     onDuplicate?: () => void
-    onArchive: () => void
-    onDelete: () => void
+    onArchive?: () => void
+    onDelete?: () => void
+    /** Replaces the archive / delete row at the end (the staff list puts its own archive there). */
+    endItems?: ReactNode
     anchorPoint: { x: number; y: number }
     menuId?: string
 }
@@ -345,7 +348,9 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                 />
             ) : null}
             {snoozeItem}
-            <ContextMenuItem icon={<PencilIcon />} label={t('session.action.rename')} onSelect={run(props.onRename)} />
+            {props.onRename ? (
+                <ContextMenuItem icon={<PencilIcon />} label={t('session.action.rename')} onSelect={run(props.onRename)} />
+            ) : null}
             {tagsItem}
             {taskItem}
             {props.onSpawnSameConfig ? (
@@ -355,11 +360,11 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                 <ContextMenuItem icon={<DuplicateIcon />} label={t('session.action.duplicate')} onSelect={run(props.onDuplicate)} />
             ) : null}
             <ContextMenuSeparator />
-            {props.sessionActive ? (
+            {props.endItems ?? (props.sessionActive ? (
                 <ContextMenuItem icon={<ArchiveBoxIcon />} label={t('session.action.archive')} onSelect={run(props.onArchive)} />
             ) : (
                 <ContextMenuItem icon={<TrashIcon />} label={t('session.action.delete')} destructive onSelect={run(props.onDelete)} />
-            )}
+            ))}
         </ContextMenu>
     )
 }

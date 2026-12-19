@@ -2089,6 +2089,7 @@ export default {
   'employees.detail.delete': 'Delete employee',
   'employees.detail.archive': 'Archive',
   'employees.detail.unarchive': 'Unarchive',
+  'employees.list.drag': 'Drag to reorder',
   'employees.detail.deleteTitle': 'Delete employee {name}?',
   'employees.detail.deleteBody': 'The record, memory ownership and issues are deleted; the home folder in the vault stays.',
   'employees.detail.section.overview': 'Overview',
