@@ -132,7 +132,9 @@ export const MessageRouteContextSchema = z.object({
     taskId: z.string().optional(),
     traceId: z.string().optional(),
     source: z.string(),
-    targetSessionIds: z.array(z.string()).optional()
+    targetSessionIds: z.array(z.string()).optional(),
+    /** The group tasks of all messages that went into this one turn, when the queue merged several. */
+    mergedTaskIds: z.array(z.string()).optional()
 })
 
 export type MessageRouteContext = z.infer<typeof MessageRouteContextSchema>

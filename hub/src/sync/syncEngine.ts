@@ -91,6 +91,13 @@ type GroupRouteContext = {
     traceId?: string
     source: string
     targetSessionIds?: string[]
+    /** The group tasks of all messages that the session's queue merged into this one turn. */
+    mergedTaskIds?: string[]
+}
+
+/** Every group task a routed turn works on: the merged ones and its own. */
+function routeTaskIds(route: GroupRouteContext): string[] {
+    return [...new Set([...(route.mergedTaskIds ?? []), ...(route.taskId ? [route.taskId] : [])])]
 }
 
 type MessageEnvelope = {
@@ -178,13 +185,15 @@ function parseRouteContext(value: unknown): GroupRouteContext | null {
     const taskId = asString(record.taskId)?.trim()
     const traceId = asString(record.traceId)?.trim()
     const targetSessionIds = asStringArray(record.targetSessionIds) ?? undefined
+    const mergedTaskIds = asStringArray(record.mergedTaskIds) ?? undefined
 
     return {
         groupId,
         ...(taskId ? { taskId } : {}),
         ...(traceId ? { traceId } : {}),
         source,
-        ...(targetSessionIds ? { targetSessionIds } : {})
+        ...(targetSessionIds ? { targetSessionIds } : {}),
+        ...(mergedTaskIds && mergedTaskIds.length > 0 ? { mergedTaskIds } : {})
     }
 }
 
@@ -2052,10 +2061,10 @@ export class SyncEngine {
                     }
                 }
                 this.activeGroupRoutesBySession.set(sessionId, routeFromMeta)
-                if (routeFromMeta.taskId) {
+                for (const taskId of routeTaskIds(routeFromMeta)) {
                     this.groupService.updateTaskExecutionStatus({
                         groupId: routeFromMeta.groupId,
-                        taskId: routeFromMeta.taskId,
+                        taskId,
                         namespace,
                         status: 'running'
                     })
@@ -2114,10 +2123,10 @@ export class SyncEngine {
             this.activeGroupRoutesBySession.set(sessionId, route)
         }
 
-        if (route.taskId) {
+        for (const taskId of routeTaskIds(route)) {
             this.groupService.updateTaskExecutionStatus({
                 groupId: route.groupId,
-                taskId: route.taskId,
+                taskId,
                 namespace,
                 status: 'running'
             })
@@ -2130,10 +2139,10 @@ export class SyncEngine {
                 this.flushBufferedCodexMirror(sessionId, namespace)
             }
             this.applyPendingNoteRefreshDraft(route, namespace, sessionId)
-            if (route.taskId) {
+            for (const taskId of routeTaskIds(route)) {
                 this.groupService.updateTaskExecutionStatus({
                     groupId: route.groupId,
-                    taskId: route.taskId,
+                    taskId,
                     namespace,
                     status: 'completed'
                 })
