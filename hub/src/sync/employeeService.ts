@@ -720,10 +720,15 @@ export class EmployeeService {
         this.runLogs.set(toSessionId, entry)
     }
 
-    /** The employee a session acts as, from its metadata; sessions without one get an error from the tools. */
+    /**
+     * The employee a session acts as: from its metadata, else its employee_sessions row, else the employee whose main
+     * session it is (a main session restarted without the identity env lost employeeId from its metadata).
+     * Sessions without one get an error from the tools.
+     */
     employeeForSession(namespace: string, sessionId: string): StoredEmployee {
         const employeeId = this.host.sessionEmployeeId(namespace, sessionId) ?? this.store.employees.session(sessionId, namespace)?.employeeId ?? null
-        const employee = employeeId ? this.store.employees.get(employeeId, namespace) : null
+        const employee = (employeeId ? this.store.employees.get(employeeId, namespace) : null)
+            ?? this.store.employees.byMainSession(sessionId, namespace)
         if (!employee) throw new EmployeeError('这个会话不属于任何数字员工', 404)
         return employee
     }

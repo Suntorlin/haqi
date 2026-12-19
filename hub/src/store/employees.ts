@@ -235,6 +235,12 @@ export function getEmployee(db: Database, id: string, namespace: string): Stored
     return row ? toStoredEmployee(row) : null
 }
 
+/** The employee whose main session this is; finds the owner when the session lost employeeId from its metadata. */
+export function getEmployeeByMainSession(db: Database, sessionId: string, namespace: string): StoredEmployee | null {
+    const row = db.prepare('SELECT * FROM employees WHERE main_session_id = ? AND namespace = ?').get(sessionId, namespace) as DbEmployeeRow | null
+    return row ? toStoredEmployee(row) : null
+}
+
 /** The employee behind an inbound webhook token; the slug is the secret, so it looks across namespaces. */
 export function getEmployeeBySlug(db: Database, slug: string): StoredEmployee | null {
     const row = db.prepare('SELECT * FROM employees WHERE webhook_slug = ? LIMIT 1').get(slug) as DbEmployeeRow | null

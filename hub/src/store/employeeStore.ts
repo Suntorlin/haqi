@@ -11,6 +11,7 @@ import {
     employeeOverview,
     touchEmployeeLog,
     getEmployee,
+    getEmployeeByMainSession,
     getEmployeeByName,
     getEmployeeBySlug,
     getEmployeeIssue,
@@ -46,6 +47,7 @@ export class EmployeeStore {
 
     insert(input: NewEmployee): StoredEmployee { return insertEmployee(this.db, input) }
     get(id: string, namespace: string): StoredEmployee | null { return getEmployee(this.db, id, namespace) }
+    byMainSession(sessionId: string, namespace: string): StoredEmployee | null { return getEmployeeByMainSession(this.db, sessionId, namespace) }
     getByName(name: string, namespace: string): StoredEmployee | null { return getEmployeeByName(this.db, name, namespace) }
     list(namespace: string): StoredEmployee[] { return listEmployees(this.db, namespace) }
     listAll(): StoredEmployee[] { return listAllEmployees(this.db) }

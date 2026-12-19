@@ -2477,6 +2477,21 @@ ${note.content}
         return result
     }
 
+    /**
+     * The employee identity a restarted session needs: the owner from its metadata, else the employee whose main
+     * session it is. The second covers a main session that already lost employeeId, so the next restart heals it.
+     */
+    private employeeSpawnRefForSession(namespace: string, sessionId: string, metadataEmployeeId: string | null | undefined): EmployeeSpawnRef | undefined {
+        const ownerEmployee = (metadataEmployeeId ? this.store.employees.get(metadataEmployeeId, namespace) : null)
+            ?? this.store.employees.byMainSession(sessionId, namespace)
+        if (!ownerEmployee) return undefined
+        const employeeRow = this.store.employees.session(sessionId, namespace)
+        return {
+            id: ownerEmployee.id, name: ownerEmployee.name, home: ownerEmployee.homePath, compactThreshold: ownerEmployee.compactThreshold,
+            role: employeeRow?.role ?? (ownerEmployee.mainSessionId === sessionId ? 'main' as const : undefined)
+        }
+    }
+
     /** Stop an active Claude process and resume the same native transcript under another account. */
     async switchClaudeAccount(
         sessionId: string,
@@ -2514,7 +2529,9 @@ ${note.content}
             metadata.claudeSessionId,
             undefined,
             claudeAccount,
-            metadata.claudeAccount?.id
+            metadata.claudeAccount?.id,
+            // An employee session keeps its identity across the switch; without it the new process has no employeeId.
+            this.employeeSpawnRefForSession(namespace, session.id, metadata.employeeId)
         )
         if (result.type !== 'success') return result
         if (!await this.waitForSessionActive(result.sessionId)) return { type: 'error', message: '切换后的会话未能启动' }
@@ -2893,14 +2910,7 @@ ${note.content}
         // silently starting on the default login without the transcript.
         const pinnedAccount = flavor === 'claude' ? metadata.claudeAccount : undefined
         // An employee session wakes as that employee: the new process needs the identity env again.
-        const ownerEmployee = metadata.employeeId ? this.store.employees.get(metadata.employeeId, namespace) : null
-        const employeeRow = ownerEmployee ? this.store.employees.session(sessionId, namespace) : null
-        const employeeRef = ownerEmployee
-            ? {
-                id: ownerEmployee.id, name: ownerEmployee.name, home: ownerEmployee.homePath, compactThreshold: ownerEmployee.compactThreshold,
-                role: employeeRow?.role ?? (ownerEmployee.mainSessionId === sessionId ? 'main' as const : undefined)
-            }
-            : undefined
+        const employeeRef = this.employeeSpawnRefForSession(namespace, sessionId, metadata.employeeId)
 
         const spawn = async (resumeSessionId?: string) => await this.rpcGateway.spawnSession(
             targetMachine.id,
