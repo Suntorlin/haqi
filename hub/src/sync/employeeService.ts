@@ -123,6 +123,12 @@ export interface EmployeeGroupHost {
     ensure(namespace: string, employee: StoredEmployee): string
     join(namespace: string, groupId: string, sessionIds: string[]): void
     post(namespace: string, groupId: string, line: EmployeeGroupLine): Promise<EmployeeSendResult>
+    /**
+     * A new main session takes over from the old one in every group: membership (with its role, e.g. note executor),
+     * lead and queued dispatches move to the new id. Groups that bind the employee's main session (a channel of
+     * several employees made with their main sessions) keep reaching the employee after a fresh main session.
+     */
+    handOver(namespace: string, fromSessionId: string, toSessionId: string): void
 }
 
 export type EmployeeFs = {
@@ -371,6 +377,10 @@ export class EmployeeService {
             mainSessionStartedAt: this.now(),
             mainSessionCompactions: 0
         })
+        // The old main session's seats in groups go to the new one (compaction limit, or the old one could not resume).
+        if (employee.mainSessionId && employee.mainSessionId !== spawned.sessionId) {
+            this.host.group.handOver(namespace, employee.mainSessionId, spawned.sessionId)
+        }
         await this.host.rename(spawned.sessionId, `${employee.emoji ? `${employee.emoji} ` : ''}${employee.name}`).catch(() => {})
         await this.host.tag(spawned.sessionId, [`employee:${employee.id}`]).catch(() => {})
         this.registerRunLog(spawned.sessionId, employee)

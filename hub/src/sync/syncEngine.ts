@@ -837,6 +837,12 @@ export class SyncEngine {
                         if (!members.has(sessionId)) this.groupService.addMember({ groupId, namespace, sessionId })
                     }
                 },
+                handOver: (namespace, fromSessionId, toSessionId) => {
+                    for (const groupId of this.taskService.sessionReplaced(namespace, fromSessionId, toSessionId)) {
+                        const data = this.groupService.getGroupByNamespace(groupId, namespace)
+                        if (data) this.eventPublisher.emit({ type: 'group-updated', groupId, data })
+                    }
+                },
                 post: async (namespace, groupId, line) => {
                     if (line.kind === 'system') {
                         await this.groupService.addTimelineMessage({ groupId, namespace, type: 'system', source: 'system:employee', payload: { text: line.text } })
