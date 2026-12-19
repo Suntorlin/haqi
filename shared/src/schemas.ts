@@ -717,7 +717,9 @@ export const EmployeeSpawnRefSchema = z.object({
     /** Context share at which the CLI compacts the session itself; default 0.75 when absent. */
     compactThreshold: z.number().optional(),
     /** main: the employee's main session; clone: a side session doing one job; worker: a task session for the employee. */
-    role: z.enum(['main', 'clone', 'worker']).optional()
+    role: z.enum(['main', 'clone', 'worker']).optional(),
+    /** A main session that only talks and hands out work: no tools that write files, run commands or start subagents. */
+    dispatchOnly: z.boolean().optional()
 })
 export type EmployeeSpawnRef = z.infer<typeof EmployeeSpawnRefSchema>
 

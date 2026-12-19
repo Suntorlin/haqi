@@ -25,8 +25,10 @@ const enqueued = { isolate: true, deferUserMessageUntilDequeue: true }
 
 describe('main session dispatch', () => {
     it('knows the main session from the runner role', () => {
-        expect(isEmployeeMainSession({ HAPI_EMPLOYEE_ROLE: 'main' })).toBe(true)
-        expect(isEmployeeMainSession({ HAPI_EMPLOYEE_ROLE: 'clone' })).toBe(false)
+        expect(isEmployeeMainSession({ HAPI_EMPLOYEE_ROLE: 'main', HAPI_EMPLOYEE_DISPATCH_ONLY: '1' })).toBe(true)
+        // The 小哈 brain is a main session without the flag: it keeps its tools.
+        expect(isEmployeeMainSession({ HAPI_EMPLOYEE_ROLE: 'main' })).toBe(false)
+        expect(isEmployeeMainSession({ HAPI_EMPLOYEE_ROLE: 'clone', HAPI_EMPLOYEE_DISPATCH_ONLY: '1' })).toBe(false)
         expect(isEmployeeMainSession({})).toBe(false)
     })
 

@@ -5,7 +5,7 @@ import { Store } from '../store'
 import { RpcRegistry } from '../socket/rpcRegistry'
 import { SSEManager } from '../sse/sseManager'
 import { VisibilityTracker } from '../visibility/visibilityTracker'
-import { SyncEngine } from './syncEngine'
+import { SyncEngine, isDispatchOnlyMain } from './syncEngine'
 
 type Harness = { store: Store; engine: SyncEngine; sseManager: SSEManager }
 
@@ -84,5 +84,22 @@ describe('SyncEngine merged group turn', () => {
         })
         emit(engine, main.id, 2, { role: 'agent', content: { type: 'event', data: { type: 'ready' } }, meta: {} })
         expect(store.groups.getGroupTaskByNamespace(group.group.id, task.id, 'default')?.status).toBe('completed')
+    })
+})
+
+describe('isDispatchOnlyMain', () => {
+    it('marks the main session of an employee, not the 小哈 brain, a clone or a worker', () => {
+        const saved = process.env.HAQI_VOICE_BRAIN_EMPLOYEE
+        process.env.HAQI_VOICE_BRAIN_EMPLOYEE = 'brain'
+        try {
+            expect(isDispatchOnlyMain('emp-1', 'main')).toBe(true)
+            expect(isDispatchOnlyMain('brain', 'main')).toBe(false)
+            expect(isDispatchOnlyMain('emp-1', 'clone')).toBe(false)
+            expect(isDispatchOnlyMain('emp-1', 'worker')).toBe(false)
+            expect(isDispatchOnlyMain('emp-1', undefined)).toBe(false)
+        } finally {
+            if (saved === undefined) delete process.env.HAQI_VOICE_BRAIN_EMPLOYEE
+            else process.env.HAQI_VOICE_BRAIN_EMPLOYEE = saved
+        }
     })
 })

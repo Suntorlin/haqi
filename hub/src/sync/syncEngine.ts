@@ -95,6 +95,14 @@ type GroupRouteContext = {
     mergedTaskIds?: string[]
 }
 
+/**
+ * The main session of an employee only talks and hands out work. The 小哈 brain is the exception: it answers
+ * 小哈 itself and keeps its tools.
+ */
+export function isDispatchOnlyMain(employeeId: string, role: string | undefined): boolean {
+    return role === 'main' && employeeId !== (process.env.HAQI_VOICE_BRAIN_EMPLOYEE?.trim() || null)
+}
+
 /** Every group task a routed turn works on: the merged ones and its own. */
 function routeTaskIds(route: GroupRouteContext): string[] {
     return [...new Set([...(route.mergedTaskIds ?? []), ...(route.taskId ? [route.taskId] : [])])]
@@ -784,7 +792,7 @@ export class SyncEngine {
                     thinkEffort: settings?.thinkEffort,
                     serviceTier: settings?.serviceTier,
                     yolo: settings?.yolo,
-                    employee: { id: employee.id, name: employee.name, home: employee.homePath, compactThreshold: employee.compactThreshold, role }
+                    employee: { id: employee.id, name: employee.name, home: employee.homePath, compactThreshold: employee.compactThreshold, role, dispatchOnly: isDispatchOnlyMain(employee.id, role) }
                 }, {
                     text,
                     meta: { source: 'employee-wake', employeeId: employee.id, ...(meta ?? {}) },
@@ -2495,9 +2503,10 @@ ${note.content}
             ?? this.store.employees.byMainSession(sessionId, namespace)
         if (!ownerEmployee) return undefined
         const employeeRow = this.store.employees.session(sessionId, namespace)
+        const role = employeeRow?.role ?? (ownerEmployee.mainSessionId === sessionId ? 'main' as const : undefined)
         return {
             id: ownerEmployee.id, name: ownerEmployee.name, home: ownerEmployee.homePath, compactThreshold: ownerEmployee.compactThreshold,
-            role: employeeRow?.role ?? (ownerEmployee.mainSessionId === sessionId ? 'main' as const : undefined)
+            role, dispatchOnly: isDispatchOnlyMain(ownerEmployee.id, role)
         }
     }
 
