@@ -2027,6 +2027,7 @@ export default {
   'employees.detail.cloneHint': '另开一个带身份的会话，专做上面写的这件事，和主会话并行',
   'employees.detail.clone.created': '分身已开，正在做这件事。',
   'employees.detail.clone.sent': '同名分身还在线，任务发给了它。',
+  'employees.detail.clone.resumed': '常驻分身恢复了，带着之前的上下文接了这件事。',
   'employees.detail.workGroup': '员工工作群',
   'employees.detail.workGroupHint': '总管和分身在这里派活、回报结果',
   'employees.detail.sessionResult': '结果：{text}',

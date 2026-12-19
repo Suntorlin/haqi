@@ -437,7 +437,7 @@ export type EmployeeWakeResponse = {
 export type EmployeeCloneResponse = {
     sessionId: string
     /** created = a new clone; sent = the live clone with the same key got the job. */
-    outcome: 'created' | 'sent'
+    outcome: 'created' | 'sent' | 'resumed'
 }
 
 /** The sessions tab: every session of the employee with its role, plus the work group once one exists. */
