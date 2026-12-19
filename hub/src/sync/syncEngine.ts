@@ -647,6 +647,16 @@ export class SyncEngine {
                 }
             }
         })
+        this.sessionCache.setBusyListener((sessionId, event, at) => {
+            const session = this.sessionCache.getSession(sessionId)
+            const employeeId = session?.metadata?.employeeId
+            if (!session || !employeeId) return
+            try {
+                this.employeeService.noteBusy(session.namespace, employeeId, sessionId, event, at)
+            } catch (error) {
+                console.warn(`[SyncEngine] Failed to record a busy span of ${sessionId}:`, error)
+            }
+        })
         this.sessionCache.setThinkingEndListener((sessionId) => {
             this.guardService.noteTurnEnd(sessionId)
             this.handoffService.noteTurnEnd(sessionId)

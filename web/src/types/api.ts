@@ -462,6 +462,8 @@ export type EmployeeMetrics = {
     guard: { sessions: number; warnings: number; alerts: number }
     issues: { opened: number; closed: number; open: number; avgResolutionDays: number | null }
     corrections: { count: number }
+    /** Busy stretches of the main session; absent in reviews written before it was measured. */
+    mainBusy?: { spans: number; medianMs: number | null; p90Ms: number | null; maxMs: number | null; over60s: number }
 }
 
 /** One weekly review row; score stays null until the user reviews it. */

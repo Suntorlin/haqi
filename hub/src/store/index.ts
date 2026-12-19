@@ -119,6 +119,7 @@ const REQUIRED_TABLES = [
     'employee_memory_views',
     'employee_reviews',
     'employee_sessions',
+    'employee_busy_spans',
     'companion_journal'
 ] as const
 

@@ -53,6 +53,21 @@ export type EmployeeMetrics = {
     issues: { opened: number; closed: number; open: number; avgResolutionDays: number | null }
     /** message_classes rows classified `correction` in the employee's sessions: the user had to step in. */
     corrections: { count: number }
+    /**
+     * employee_busy_spans of the main session: each stretch it was busy without a break, which is how long the user
+     * and the results of its clones waited. Measured from the 2-second keepalive, so each one is about ±2 s.
+     */
+    mainBusy: { spans: number; medianMs: number | null; p90Ms: number | null; maxMs: number | null; over60s: number }
+}
+
+/** A busy stretch longer than this is a lost end (a process that died mid-turn), not a turn. */
+const MAX_BUSY_SPAN_MS = 6 * 60 * 60 * 1000
+/** A main-session turn longer than this counts as slow in the metrics. */
+export const SLOW_MAIN_TURN_MS = 60_000
+
+function percentile(sorted: number[], share: number): number | null {
+    if (sorted.length === 0) return null
+    return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(share * sorted.length) - 1))]
 }
 
 export class EmployeeError extends Error {
@@ -1030,8 +1045,46 @@ export class EmployeeService {
             decisions: { answered: answers.length, byPrecedent, byUser, autonomyRate: answers.length > 0 ? byPrecedent / answers.length : null },
             guard: { sessions: guards.length, warnings, alerts },
             issues: { opened, closed: closedIssues.length, open, avgResolutionDays },
-            corrections: { count: corrections }
+            corrections: { count: corrections },
+            mainBusy: this.mainBusyIn(namespace, employeeId, since, until)
         }
+    }
+
+    private mainBusyIn(namespace: string, employeeId: string, since: number, until: number): EmployeeMetrics['mainBusy'] {
+        const durations = this.store.employees.busySpans(namespace, employeeId, 'main', since, until)
+            .map((span) => span.durationMs)
+            .sort((a, b) => a - b)
+        return {
+            spans: durations.length,
+            medianMs: percentile(durations, 0.5),
+            p90Ms: percentile(durations, 0.9),
+            maxMs: durations.length > 0 ? durations[durations.length - 1] : null,
+            over60s: durations.filter((ms) => ms > SLOW_MAIN_TURN_MS).length
+        }
+    }
+
+    private readonly busySince = new Map<string, number>()
+
+    /**
+     * A session of the employee started or stopped being busy. The end writes one busy span with the role the session
+     * has now: main, clone, worker, or scheduled for a run the employee did not start as a clone or task.
+     */
+    noteBusy(namespace: string, employeeId: string, sessionId: string, event: 'start' | 'end', at: number): void {
+        if (event === 'start') {
+            this.busySince.set(sessionId, at)
+            return
+        }
+        const startedAt = this.busySince.get(sessionId)
+        this.busySince.delete(sessionId)
+        if (startedAt === undefined) return
+        const durationMs = at - startedAt
+        if (durationMs < 0 || durationMs > MAX_BUSY_SPAN_MS) return
+        const employee = this.store.employees.get(employeeId, namespace)
+        if (!employee) return
+        const role = employee.mainSessionId === sessionId
+            ? 'main'
+            : this.store.employees.session(sessionId, namespace)?.role ?? 'other'
+        this.store.employees.addBusySpan({ namespace, employeeId, sessionId, role, startedAt, durationMs })
     }
 
     /**
@@ -1070,6 +1123,7 @@ export class EmployeeService {
             `- 原则检查：${metrics.guard.sessions} 个会话，warn ${metrics.guard.warnings}，alert ${metrics.guard.alerts}`,
             `- 遗留问题：新增 ${metrics.issues.opened}，关闭 ${metrics.issues.closed}，还开着 ${metrics.issues.open}${metrics.issues.avgResolutionDays !== null ? `，平均 ${metrics.issues.avgResolutionDays.toFixed(1)} 天解决` : ''}`,
             `- 用户纠正：${metrics.corrections.count} 次`,
+            `- 主会话每轮耗时：${metrics.mainBusy.spans > 0 ? `中位 ${Math.round((metrics.mainBusy.medianMs ?? 0) / 1000)} 秒，九成 ${Math.round((metrics.mainBusy.p90Ms ?? 0) / 1000)} 秒内，最长 ${Math.round((metrics.mainBusy.maxMs ?? 0) / 1000)} 秒，超 60 秒 ${metrics.mainBusy.over60s}/${metrics.mainBusy.spans} 轮` : '还没有数据'}`,
             '',
             '## 还开着的遗留问题',
             ...(open.length > 0 ? open.slice(0, 10).map((issue) => `- [${dayInZone(issue.firstSeen, employee.timezone)} · ${issue.seenCount} 次] ${issue.text}`) : ['- 无']),
