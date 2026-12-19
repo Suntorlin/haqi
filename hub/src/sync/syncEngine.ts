@@ -2502,9 +2502,12 @@ ${note.content}
         if (!access.ok) return { type: 'error', message: access.reason === 'access-denied' ? 'Session access denied' : 'Session not found' }
         const session = access.session
         const metadata = session.metadata
-        if (metadata?.flavor !== 'claude' || typeof metadata.path !== 'string' || typeof metadata.claudeSessionId !== 'string') {
-            return { type: 'error', message: '该会话没有可恢复的 Claude 原生历史' }
+        if (metadata?.flavor !== 'claude' || typeof metadata.path !== 'string') {
+            return { type: 'error', message: '该会话不是可切换账号的 Claude 会话' }
         }
+        // No native transcript (e.g. its account expired before the first turn): start fresh under the new account,
+        // as a resume does; the session id, its task roles and hub history move to the new process all the same.
+        const resumeToken = typeof metadata.claudeSessionId === 'string' ? metadata.claudeSessionId : undefined
         if (session.thinking || (session.agentState?.runningAgents?.length ?? 0) > 0) {
             return { type: 'error', message: '会话仍在执行，请等待当前回合完成后再切换账号' }
         }
@@ -2526,10 +2529,10 @@ ${note.content}
             session.permissionMode === 'bypassPermissions',
             'simple',
             undefined,
-            metadata.claudeSessionId,
+            resumeToken,
             undefined,
             claudeAccount,
-            metadata.claudeAccount?.id,
+            resumeToken ? metadata.claudeAccount?.id : undefined,
             // An employee session keeps its identity across the switch; without it the new process has no employeeId.
             this.employeeSpawnRefForSession(namespace, session.id, metadata.employeeId)
         )
