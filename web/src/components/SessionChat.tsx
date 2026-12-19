@@ -373,6 +373,8 @@ export function SessionChat(props: {
     onLoadMoreTurns: () => Promise<void>
     onSend: (text: string, attachments?: AttachmentMetadata[]) => Promise<boolean> | boolean
     onFlushPending: () => void
+    /** Embedded under another page's header (the employee page): the chat shows no header of its own. */
+    hideHeader?: boolean
     onAtBottomChange: (atBottom: boolean) => void
     onRetryMessage?: (localId: string) => void
     autocompleteSuggestions?: (query: string) => Promise<Suggestion[]>
@@ -1408,6 +1410,7 @@ export function SessionChat(props: {
     return (
         <PreviewLinkContext.Provider value={experimentalSettings.previewEnabled ? openLinkInPreview : null}>
             <div className="social-reading flex h-full flex-col">
+                {props.hideHeader ? null : (
                 <SessionHeader
                     session={props.session}
                     onBack={props.onBack}
@@ -1436,6 +1439,7 @@ export function SessionChat(props: {
                     api={props.api}
                     onSessionDeleted={props.onBack}
                 />
+                )}
 
 
                 {(props.session.teamState || (props.session.agentState?.runningAgents?.length ?? 0) > 0 || props.session.agentState?.runningAgent) && (

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useRouterState } from '@tanstack/react-router'
 import { LoadingState } from '@/components/LoadingState'
 import { formatRelativeTime } from '@/components/SessionList'
@@ -6,13 +7,12 @@ import { getMachineTitle } from '@/components/NewSession/MachineSelector'
 import { SessionParams } from '@/components/NewSession/SessionParams'
 import { DesktopPaneHeader } from '@/components/mobile/DesktopPaneHeader'
 import { HeaderMoreMenu } from '@/components/mobile/HeaderMoreMenu'
-import { ArchiveBoxIcon, ChatBubbleIcon, TrashIcon } from '@/components/mobile/icons'
+import { ArchiveBoxIcon, ChatBubbleIcon, ChatsIcon, ChevronLeftIcon, InfoCircleIcon, MemoryIcon, MeIcon, SlidersIcon, StarIcon, TrashIcon } from '@/components/mobile/icons'
 import { Orb } from '@/components/mobile/SessionAvatar'
 import { SubPageHeader } from '@/components/mobile/SubPageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/Chip'
-import { ViewTabs } from '@/components/ui/ViewTabs'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FeedRow } from '@/components/ui/FeedRow'
@@ -30,6 +30,8 @@ import { apiErrorText } from '@/lib/schedules'
 import { useTranslation } from '@/lib/use-translation'
 import type { Employee, EmployeeIssue, EmployeeMetrics, EmployeeSessionView } from '@/types/api'
 import { useCloneSettings } from './useCloneSettings'
+import { SessionChatView } from '@/routes/sessions/SessionChatView'
+import { queryKeys } from '@/lib/query-keys'
 
 /** A label on the left, its value on the right; long values (paths) wrap under the label. */
 function InfoRow(props: { label: string; value: ReactNode; long?: boolean }) {
@@ -42,8 +44,50 @@ function InfoRow(props: { label: string; value: ReactNode; long?: boolean }) {
     return <ListRow title={props.label} trailing={trailing} />
 }
 
-const SECTIONS = ['overview', 'identity', 'memory', 'performance', 'sessions'] as const
+const SECTIONS = ['overview', 'identity', 'memory', 'performance', 'sessions', 'settings'] as const
 type Section = typeof SECTIONS[number]
+/** What the page body shows: the chat with the main session (default), or one section picked in the 更多 menu. */
+type View = 'chat' | Section
+
+const SECTION_ICONS: Record<Section, ReactNode> = {
+    overview: <InfoCircleIcon />,
+    identity: <MeIcon filled={false} />,
+    memory: <MemoryIcon filled={false} />,
+    performance: <StarIcon />,
+    sessions: <ChatsIcon filled={false} />,
+    settings: <SlidersIcon />
+}
+
+/**
+ * The strip over the chat: the employee's other live sessions (clones, task and scheduled sessions), and a button
+ * that opens the settings to start a clone. A tap opens that session.
+ */
+function OtherSessionsStrip(props: { employee: Employee; onNewClone: () => void }) {
+    const { api } = useAppContext()
+    const { t } = useTranslation()
+    const navigate = useNavigate()
+    const { sessions } = useEmployeeSessions(api, props.employee.id)
+    const others = sessions.filter((view) => view.active && view.sessionId !== props.employee.mainSessionId)
+    return (
+        <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-[var(--social-separator)] px-5 py-2">
+            <span className="shrink-0 text-caption1 text-[var(--social-fg-muted)]">{t('employees.detail.otherSessions')}</span>
+            {others.map((view) => (
+                <Chip
+                    key={view.sessionId}
+                    size="sm"
+                    className="shrink-0"
+                    title={view.task ?? view.title}
+                    onClick={() => navigate({ to: '/sessions/$sessionId', params: { sessionId: view.sessionId } })}
+                >
+                    {view.busy ? <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[var(--social-success,#34c759)]" /> : null}
+                    {view.title}
+                </Chip>
+            ))}
+            {others.length === 0 ? <span className="shrink-0 text-caption1 text-[var(--social-fg-muted)]">{t('employees.detail.noOtherSessions')}</span> : null}
+            <Chip size="sm" className="shrink-0" onClick={props.onNewClone}>{t('employees.detail.newCloneChip')}</Chip>
+        </div>
+    )
+}
 
 /** 概览: the switch and the settings; delete lives in the header's 更多 menu (B6). The other sections live in their own components below. */
 function OverviewSection(props: {
@@ -425,7 +469,8 @@ export default function EmployeeDetailPage() {
     const [notice, setNotice] = useState<string | null>(null)
     // The workbench overview opens a memory with { section: 'memory' } in the history state.
     const openWith = useRouterState({ select: (state) => (state.location.state as { section?: string } | undefined)?.section })
-    const [section, setSection] = useState<Section>(() => (SECTIONS as readonly string[]).includes(openWith ?? '') ? openWith as Section : 'overview')
+    const [view, setView] = useState<View>(() => (SECTIONS as readonly string[]).includes(openWith ?? '') ? openWith as Section : 'chat')
+    const queryClient = useQueryClient()
 
     const goBack = () => navigate({ to: '/employees' })
     const isMobile = useIsMobileLayout()
@@ -463,7 +508,9 @@ export default function EmployeeDetailPage() {
             onSuccess: (result) => {
                 setWakeText('')
                 report(t(`employees.detail.wake.${result.outcome}`))
-                navigate({ to: '/sessions/$sessionId', params: { sessionId: result.sessionId } })
+                // The chat with the main session is this page: go back to it instead of leaving.
+                void queryClient.invalidateQueries({ queryKey: queryKeys.employee(employee.id) })
+                setView('chat')
             },
             onError: fail
         })
@@ -497,6 +544,13 @@ export default function EmployeeDetailPage() {
         <HeaderMoreMenu
             label={t('session.more')}
             items={[
+                // The sections live here, so the page body is the chat with the main session.
+                ...SECTIONS.map((key) => ({
+                    key,
+                    label: t(`employees.detail.section.${key}`),
+                    icon: SECTION_ICONS[key],
+                    onSelect: () => setView(key)
+                })),
                 ...(mainSessionId ? [{
                     key: 'main',
                     label: t('employees.detail.openMainSession'),
@@ -533,9 +587,80 @@ export default function EmployeeDetailPage() {
                     actions={moreMenu}
                 />
             )}
-            <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className="mx-auto w-full max-w-content px-5 pb-10 pt-4">
-                    <div className="flex flex-col gap-5">
+            {view === 'chat' ? (
+                <div className="flex min-h-0 flex-1 flex-col">
+                    <OtherSessionsStrip employee={employee} onNewClone={() => setView('settings')} />
+                    {mainSessionId ? (
+                        <div className="min-h-0 flex-1">
+                            <SessionChatView
+                                key={mainSessionId}
+                                sessionId={mainSessionId}
+                                embedded
+                                onSessionResolved={() => void queryClient.invalidateQueries({ queryKey: queryKeys.employee(employee.id) })}
+                            />
+                        </div>
+                    ) : (
+                        <div className="min-h-0 flex-1 overflow-y-auto">
+                            <div className="mx-auto flex w-full max-w-content flex-col gap-3 px-5 py-10">
+                                <p className="text-subheadline text-[var(--social-fg-muted)]">{t('employees.detail.noMainSession')}</p>
+                                <TextField
+                                    value={wakeText}
+                                    placeholder={t('employees.detail.wakePlaceholder')}
+                                    onChange={(event) => setWakeText(event.target.value)}
+                                />
+                                <Button onClick={handleWake} disabled={wake.isPending || employee.status !== 'active'}>
+                                    {wake.isPending ? t('employees.detail.waking') : t('employees.detail.wakeNow')}
+                                </Button>
+                                {notice ? <p role="status" className="px-1 text-footnote text-[var(--social-fg-muted)]">{notice}</p> : null}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            ) : (
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                    <div className="mx-auto w-full max-w-content px-5 pb-10 pt-3">
+                        <button
+                            type="button"
+                            className="mb-3 inline-flex items-center gap-1 text-subheadline text-[var(--social-fg-muted)] hover:text-[var(--social-fg)]"
+                            onClick={() => setView('chat')}
+                        >
+                            <ChevronLeftIcon className="h-4 w-4" />
+                            {t('employees.detail.backToChat')}
+                        </button>
+                        <h2 className="mb-4 text-title3 font-semibold">{t(`employees.detail.section.${view}`)}</h2>
+                        <div className="flex flex-col gap-5">
+                        {view === 'overview' ? (
+                            <OverviewSection
+                                employee={employee}
+                                openIssues={openIssues}
+                                machineName={machineName}
+                                updatePending={update.isPending}
+                                onToggle={handleToggle}
+                            />
+                        ) : view === 'identity' ? (
+                            <IdentitySection employee={employee} onNotice={report} onError={fail} />
+                        ) : view === 'memory' ? (
+                            <MemorySection
+                                employee={employee}
+                                busy={memoryBusy}
+                                onGenerate={() => {
+                                    setNotice(null)
+                                    generateMemory.mutate(employee.id, { onSuccess: () => report(t('employees.detail.memoryGenerated')), onError: fail })
+                                }}
+                                onSync={() => {
+                                    setNotice(null)
+                                    syncMemory.mutate(employee.id, { onSuccess: (result) => report(t('employees.detail.memorySynced', { state: result.state })), onError: fail })
+                                }}
+                                onMaintain={() => {
+                                    setNotice(null)
+                                    maintain.mutate(employee.id, { onSuccess: () => report(t('employees.detail.maintained')), onError: fail })
+                                }}
+                            />
+                        ) : view === 'performance' ? (
+                            <PerformanceSection employee={employee} onError={fail} />
+                        ) : view === 'sessions' ? (
+                            <SessionsSection employee={employee} />
+                        ) : (
                         <div className="flex flex-col gap-2">
                             <TextField
                                 value={wakeText}
@@ -580,49 +705,11 @@ export default function EmployeeDetailPage() {
                             </div>
                             {notice ? <p role="status" className="px-1 text-footnote text-[var(--social-fg-muted)]">{notice}</p> : null}
                         </div>
-
-                        <ViewTabs
-                            label={t('employees.title')}
-                            value={section}
-                            options={SECTIONS.map((key) => ({ value: key, label: t(`employees.detail.section.${key}`) }))}
-                            onChange={setSection}
-                        />
-
-                        {section === 'overview' ? (
-                            <OverviewSection
-                                employee={employee}
-                                openIssues={openIssues}
-                                machineName={machineName}
-                                updatePending={update.isPending}
-                                onToggle={handleToggle}
-                            />
-                        ) : section === 'identity' ? (
-                            <IdentitySection employee={employee} onNotice={report} onError={fail} />
-                        ) : section === 'memory' ? (
-                            <MemorySection
-                                employee={employee}
-                                busy={memoryBusy}
-                                onGenerate={() => {
-                                    setNotice(null)
-                                    generateMemory.mutate(employee.id, { onSuccess: () => report(t('employees.detail.memoryGenerated')), onError: fail })
-                                }}
-                                onSync={() => {
-                                    setNotice(null)
-                                    syncMemory.mutate(employee.id, { onSuccess: (result) => report(t('employees.detail.memorySynced', { state: result.state })), onError: fail })
-                                }}
-                                onMaintain={() => {
-                                    setNotice(null)
-                                    maintain.mutate(employee.id, { onSuccess: () => report(t('employees.detail.maintained')), onError: fail })
-                                }}
-                            />
-                        ) : section === 'performance' ? (
-                            <PerformanceSection employee={employee} onError={fail} />
-                        ) : (
-                            <SessionsSection employee={employee} />
                         )}
+                        </div>
                     </div>
                 </div>
-            </div>
+            )}
             <ConfirmDialog
                 isOpen={deleteOpen}
                 title={t('employees.detail.deleteTitle', { name: employee.name })}
