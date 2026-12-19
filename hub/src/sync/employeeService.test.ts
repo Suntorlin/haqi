@@ -22,6 +22,7 @@ type Harness = {
     roles: string[]
     groupPosts: Array<{ groupId: string; line: Parameters<EmployeeHost['group']['post']>[2] }>
     groupMembers: Set<string>
+    handOvers: Array<[string, string]>
     alerts: string[]
     setOnline: (online: boolean) => void
     slowSpawn: (ms: number) => void
@@ -42,6 +43,7 @@ function harness(): Harness {
     const roles: string[] = []
     const groupPosts: Harness['groupPosts'] = []
     const groupMembers = new Set<string>()
+    const handOvers: Array<[string, string]> = []
     const sends: Array<{ sessionId: string; text: string; meta?: Record<string, unknown> }> = []
     const alerts: string[] = []
     const key = (machineId: string, home: string, path: string) => `${machineId}:${home}/${path}`
@@ -98,6 +100,7 @@ function harness(): Harness {
         group: {
             ensure: () => 'group-1',
             join: (_namespace, _groupId, sessionIds) => { for (const id of sessionIds) groupMembers.add(id) },
+            handOver: (_namespace, from, to) => { handOvers.push([from, to]) },
             post: async (_namespace, groupId, line) => {
                 groupPosts.push({ groupId, line })
                 return { delivered: line.kind === 'command' ? line.targetSessionIds : [], failed: [] }
@@ -120,6 +123,7 @@ function harness(): Harness {
         roles,
         groupPosts,
         groupMembers,
+        handOvers,
         alerts,
         get spawns() { return state.spawns },
         setOnline: (value) => { online = value },
@@ -160,6 +164,19 @@ describe('EmployeeService', () => {
         expect(h.store.employees.get(employee.id, 'default')?.mainSessionId).toBe('resumed-1')
         h.service.sessionReplaced('default', 'unrelated', 'other')
         expect(h.store.employees.get(employee.id, 'default')?.mainSessionId).toBe('resumed-1')
+    })
+
+    it('hands the group seats of the old main session to a fresh main session', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const first = await h.service.wake('default', employee.id, { source: 'test' })
+        expect(h.handOvers).toEqual([])
+        // Over the compaction limit: the next wake archives the main session and starts a fresh one.
+        h.store.employees.update(employee.id, 'default', { mainSessionCompactions: 4 })
+        const second = await h.service.wake('default', employee.id, { source: 'test' })
+        expect(second.outcome).toBe('created')
+        expect(second.sessionId).not.toBe(first.sessionId)
+        expect(h.handOvers).toEqual([[first.sessionId, second.sessionId]])
     })
 
     it('keeps issues in their own table and dedupes by text: seen_count grows, no second row', async () => {

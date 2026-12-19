@@ -301,12 +301,14 @@ export class TaskService {
      * A session resumed under a new id (its old row is about to be deleted). Group rows move to the new id, and each
      * task that used it logs the change, so its lead, members and run keep pointing at a live session.
      */
-    sessionReplaced(namespace: string, from: string, to: string): void {
-        for (const groupId of this.store.groups.replaceSession({ namespace, fromSessionId: from, toSessionId: to })) {
+    sessionReplaced(namespace: string, from: string, to: string): string[] {
+        const groupIds = this.store.groups.replaceSession({ namespace, fromSessionId: from, toSessionId: to })
+        for (const groupId of groupIds) {
             if (!this.kernel.get(namespace, groupId)) continue
             if (this.runs) this.runs.sessionReplaced(namespace, groupId, from, to)
             else this.kernel.log(namespace, groupId, RUN_EVENT.sessionReplaced, { from, to })
         }
+        return groupIds
     }
 
     addMember(namespace: string, taskId: string, sessionId: string): TaskView {
