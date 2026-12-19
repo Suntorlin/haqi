@@ -3,6 +3,7 @@ import { loop } from '@/claude/loop';
 import { AgentState, MessageRouteContextSchema, SessionModelMode } from '@/api/types';
 import { EnhancedMode, PermissionMode } from './loop';
 import { MessageQueue2 } from '@/utils/MessageQueue2';
+import { createGroupMessageMerger, isEmployeeMainSession, withMainSessionDisallowedTools } from './utils/mainSessionDispatch';
 import { hashObject } from '@/utils/deterministicJson';
 import { extractSDKMetadataAsync } from '@/claude/sdk/metadataExtractor';
 import { parseSpecialCommand } from '@/parsers/specialCommands';
@@ -103,7 +104,9 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
     let currentCustomSystemPrompt: string | undefined = undefined; // Track current custom system prompt
     let currentAppendSystemPrompt: string | undefined = undefined; // Track current append system prompt
     let currentAllowedTools: string[] | undefined = undefined; // Track current allowed tools
-    let currentDisallowedTools: string[] | undefined = undefined; // Track current disallowed tools
+    // The main session of a digital employee only talks and hands out work: it never gets the tools that do the work.
+    const employeeMainSession = isEmployeeMainSession();
+    let currentDisallowedTools: string[] | undefined = withMainSessionDisallowedTools(undefined, employeeMainSession); // Track current disallowed tools
 
     const normalizeConfiguredModel = (value: unknown): string | undefined => {
         if (typeof value !== 'string') {
@@ -246,6 +249,10 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
         disallowedTools: mode.disallowedTools,
         routeContext: mode.routeContext
     }));
+    if (employeeMainSession) {
+        // Results of clones that queue up while the main session is busy go into one turn, not one turn each.
+        messageQueue.setMerger(createGroupMessageMerger(messageQueue.modeHasher));
+    }
 
     function syncSessionModes() {
         const sessionInstance = currentSessionRef.current;
@@ -516,7 +523,7 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
         // Resolve disallowed tools - use message.meta.disallowedTools if provided, otherwise use current
         let messageDisallowedTools = currentDisallowedTools;
         if (message.meta?.hasOwnProperty('disallowedTools')) {
-            messageDisallowedTools = message.meta.disallowedTools || undefined; // null becomes undefined
+            messageDisallowedTools = withMainSessionDisallowedTools(message.meta.disallowedTools || undefined, employeeMainSession); // null becomes undefined
             currentDisallowedTools = messageDisallowedTools;
             logger.debug(`[loop] Disallowed tools updated from user message: ${messageDisallowedTools ? messageDisallowedTools.join(', ') : 'reset to none'}`);
         } else {
