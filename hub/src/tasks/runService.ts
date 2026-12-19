@@ -139,7 +139,12 @@ export class RunService {
     async submitPlan(namespace: string, taskId: string, body: unknown): Promise<{ message: string }> {
         const task = this.requireRunning(namespace, taskId)
         const run = this.run(namespace, taskId)
-        if (run && run.phase !== 'planning') throw new TaskError('The plan is already submitted; the subtasks are running.', 409)
+        if (run && run.phase !== 'planning') {
+            const stopped = run.subtasks.filter((s) => s.state === 'stopped' || s.state === 'stuck').map((s) => s.id)
+            throw new TaskError(stopped.length
+                ? `The plan is already submitted and cannot change. These subtasks are stopped: ${stopped.join(', ')}. Do not submit the plan again: ask the user to press 继续 on the task page, or ask the HAQI main session to start the executor again.`
+                : `The plan is already submitted (phase: ${run.phase}). It cannot change.`, 409)
+        }
         const parsed = planInputSchema.safeParse(body)
         if (!parsed.success) throw new TaskError(`Plan rejected: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'plan'}: ${i.message}`).join('; ')}. Fix it and submit again.`)
         const ids = new Set(task.acceptance.map((c) => c.id))

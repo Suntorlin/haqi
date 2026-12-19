@@ -79,6 +79,8 @@ export function observe(sessions: WatchedSession[], open: TaskSignal[], now: num
             continue
         }
         if (openKeys.has(stoppedKey)) actions.push({ type: 'clear', key: stoppedKey })
+        // The session is up again (resumed, or moved to another account): the subtask is being worked on again.
+        if (subtask.state === 'stopped') actions.push({ type: 'state', subtaskId: subtask.id, state: 'running' })
 
         // Quota: a reminder only gets the same refusal back, and that reply counts as activity, so the silence
         // rules never fire. Tell the user once the session had time to move to another account itself.
