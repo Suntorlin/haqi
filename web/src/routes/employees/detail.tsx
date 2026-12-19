@@ -220,12 +220,12 @@ function MemorySection(props: {
     )
 }
 
-/** One metric line: the label left, the numbers right. */
-function MetricRow(props: { label: string; value: string }) {
-    return <ListRow title={props.label} trailing={<span className="text-right text-[var(--social-fg-muted)]">{props.value}</span>} />
+/** One metric line: the label left, the numbers right, and more numbers under the label when there are many. */
+function MetricRow(props: { label: string; value: string; detail?: string }) {
+    return <ListRow title={props.label} subtitle={props.detail} trailing={<span className="text-right text-[var(--social-fg-muted)]">{props.value}</span>} />
 }
 
-function metricRows(metrics: EmployeeMetrics, t: (key: string, params?: Record<string, string | number>) => string): Array<{ label: string; value: string }> {
+function metricRows(metrics: EmployeeMetrics, t: (key: string, params?: Record<string, string | number>) => string): Array<{ label: string; value: string; detail?: string }> {
     return [
         { label: t('employees.detail.metric.runs'), value: t('employees.detail.metric.runsValue', { ok: metrics.scheduledRuns.succeeded, total: metrics.scheduledRuns.total }) },
         { label: t('employees.detail.metric.loops'), value: t('employees.detail.metric.loopsValue', { ok: metrics.reviews.accepted, total: metrics.reviews.closed }) },
@@ -233,7 +233,7 @@ function metricRows(metrics: EmployeeMetrics, t: (key: string, params?: Record<s
         { label: t('employees.detail.metric.guard'), value: t('employees.detail.metric.guardValue', { warn: metrics.guard.warnings, alert: metrics.guard.alerts }) },
         { label: t('employees.detail.metric.issues'), value: t('employees.detail.metric.issuesValue', { opened: metrics.issues.opened, closed: metrics.issues.closed, open: metrics.issues.open }) },
         { label: t('employees.detail.metric.corrections'), value: t('employees.detail.metric.correctionsValue', { n: metrics.corrections.count }) },
-        ...(metrics.mainBusy ? [{ label: t('employees.detail.metric.mainBusy'), value: mainBusyValue(metrics.mainBusy, t) }] : [])
+        ...(metrics.mainBusy ? [mainBusyRow(metrics.mainBusy, t)] : [])
     ]
 }
 
@@ -242,11 +242,15 @@ function seconds(ms: number | null): string {
     return ms === null ? '-' : String(Math.round(ms / 1000))
 }
 
-function mainBusyValue(busy: NonNullable<EmployeeMetrics['mainBusy']>, t: (key: string, params?: Record<string, string | number>) => string): string {
-    if (busy.spans === 0) return t('employees.detail.metric.mainBusyNone')
-    return t('employees.detail.metric.mainBusyValue', {
-        median: seconds(busy.medianMs), p90: seconds(busy.p90Ms), max: seconds(busy.maxMs), slow: busy.over60s, total: busy.spans
-    })
+/** The median on the right; the rest under the label, so the line fits a phone. */
+function mainBusyRow(busy: NonNullable<EmployeeMetrics['mainBusy']>, t: (key: string, params?: Record<string, string | number>) => string): { label: string; value: string; detail?: string } {
+    const label = t('employees.detail.metric.mainBusy')
+    if (busy.spans === 0) return { label, value: t('employees.detail.metric.mainBusyNone') }
+    return {
+        label,
+        value: t('employees.detail.metric.mainBusyValue', { median: seconds(busy.medianMs) }),
+        detail: t('employees.detail.metric.mainBusyDetail', { p90: seconds(busy.p90Ms), max: seconds(busy.maxMs), slow: busy.over60s, total: busy.spans })
+    }
 }
 
 /** The 1-5 chips, the comment and the submit of one unscored review. */
@@ -296,7 +300,7 @@ function PerformanceSection(props: { employee: Employee; onError: (err: unknown)
                 ) : metricsError || !metrics ? (
                     <ListRow title={t('employees.detail.metricsFailed')} subtitle={metricsError ?? undefined} />
                 ) : (
-                    metricRows(metrics, t).map((row) => <MetricRow key={row.label} label={row.label} value={row.value} />)
+                    metricRows(metrics, t).map((row) => <MetricRow key={row.label} label={row.label} value={row.value} detail={row.detail} />)
                 )}
             </ListGroup>
 
