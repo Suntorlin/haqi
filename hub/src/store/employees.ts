@@ -109,6 +109,19 @@ export const EMPLOYEE_SCHEMA_SQL = `
     );
     CREATE INDEX IF NOT EXISTS idx_employee_inbox_new
         ON employee_inbox(employee_id, status, created_at);
+
+    CREATE TABLE IF NOT EXISTS employee_busy_spans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        namespace TEXT NOT NULL DEFAULT 'default',
+        employee_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_employee_busy_spans_employee
+        ON employee_busy_spans(employee_id, role, started_at);
 `
 
 /** Columns added after the employee tables first shipped; added in place, so an older hub still opens the database. */
@@ -714,4 +727,23 @@ export function setEmployeeSessionResult(db: Database, sessionId: string, namesp
 /** A resume that came back under a new session id keeps the row: same job, same sender. */
 export function moveEmployeeSession(db: Database, fromSessionId: string, toSessionId: string, namespace: string): void {
     db.prepare('UPDATE employee_sessions SET session_id = ? WHERE session_id = ? AND namespace = ?').run(toSessionId, fromSessionId, namespace)
+}
+
+/** One stretch in which a session of an employee was busy without a break: what the user waits for. */
+export type EmployeeBusySpan = { sessionId: string; role: string; startedAt: number; durationMs: number }
+
+export function insertEmployeeBusySpan(db: Database, input: EmployeeBusySpan & { namespace: string; employeeId: string }): void {
+    db.prepare(`
+        INSERT INTO employee_busy_spans (namespace, employee_id, session_id, role, started_at, duration_ms)
+        VALUES (?, ?, ?, ?, ?, ?)
+    `).run(input.namespace, input.employeeId, input.sessionId, input.role, input.startedAt, input.durationMs)
+}
+
+export function listEmployeeBusySpans(db: Database, namespace: string, employeeId: string, role: string, since: number, until: number): EmployeeBusySpan[] {
+    const rows = db.prepare(`
+        SELECT session_id, role, started_at, duration_ms FROM employee_busy_spans
+        WHERE namespace = ? AND employee_id = ? AND role = ? AND started_at >= ? AND started_at <= ?
+        ORDER BY started_at
+    `).all(namespace, employeeId, role, since, until) as Array<{ session_id: string; role: string; started_at: number; duration_ms: number }>
+    return rows.map((row) => ({ sessionId: row.session_id, role: row.role, startedAt: row.started_at, durationMs: row.duration_ms }))
 }

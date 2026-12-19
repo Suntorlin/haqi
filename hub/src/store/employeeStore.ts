@@ -4,6 +4,9 @@ import {
     countOpenEmployeeIssues,
     expireStaleEmployeeIssues,
     insertEmployeeInboxItem,
+    insertEmployeeBusySpan,
+    listEmployeeBusySpans,
+    type EmployeeBusySpan,
     listEmployeeInbox,
     markEmployeeInboxDone,
     closeEmployeeIssue,
@@ -81,4 +84,8 @@ export class EmployeeStore {
     sessions(namespace: string, employeeId: string, limit?: number): StoredEmployeeSession[] { return listEmployeeSessions(this.db, namespace, employeeId, limit) }
     setSessionResult(sessionId: string, namespace: string, result: string, now?: number): void { setEmployeeSessionResult(this.db, sessionId, namespace, result, now) }
     moveSession(fromSessionId: string, toSessionId: string, namespace: string): void { moveEmployeeSession(this.db, fromSessionId, toSessionId, namespace) }
+    addBusySpan(input: EmployeeBusySpan & { namespace: string; employeeId: string }): void { insertEmployeeBusySpan(this.db, input) }
+    busySpans(namespace: string, employeeId: string, role: string, since: number, until: number): EmployeeBusySpan[] {
+        return listEmployeeBusySpans(this.db, namespace, employeeId, role, since, until)
+    }
 }

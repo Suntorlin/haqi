@@ -463,6 +463,32 @@ describe('EmployeeService', () => {
         expect(metrics.corrections.count).toBe(2)
     })
 
+    it('measures the busy stretches of the main session apart from its clones', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const main = await h.service.wake('default', employee.id, { source: 'test' })
+        const clone = await h.service.spawnClone('default', employee.id, { text: '查日志', spawnedBy: main.sessionId })
+        const t0 = Date.now()
+        const busy = (sessionId: string, startAt: number, ms: number) => {
+            h.service.noteBusy('default', employee.id, sessionId, 'start', startAt)
+            h.service.noteBusy('default', employee.id, sessionId, 'end', startAt + ms)
+        }
+        busy(main.sessionId, t0, 4_000)
+        busy(main.sessionId, t0 + 10_000, 8_000)
+        busy(main.sessionId, t0 + 30_000, 90_000)
+        busy(clone.sessionId, t0 + 40_000, 300_000)
+        // An end without a start, and a stretch longer than 6 hours (a lost end), leave no row.
+        h.service.noteBusy('default', employee.id, main.sessionId, 'end', t0 + 200_000)
+        busy(main.sessionId, t0 + 300_000, 7 * 60 * 60 * 1000)
+
+        const metrics = h.service.metrics('default', employee.id, t0 - 1, t0 + 400_000)
+        expect(metrics.mainBusy).toEqual({ spans: 3, medianMs: 8_000, p90Ms: 90_000, maxMs: 90_000, over60s: 1 })
+        expect(h.store.employees.busySpans('default', employee.id, 'clone', t0 - 1, t0 + 400_000)).toHaveLength(1)
+
+        const empty = h.service.metrics('default', employee.id, t0 + 500_000, t0 + 600_000)
+        expect(empty.mainBusy).toEqual({ spans: 0, medianMs: null, p90Ms: null, maxMs: null, over60s: 0 })
+    })
+
     it('a clone does one job next to the main session: own row, own role, joins the work group', async () => {
         const h = harness()
         const employee = await makeEmployee(h)
