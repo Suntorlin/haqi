@@ -5,7 +5,10 @@ import {
     formatHaqiAddress,
     HAQI_ASK_DEADLINE,
     HAQI_FIND_KINDS,
+    HAQI_PAIR_LIMIT_PER_HOUR,
     HAQI_SEND_LIMIT_PER_MINUTE,
+    HAQI_XIAOHA_DIGEST_MAX_WAIT_MS,
+    HAQI_XIAOHA_MAX_CHARS,
     haqiCapability,
     haqiError,
     parseHaqiAddress,
@@ -40,7 +43,12 @@ export type ProtocolSession = {
     archived: boolean
     createdAt: number
     updatedAt: number
+    /** The session took in external (untrusted) content: it may not message another employee. */
+    inboundTainted?: boolean
 }
+
+/** A status report that waits for 小哈. */
+export type ProtocolNotice = { id: string; fromSessionId: string; fromName: string; text: string; createdAt: number }
 
 export type ProtocolGroup = {
     id: string
@@ -101,6 +109,25 @@ export interface ProtocolHost {
     /** Puts text straight into a live session; false when it is offline. */
     sendDirect(sessionId: string, text: string): Promise<boolean>
     push(namespace: string, notice: { title: string; body: string; url: string }): Promise<void>
+    /** Status reports for 小哈: they wait here instead of waking it. */
+    notices: {
+        add(namespace: string, notice: { fromSessionId: string; fromName: string; text: string }): void
+        pending(namespace: string): ProtocolNotice[]
+        markDelivered(ids: string[]): void
+        namespacesWaitingSince(before: number): string[]
+    }
+}
+
+/** The waiting status reports as one block for 小哈, oldest first; null when none wait. */
+export function formatNoticeDigest(notices: ProtocolNotice[], now: number): string | null {
+    if (notices.length === 0) return null
+    const minutes = Math.max(1, Math.round((now - notices[0]!.createdAt) / 60_000))
+    const lines = notices.map((notice) => {
+        const at = new Date(notice.createdAt)
+        const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+        return `- ${hhmm} ${notice.fromName}（session/${notice.fromSessionId}）：${notice.text.replace(/\s+/g, ' ').trim()}`
+    })
+    return [`[HAQI 汇报汇总 · ${notices.length} 条 · 最早一条在 ${minutes} 分钟前]`, ...lines].join('\n')
 }
 
 export class ProtocolError extends Error {
@@ -143,6 +170,11 @@ export type ResolvedRole = HaqiRole & { sessionId: string; employeeId: string | 
 export class ProtocolService {
     private readonly threads = new Map<string, Thread>()
     private readonly sends = new Map<string, number[]>()
+    /** Messages per "sender employee or session → target employee" in the last hour. */
+    private readonly pairSends = new Map<string, number[]>()
+    /** Pairs 小哈 was told about in this hour, so one loop gives one notice. */
+    private readonly pairNoticed = new Map<string, number>()
+    private noticeSweep: ReturnType<typeof setInterval> | null = null
 
     constructor(private readonly host: ProtocolHost) {}
 
@@ -202,7 +234,7 @@ export class ProtocolService {
         if (!capability) fail('invalid', `Unknown tool ${tool}`, 'Call whoami to see the tools you can use.')
         const role = this.role(namespace, sessionId)
         if (!canUse(capability, role)) {
-            fail('forbidden', `Your role (${role.base}) cannot use ${tool}.`, 'Call whoami to see your tools, or send the job to xiaoha.')
+            fail('forbidden', `Your role (${role.base}) cannot use ${tool}.`, 'Call whoami to see your tools, or give the job to the main session of your employee.')
         }
         if (role.base !== 'xiaoha' || capability.risk !== 'confirm') return
         // The newest message a person sent: typed, or spoken (the voice marker). HAQI's own injected lines do not count.
@@ -419,22 +451,54 @@ export class ProtocolService {
             return { thread: input.thread ?? this.newThread(), delivered: ['user'], message: 'The user got a notification. The answer, if any, comes into this session as a new message.' }
         }
 
+        // 小哈 watches everything for the user: short messages only, and status reports wait for its next digest.
+        let digestIds: string[] = []
+        let outgoing = text
+        if (address.kind === 'xiaoha' && role.base !== 'xiaoha') {
+            if (text.length > HAQI_XIAOHA_MAX_CHARS) {
+                fail('invalid', `The message to 小哈 has ${text.length} characters; the most is ${HAQI_XIAOHA_MAX_CHARS}.`,
+                    'Write the conclusion and what the user must do in one short message. Put the details in a report (report_create) and send its link.')
+            }
+            if (input.kind === 'tell') {
+                this.host.notices.add(namespace, { fromSessionId: fromId, fromName: senderName, text })
+                return {
+                    thread: input.thread ?? this.newThread(),
+                    delivered: ['xiaoha'],
+                    message: `小哈 reads it with the other waiting reports, within ${HAQI_XIAOHA_DIGEST_MAX_WAIT_MS / 60_000} minutes. If the user must decide now, send kind=ask.`
+                }
+            }
+            const waiting = this.host.notices.pending(namespace)
+            const digest = formatNoticeDigest(waiting, this.host.now())
+            if (digest) {
+                outgoing = `${text}\n\n${digest}`
+                digestIds = waiting.map((notice) => notice.id)
+            }
+        }
+
         const known = input.thread ? this.threads.get(input.thread) : undefined
         const thread = input.thread ?? this.newThread()
         if (address.kind === 'group') {
             const group = this.host.groups(namespace).find((item) => item.id === address.id && !item.archived)
                 ?? fail('not_found', `group/${address.id} does not exist.`, 'Call find with kind=group.')
             if (role.base !== 'xiaoha' && !group.members.some((member) => member.sessionId === fromId)) {
-                fail('forbidden', `You are not in group/${address.id}.`, 'Send to a group you are in, or send the message to xiaoha.')
+                fail('forbidden', `You are not in group/${address.id}.`, 'Send to a group you are in, or send to employee/<id> of the employee you want to reach.')
             }
             await this.host.say(namespace, group.id, { actorSessionId: fromId, actorName: senderName, text: this.envelope(fromId, senderName, input.kind, thread, null, text) })
             return { thread, delivered: [`group/${group.id}`], message: `Posted on the timeline of group/${group.id}. Only sessions that are @-mentioned there act on it.` }
         }
 
         const targets = await this.resolveTargets(namespace, fromId, address)
-        if (targets.length === 0) fail('offline', `${formatHaqiAddress(address)} has no session that can get the message.`, 'Call find to check the address, or send to xiaoha.')
+        if (targets.length === 0) fail('offline', `${formatHaqiAddress(address)} has no session that can get the message.`, 'Call find to check the address, or ask the user.')
         const answering = input.kind === 'result' && known && known.from === targets[0] && targets.length === 1
         if (!answering) this.checkAllowed(namespace, role, fromId, address, targets)
+        const otherEmployee = this.otherEmployeeOf(namespace, role, address)
+        if (otherEmployee) {
+            if (sender?.inboundTainted) {
+                fail('forbidden', 'This session took in external content, so it cannot message another employee.',
+                    'Tell your own main session or the user (to=user), and let them decide.')
+            }
+            await this.countPair(namespace, role, fromId, senderName, otherEmployee)
+        }
 
         let deadlineAt: number | null = null
         if (input.kind === 'ask') {
@@ -449,18 +513,19 @@ export class ProtocolService {
             const resumed = await this.host.resume(namespace, target)
             if (resumed) reachable.push(resumed)
         }
-        if (reachable.length === 0) fail('offline', `${formatHaqiAddress(address)} is offline and did not start again.`, 'Try again later, or send the job to xiaoha.')
+        if (reachable.length === 0) fail('offline', `${formatHaqiAddress(address)} is offline and did not start again.`, 'Try again later, or ask the user.')
 
-        const groupId = this.deliveryGroup(namespace, fromId, reachable)
+        const groupId = this.deliveryGroup(namespace, role, fromId, reachable)
         const result = await this.host.post(namespace, groupId, {
             actorSessionId: fromId,
             actorName: senderName,
             targetSessionIds: reachable,
-            text: this.envelope(fromId, senderName, input.kind, thread, deadlineAt, text)
+            text: this.envelope(fromId, senderName, input.kind, thread, deadlineAt, outgoing)
         })
         if (result.delivered.length === 0) {
-            fail('offline', `Not delivered: ${result.failed.map((item) => `${item.sessionId.slice(0, 8)} ${item.error}`).join('; ') || 'no target'}.`, 'Try again later, or send the job to xiaoha.')
+            fail('offline', `Not delivered: ${result.failed.map((item) => `${item.sessionId.slice(0, 8)} ${item.error}`).join('; ') || 'no target'}.`, 'Try again later, or ask the user.')
         }
+        if (digestIds.length > 0) this.host.notices.markDelivered(digestIds)
 
         if (input.kind === 'result' && known && !known.answered) {
             known.answered = true
@@ -517,7 +582,7 @@ export class ProtocolService {
             }
             case 'parent': {
                 const parent = this.parentOf(namespace, fromId)
-                    ?? fail('not_found', 'No session started you.', 'Send to xiaoha or to user.')
+                    ?? fail('not_found', 'No session started you.', 'Send to user, or to employee/<id> of your own employee.')
                 return [parent]
             }
             case 'session':
@@ -538,7 +603,7 @@ export class ProtocolService {
             case 'task': {
                 const task = this.host.groups(namespace).find((group) => group.id === address.id && group.kind === 'task')
                     ?? fail('not_found', `task/${address.id} does not exist.`, 'Call find with kind=task.')
-                const lead = task.leadSessionId ?? fail('offline', `task/${address.id} has no lead session.`, 'Send to xiaoha or to user.')
+                const lead = task.leadSessionId ?? fail('offline', `task/${address.id} has no lead session.`, 'Send to user.')
                 if (lead === fromId) fail('invalid', 'You are the lead of this task.', 'Send to a session of the task.')
                 return [lead]
             }
@@ -547,9 +612,13 @@ export class ProtocolService {
         }
     }
 
-    /** 小哈 can send anywhere. Others: 小哈, the session that started them, their groups and tasks, and their own employee. */
+    /**
+     * 小哈 can send anywhere. Every session can reach 小哈, its parent and the main session of any employee
+     * (employee/<id>). Other targets: only the session's groups and tasks, its own employee and its own clones.
+     */
     private checkAllowed(namespace: string, role: ResolvedRole, fromId: string, address: HaqiAddress, targets: string[]): void {
         if (role.base === 'xiaoha' || address.kind === 'xiaoha' || address.kind === 'parent') return
+        if (address.kind === 'employee' && !address.all) return
         // The shared HAQI group holds everyone who ever used send; being in it gives no right to reach the others.
         const groups = this.host.groups(namespace).filter((group) => !group.archived && !(group.name === PROTOCOL_GROUP_NAME && !group.employeeId))
         const shares = (target: string) => groups.some((group) =>
@@ -564,16 +633,22 @@ export class ProtocolService {
         const blocked = targets.filter((target) => !(sameEmployee(target) || shares(target) || childOf(target)))
         if (blocked.length > 0) {
             fail('forbidden', `You cannot send to ${formatHaqiAddress(address)}.`,
-                'Send to xiaoha, parent, user, a group you are in, or a session of your own employee. 小哈 can pass the message on.')
+                'To reach another employee, send to employee/<id>: it goes to the main session of that employee. You can also send to parent, user, a group you are in, or a session of your own employee.')
         }
     }
 
     /** The group whose timeline shows the message: the target's employee work group, a group or task both are in, or one HAQI group. */
-    private deliveryGroup(namespace: string, fromId: string, targets: string[]): string {
+    /**
+     * Where the message goes on a timeline: the work group of the target's employee, else a group both are in, else
+     * the shared HAQI group. The targets join it. The sender joins too, except a session of another employee in that
+     * employee's work group: it delivers there but does not become a member, so it cannot reach that employee's clones.
+     */
+    private deliveryGroup(namespace: string, role: ResolvedRole, fromId: string, targets: string[]): string {
         const groups = this.host.groups(namespace).filter((group) => !group.archived)
         const target = this.host.session(namespace, targets[0]!)
         const employeeId = target?.employeeId ?? this.host.employeeSession(namespace, targets[0]!)?.employeeId ?? null
         let groupId = employeeId ? groups.find((group) => group.kind === 'chat' && group.employeeId === employeeId)?.id : undefined
+        const guest = Boolean(groupId) && role.base !== 'xiaoha' && role.employeeId !== employeeId
         if (!groupId) {
             groupId = groups
                 .filter((group) => [fromId, ...targets].every((id) => group.members.some((member) => member.sessionId === id)))
@@ -584,10 +659,72 @@ export class ProtocolService {
                 ?? this.host.createGroup(namespace, PROTOCOL_GROUP_NAME, '会话之间经 HAQI 协议（send）互发的消息都在这里，你能看到每一条。')
         }
         const members = new Set(this.host.groups(namespace).find((group) => group.id === groupId)?.members.map((member) => member.sessionId) ?? [])
-        for (const id of [fromId, ...targets]) {
+        for (const id of guest ? targets : [fromId, ...targets]) {
             if (!members.has(id)) this.host.addMember(namespace, groupId, id)
         }
         return groupId
+    }
+
+    /** The employee an employee/<id> message goes to, when it is not the sender's own employee; null otherwise. */
+    private otherEmployeeOf(namespace: string, role: ResolvedRole, address: HaqiAddress): string | null {
+        if (role.base === 'xiaoha' || address.kind !== 'employee') return null
+        return address.id === role.employeeId ? null : address.id
+    }
+
+    /** At most HAQI_PAIR_LIMIT_PER_HOUR messages per sender → employee per hour; the first refusal in an hour tells 小哈. */
+    private async countPair(namespace: string, role: ResolvedRole, fromId: string, senderName: string, employeeId: string): Promise<void> {
+        const now = this.host.now()
+        const key = `${namespace}:${role.employeeId ?? fromId}->${employeeId}`
+        const recent = (this.pairSends.get(key) ?? []).filter((at) => at > now - 3_600_000)
+        if (recent.length >= HAQI_PAIR_LIMIT_PER_HOUR) {
+            this.pairSends.set(key, recent)
+            const noticedAt = this.pairNoticed.get(key)
+            if (noticedAt === undefined || noticedAt <= now - 3_600_000) {
+                this.pairNoticed.set(key, now)
+                const target = this.host.employees(namespace).find((item) => item.id === employeeId)?.name ?? employeeId
+                this.host.notices.add(namespace, {
+                    fromSessionId: fromId,
+                    fromName: 'HAQI',
+                    text: `${senderName} 一小时内给 ${target} 发了 ${recent.length} 条消息，已暂停，可能在来回循环。`
+                })
+            }
+            fail('rate_limited', `More than ${HAQI_PAIR_LIMIT_PER_HOUR} messages to employee/${employeeId} in one hour.`,
+                'Stop the back-and-forth. Put the open points into one report and tell the user, or wait one hour.')
+        }
+        recent.push(now)
+        this.pairSends.set(key, recent)
+    }
+
+    /** Sends the digest to 小哈 for every account whose oldest waiting report waited too long. */
+    async flushNotices(): Promise<number> {
+        const brain = this.host.brainEmployeeId()
+        if (!brain) return 0
+        let sent = 0
+        for (const namespace of this.host.notices.namespacesWaitingSince(this.host.now() - HAQI_XIAOHA_DIGEST_MAX_WAIT_MS)) {
+            const waiting = this.host.notices.pending(namespace)
+            const digest = formatNoticeDigest(waiting, this.host.now())
+            if (!digest) continue
+            const sessionId = await this.host.wakeEmployee(namespace, brain)
+            if (await this.host.sendDirect(sessionId, digest)) {
+                this.host.notices.markDelivered(waiting.map((notice) => notice.id))
+                sent += 1
+            }
+        }
+        return sent
+    }
+
+    /** Checks the waiting reports every few minutes. The timer does not keep the process alive. */
+    stopNoticeSweep(): void {
+        if (this.noticeSweep) clearInterval(this.noticeSweep)
+        this.noticeSweep = null
+    }
+
+    startNoticeSweep(intervalMs = 5 * 60 * 1000): void {
+        if (this.noticeSweep) return
+        this.noticeSweep = setInterval(() => {
+            void this.flushNotices().catch((error: unknown) => console.warn('[Protocol] 小哈 digest failed', error))
+        }, intervalMs)
+        this.noticeSweep.unref?.()
     }
 
     private watch(namespace: string, thread: string, from: string, to: string[], deadlineAt: number): void {
@@ -606,7 +743,7 @@ export class ProtocolService {
         if (!entry) return false
         this.threads.delete(thread)
         if (entry.answered) return false
-        const text = `${ENVELOPE_MARK} · from=hub · kind=tell · thread=${thread}]\nNo answer to your ask (thread=${thread}) came before the deadline (code: timeout). Ask again with more time, or send the job to xiaoha.`
+        const text = `${ENVELOPE_MARK} · from=hub · kind=tell · thread=${thread}]\nNo answer to your ask (thread=${thread}) came before the deadline (code: timeout). Ask again with more time, or tell the user.`
         return await this.host.sendDirect(entry.from, text)
     }
 

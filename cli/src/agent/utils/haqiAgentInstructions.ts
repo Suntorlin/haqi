@@ -257,6 +257,9 @@ export function loadEmployeeIdentityBlock(): string | null {
         Record what you do with the mcp__haqi__log tool (goal / done / decision / todo / note / issue_open / issue_close / memory_add).
         Call mcp__haqi__whoami when you need your own identity or current state.
         mcp__haqi__find with kind=session lists the sessions; mcp__haqi__send messages one of them, 小哈 (to=xiaoha) or the user.
+        To work with another employee, send to employee/<id> (its main session) yourself. Do not ask 小哈 to pass messages on.
+        小哈 is the overseer of the user: it watches what every employee does and sums it up for the user. Its context must stay small.
+        Send 小哈 only a status change, a decision the user must make, or a risk, in at most 400 characters. Put details in a report and send the link.
         HAQI writes MEMORY.md from the memory database: do not edit it yourself; propose a lasting lesson with mcp__haqi__memory_propose. Change SOUL.md or AGENTS.md only when the user asks.
     `)
     return [preface, employeeRoleLine(process.env.HAPI_EMPLOYEE_ROLE?.trim()), ...blocks].filter(Boolean).join('\n\n')

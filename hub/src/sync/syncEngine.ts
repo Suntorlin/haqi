@@ -796,6 +796,7 @@ export class SyncEngine {
             }
         })
         this.employeeService = new EmployeeService(store, {
+            brainEmployeeId: () => process.env.HAQI_VOICE_BRAIN_EMPLOYEE?.trim() || null,
             machineOnline: (namespace, machineId) => this.machineCache.getOnlineMachinesByNamespace(namespace).some((machine) => machine.id === machineId),
             spawn: async ({ employee, text, meta, role, settings }) => {
                 // On the machine's account pool, like task and scheduled sessions: a spent account

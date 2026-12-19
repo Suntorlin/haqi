@@ -29,6 +29,7 @@ type Harness = {
     /** The session stops but stays on record, as a process that ended: resume can bring it back. */
     stopSession: (sessionId: string) => void
     resumes: string[]
+    setBrain: (employeeId: string | null) => void
 }
 
 function harness(): Harness {
@@ -42,6 +43,7 @@ function harness(): Harness {
     const liveSessions = new Set<string>()
     const stoppedSessions = new Set<string>()
     const resumes: string[] = []
+    let brain: string | null = null
     const archived: string[] = []
 
     const spawnInputs: Array<{ text: string; meta?: Record<string, unknown>; settings?: Record<string, unknown> }> = []
@@ -53,6 +55,7 @@ function harness(): Harness {
     const alerts: string[] = []
     const key = (machineId: string, home: string, path: string) => `${machineId}:${home}/${path}`
     const host: EmployeeHost = {
+        brainEmployeeId: () => brain,
         machineOnline: () => online,
         spawn: async (input) => {
             state.spawns += 1
@@ -142,7 +145,8 @@ function harness(): Harness {
         setOnline: (value) => { online = value },
         slowSpawn: (ms) => { spawnDelay = ms },
         stopSession: (sessionId) => { liveSessions.delete(sessionId); stoppedSessions.add(sessionId) },
-        resumes
+        resumes,
+        setBrain: (employeeId) => { brain = employeeId }
     }
 }
 
@@ -543,6 +547,34 @@ describe('EmployeeService', () => {
         expect(second.outcome).toBe('created')
         expect(second.sessionId).not.toBe(first.sessionId)
         expect(h.resumes).toEqual([])
+    })
+
+    it('a request that wakes 小哈 brings the waiting status reports along, once', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        h.setBrain(employee.id)
+        await h.service.wake('default', employee.id, { source: 'test' })
+        h.store.xiaohaNotices.add('default', { fromSessionId: 's-ops', fromName: 'Ops', text: '巡检完成' })
+
+        await h.service.wake('default', employee.id, { source: 'companion', text: '现在大家在忙什么？' })
+        expect(h.sends.at(-1)!.text).toContain('现在大家在忙什么？')
+        expect(h.sends.at(-1)!.text).toContain('[HAQI 汇报汇总 · 1 条')
+        expect(h.sends.at(-1)!.text).toContain('巡检完成')
+        expect(h.store.xiaohaNotices.pending('default')).toHaveLength(0)
+
+        await h.service.wake('default', employee.id, { source: 'companion', text: '还有吗' })
+        expect(h.sends.at(-1)!.text).not.toContain('汇报汇总')
+    })
+
+    it('a wake of an ordinary employee leaves the reports for 小哈 alone', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        h.setBrain('someone-else')
+        await h.service.wake('default', employee.id, { source: 'test' })
+        h.store.xiaohaNotices.add('default', { fromSessionId: 's-ops', fromName: 'Ops', text: '巡检完成' })
+        await h.service.wake('default', employee.id, { source: 'user', text: '干活' })
+        expect(h.sends.at(-1)!.text).toBe('干活')
+        expect(h.store.xiaohaNotices.pending('default')).toHaveLength(1)
     })
 
     it('a clone does one job next to the main session: own row, own role, joins the work group', async () => {

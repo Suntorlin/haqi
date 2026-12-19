@@ -185,6 +185,12 @@ export function formatHaqiAddress(address: HaqiAddress): string {
 export const HAQI_ASK_DEADLINE = { defaultSeconds: 30 * 60, maxSeconds: 24 * 60 * 60 } as const
 /** Sends per session per minute. More is refused, so two sessions cannot loop messages at each other. */
 export const HAQI_SEND_LIMIT_PER_MINUTE = 20
+/** Messages from one employee (or plain session) to another employee per hour. More is refused and 小哈 is told. */
+export const HAQI_PAIR_LIMIT_PER_HOUR = 20
+/** The longest message to 小哈. 小哈 watches everything for the user; details go into a report and the link is sent. */
+export const HAQI_XIAOHA_MAX_CHARS = 400
+/** A status report to 小哈 waits at most this long before 小哈 gets the digest of the waiting reports. */
+export const HAQI_XIAOHA_DIGEST_MAX_WAIT_MS = 30 * 60 * 1000
 
 // ─── Errors ──────────────────────────────────────────────────────────────────
 
@@ -227,6 +233,12 @@ export function haqiServerInstructions(): string {
         '2. To find a session, an employee, a machine, a group, a task, a schedule or a report, call find. For the details of one item, call get.',
         '3. To message another session, call send. Write the address in "to": xiaoha, user, parent, session/<id>, employee/<id>, employee/<id>/all, group/<id> or task/<id>.',
         '   If you need an answer, set kind=ask. To answer an ask, set kind=result and give the same thread.',
+        '   To work with another employee, send to employee/<id>. The message goes to the main session of that employee. Do not ask 小哈 to pass a message on.',
+        '',
+        '小哈 (xiaoha) is the overseer of the user: it watches what every employee and session does, and sums it up for the user.',
+        'Send 小哈 only what the user must know: a status change (started, done, blocked), a decision the user must make, or a risk.',
+        `One message to 小哈 has at most ${HAQI_XIAOHA_MAX_CHARS} characters. Put details in a report (report_create) and send the link.`,
+        'A status report (kind=tell) does not wake 小哈: 小哈 reads the waiting reports together. If the user must decide now, use kind=ask.',
         '4. To give results to the user, call report_create. To change one part of a report, call report_update with section.',
         '5. If the user must decide, call ask_user.',
         '',

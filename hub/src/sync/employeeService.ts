@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import type { EmployeeInput, EmployeeLogKind, EmployeeOverview, EmployeePatch, EmployeeSessionView } from '@hapi/protocol/schemas'
 import type { Store, StoredEmployee, StoredEmployeeIssue } from '../store'
+import { formatNoticeDigest } from '../protocol/protocolService'
 import type { StoredEmployeeReview, StoredEmployeeSession, StoredMemory } from '../store/types'
 import { changedLines, dayInZone, diffMemoryView, hourInZone, renderMemoryView, startOfDayInZone, timeInZone, weekdayInZone } from './employeeMemoryView'
 
@@ -161,6 +162,8 @@ export type EmployeeFs = {
 }
 
 export interface EmployeeHost {
+    /** The employee whose sessions are 小哈; null when the hub has no 小哈. */
+    brainEmployeeId?: () => string | null
     machineOnline(namespace: string, machineId: string): boolean
     spawn(input: { namespace: string; employee: StoredEmployee; text: string; meta?: WakeMeta; role: 'main' | 'clone'; settings?: CloneSettings }): Promise<{ sessionId: string } | { error: string }>
     /** Resume a hub session; null when it could not come back. Returns the session's id, which may be a new one. */
@@ -345,7 +348,14 @@ export class EmployeeService {
      * main_session_id back, so two triggers cannot race into two main sessions.
      */
     async wake(namespace: string, employeeId: string, options: { source: string; text?: string; meta?: WakeMeta }): Promise<EmployeeWakeResult> {
-        return await this.withLock(employeeId, () => this.wakeLocked(namespace, employeeId, options))
+        // The user (or 小哈's voice front end) wakes 小哈 with a request: the status reports that wait for 小哈 come along.
+        const digest = options.text?.trim() && employeeId === this.host.brainEmployeeId?.()
+            ? this.store.xiaohaNotices.pending(namespace)
+            : []
+        const digestText = formatNoticeDigest(digest, this.now())
+        const result = await this.withLock(employeeId, () => this.wakeLocked(namespace, employeeId, digestText ? { ...options, text: `${options.text!.trim()}\n\n${digestText}` } : options))
+        if (digestText) this.store.xiaohaNotices.markDelivered(digest.map((notice) => notice.id))
+        return result
     }
 
     /** Wakes and clone spawns of one employee share one lock: the clone count and main_session_id never race. */
