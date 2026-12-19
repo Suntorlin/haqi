@@ -177,6 +177,16 @@ describe('EmployeeService', () => {
         expect(() => h.service.reorder('default', [a.id, a.id])).toThrow('重复')
     })
 
+    it('keeps the pin and the snooze of an employee in the staff list', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        expect(h.service.get('default', employee.id)).toMatchObject({ pinned: false, snoozeUntil: null })
+        h.service.update('default', employee.id, { pinned: true, snoozeUntil: 1_900_000_000_000 })
+        expect(h.service.list('default')[0]).toMatchObject({ pinned: true, snoozeUntil: 1_900_000_000_000 })
+        h.service.update('default', employee.id, { pinned: false, snoozeUntil: null })
+        expect(h.service.get('default', employee.id)).toMatchObject({ pinned: false, snoozeUntil: null })
+    })
+
     it('serializes concurrent wakes: two triggers end in one main session', async () => {
         const h = harness()
         const employee = await makeEmployee(h)

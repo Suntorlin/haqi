@@ -443,6 +443,10 @@ export type StoredEmployee = {
     /** Context share at which HAQI compacts the main session itself. */
     compactThreshold: number
     webhookSlug: string | null
+    /** Pinned to the top of the staff list. */
+    pinned: boolean
+    /** Folded into the 挂起 section of the staff list until this time; null when not snoozed. */
+    snoozeUntil: number | null
     createdAt: number
     updatedAt: number
 }

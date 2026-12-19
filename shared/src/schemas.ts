@@ -688,10 +688,17 @@ export const EmployeeSchema = z.object({
     /** Context share at which HAQI compacts the main session itself. */
     compactThreshold: z.number(),
     webhookSlug: z.string().nullable(),
+    /** Pinned to the top of the staff list. */
+    pinned: z.boolean().optional(),
+    /** Folded into the 挂起 section of the staff list until this time (EMPLOYEE_SNOOZE_FOREVER: until woken). */
+    snoozeUntil: z.number().nullable().optional(),
     createdAt: z.number(),
     updatedAt: z.number()
 })
 export type Employee = z.infer<typeof EmployeeSchema>
+
+/** snoozeUntil of an employee snoozed with no end: the largest time a Date can hold. */
+export const EMPLOYEE_SNOOZE_FOREVER = 8_640_000_000_000_000
 
 const employeeFields = {
     name: z.string().trim().min(1).max(80),
@@ -706,7 +713,9 @@ const employeeFields = {
     accountGroup: z.string().trim().min(1).max(80).nullable().optional(),
     timezone: z.string().trim().min(1).max(80).optional(),
     dailyResetHour: z.number().int().min(0).max(23).optional(),
-    compactThreshold: z.number().min(0.1).max(0.95).optional()
+    compactThreshold: z.number().min(0.1).max(0.95).optional(),
+    pinned: z.boolean().optional(),
+    snoozeUntil: z.number().int().min(0).max(8_640_000_000_000_000).nullable().optional()
 }
 
 /** What a spawned session needs to act as an employee: identity plus the home folder, relative to the vault root. */
