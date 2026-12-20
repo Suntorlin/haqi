@@ -52,7 +52,7 @@ import { GuardService } from '../guard/guardService'
 import { HandoffService } from '../handoff/handoffService'
 import { loadNotesConfig } from '../handoff/notesConfig'
 import { projectNameFor } from '../memory/harvest'
-import { sessionActivity } from '../tasks/sessionActivity'
+import { sessionActivity, sessionAsked } from '../tasks/sessionActivity'
 import { resolveJevApiKey } from '../memory/jev'
 import { configuration } from '../configuration'
 import { readSettings } from '../config/settings'
@@ -853,6 +853,8 @@ export class SyncEngine {
             },
             sessionEmployeeId: (namespace, sessionId) => this.getSessionByNamespace(sessionId, namespace)?.metadata?.employeeId ?? null,
             archive: async (sessionId) => { await this.archiveSession(sessionId) },
+            lastActivity: (sessionId) => sessionActivity(this.store.messages.getMessages(sessionId, 20), 0).lastMessageAt || null,
+            asked: (sessionId, since) => sessionAsked(this.store.messages.getMessages(sessionId, 200), since),
             rename: async (sessionId, name) => { await this.renameSession(sessionId, name) },
             tag: async (sessionId, tags) => { await this.setSessionTags(sessionId, tags) },
             fs: {

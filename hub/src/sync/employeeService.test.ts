@@ -754,3 +754,48 @@ describe('EmployeeService', () => {
         expect(h.alerts).toHaveLength(1)
     })
 })
+
+describe('EmployeeService.archiveIdleClones', () => {
+    it('archives a clone idle a day after its result, and leaves resident, keyed, domain, busy, asking and unreported clones', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const DAY = 24 * 60 * 60 * 1000
+        const now = Date.now()
+        const reportedAt = now - DAY - 60_000
+        const host = (h.service as unknown as { host: EmployeeHost }).host
+        const states = new Map<string, { active: boolean; busy: boolean; summaryText: null; title?: string; tags?: string[] }>()
+        const activity = new Map<string, number>()
+        const asking = new Set<string>()
+        host.session = (_ns, id) => states.get(id) ?? null
+        host.lastActivity = (id) => activity.get(id) ?? null
+        host.asked = (id, since) => asking.has(id) && since > 0
+        host.now = () => now
+        const archived: string[] = []
+        host.archive = async (id) => { archived.push(id) }
+        const add = (id: string, opts: { key?: string; title?: string; result?: boolean; busy?: boolean; tags?: string[]; active?: boolean } = {}) => {
+            h.store.employees.insertSession({ sessionId: id, namespace: 'default', employeeId: employee.id, role: 'clone', title: opts.title ?? id, task: 'job', spawnedBy: null, key: opts.key ?? null })
+            if (opts.result !== false) h.store.employees.setSessionResult(id, 'default', 'done', reportedAt)
+            states.set(id, { active: opts.active ?? true, busy: opts.busy ?? false, summaryText: null, title: opts.title ?? id, tags: opts.tags ?? ['employee-clone'] })
+        }
+        add('done-clone')
+        add('resident', { key: 'resident', title: '常驻分身' })
+        add('keyed', { key: 'ci' })
+        add('keyed-by-tag', { tags: ['employee-clone', `employee:${employee.id}:promo`] })
+        add('domain', { title: '🎨 设计总监 · 领域 · 推广素材' })
+        add('busy', { busy: true })
+        add('asking')
+        asking.add('asking')
+        add('unreported', { result: false })
+        add('used-recently')
+        activity.set('used-recently', now - 60 * 60 * 1000)
+        add('offline', { active: false })
+
+        expect(await h.service.archiveIdleClones()).toEqual(['done-clone'])
+        expect(archived).toEqual(['done-clone'])
+
+        // Not yet a day after the result: it stays.
+        add('fresh')
+        h.store.employees.setSessionResult('fresh', 'default', 'done', now - DAY + 60_000)
+        expect(await h.service.archiveIdleClones()).not.toContain('fresh')
+    })
+})

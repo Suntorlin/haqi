@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import type { StoredMessage } from '../store/types'
-import { describeStep, sessionActivity } from './sessionActivity'
+import { describeStep, sessionActivity, sessionAsked } from './sessionActivity'
 
 describe('describeStep', () => {
     it('says what a tool call does in a few words', () => {
@@ -39,5 +39,19 @@ describe('sessionActivity quota', () => {
         expect(activity.auth).toEqual({ text: expired, at: 2000 })
         expect(activity.quota).toBeNull()
         expect(sessionActivity([reply(1, '<synthetic>', expired), reply(2, 'claude-opus-5-5', 'back')], 0).auth).toBeNull()
+    })
+})
+
+describe('sessionAsked', () => {
+    const call = (seq: number, name: string, input: Record<string, unknown>): StoredMessage => ({
+        id: `m${seq}`, sessionId: 's1', seq, localId: null, createdAt: seq * 1000,
+        content: { role: 'agent', content: { type: 'output', data: { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } } } }
+    } as StoredMessage)
+
+    it('sees an ask_user call or a send with kind=ask after the time, and nothing before it', () => {
+        expect(sessionAsked([call(5, 'mcp__haqi__ask_user', { question: '选哪个？' })], 1000)).toBe(true)
+        expect(sessionAsked([call(5, 'mcp__haqi__send', { to: 'parent', kind: 'ask', text: '?' })], 1000)).toBe(true)
+        expect(sessionAsked([call(5, 'mcp__haqi__send', { to: 'parent', kind: 'result', text: 'ok' })], 1000)).toBe(false)
+        expect(sessionAsked([call(1, 'mcp__haqi__ask_user', { question: '早先问的' })], 1000)).toBe(false)
     })
 })

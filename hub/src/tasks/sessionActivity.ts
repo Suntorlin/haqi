@@ -48,6 +48,25 @@ export function sessionActivity(messages: StoredMessage[], since: number): Sessi
     return { lastMessageAt, commands, lastStep: lastStep?.text ?? null, quota, auth }
 }
 
+/**
+ * The session asked someone after `since` and may wait for the answer: an ask_user call, a send with kind=ask, or
+ * Claude's own question tool.
+ */
+export function sessionAsked(messages: StoredMessage[], since: number): boolean {
+    for (const message of messages) {
+        if (message.createdAt <= since) continue
+        const envelope = unwrapRoleWrappedRecordEnvelope(parse(message.content))
+        const content = envelope && isObject(envelope.content) ? envelope.content as Record<string, unknown> : null
+        if (!content) continue
+        for (const block of extractToolBlocks(content)) {
+            const name = block.name.replace(/^mcp__[^_]+(?:_[^_]+)*__/, '')
+            if (name === 'ask_user' || name === 'AskUserQuestion') return true
+            if (name === 'send' && block.input.kind === 'ask') return true
+        }
+    }
+    return false
+}
+
 function shellCommand(input: Record<string, unknown>): string | null {
     const command = input.command
     if (typeof command === 'string') return command

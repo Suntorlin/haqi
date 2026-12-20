@@ -90,6 +90,8 @@ export type EmployeeSessionState = {
 
 /** Clones running at once per employee; one more is refused, so a loop of spawns cannot run up the bill. */
 export const MAX_LIVE_CLONES = 5
+/** A clone that reported its result and then sat idle this long is archived (it can be resumed). */
+export const CLONE_IDLE_ARCHIVE_MS = 24 * 60 * 60 * 1000
 
 /** After this many compactions the next wake starts a fresh main session (repeated summaries drift). */
 const MAX_MAIN_SESSION_COMPACTIONS = 3
@@ -126,6 +128,11 @@ export type EmployeeCloneResult = {
  * between jobs, comes back (resume) when it went offline, and does not count against MAX_LIVE_CLONES.
  */
 export const RESIDENT_CLONE_KEY = 'resident'
+
+/** A domain clone (title 「领域 · …」) keeps one area for its employee; it is not a one-off job. */
+export function isDomainClone(title: string): boolean {
+    return /(^|[\s·])领域\s*·/.test(title)
+}
 
 /** What a line into the employee's work group is: a note for the record, or a message the target sessions receive. */
 export type EmployeeGroupLine =
@@ -171,6 +178,10 @@ export interface EmployeeHost {
     send(sessionId: string, text: string, meta?: WakeMeta): Promise<boolean>
     /** Stops a session; its history stays. Used by the daily reset and the over-compacted main session swap. */
     archive(sessionId: string): Promise<void>
+    /** When the session last had a message; null when unknown. Used to leave a clone alone while someone uses it. */
+    lastActivity?(sessionId: string): number | null
+    /** The session asked someone (send kind=ask, ask_user) after this time and may still wait for the answer. */
+    asked?(sessionId: string, since: number): boolean
     session(namespace: string, sessionId: string): EmployeeSessionState | null
     /** The employee a session belongs to, from its metadata. */
     sessionEmployeeId(namespace: string, sessionId: string): string | null
@@ -1407,6 +1418,7 @@ export class EmployeeService {
             }
             this.expireStaleIssues()
             await this.escalateOverdueIssues().catch(() => {})
+            await this.archiveIdleClones().catch(() => {})
         } finally {
             this.sweeping = false
         }
@@ -1422,6 +1434,33 @@ export class EmployeeService {
         if (!this.host.machineOnline(employee.namespace, employee.machineId)) return
         await this.consolidate(employee.namespace, employee.id)
         this.nightlyDone.set(employee.id, today)
+    }
+
+    /**
+     * A clone that reported its result (send kind=result) and then sat idle for a day is archived, so finished clones
+     * do not pile up. Left alone: the resident clone and every named (keyed) clone, domain clones, a busy clone, one
+     * that waits for an answer, and one that never reported. Archived history stays and the clone can be resumed.
+     */
+    async archiveIdleClones(): Promise<string[]> {
+        const archived: string[] = []
+        const now = this.now()
+        for (const employee of this.store.employees.listAll()) {
+            if (employee.status === 'retired') continue
+            for (const row of this.store.employees.sessions(employee.namespace, employee.id, 500)) {
+                if (row.role !== 'clone' || row.resultAt === null || row.key) continue
+                if (row.sessionId === employee.mainSessionId) continue
+                const state = this.host.session(employee.namespace, row.sessionId)
+                if (!state?.active || state.busy) continue
+                if (isDomainClone(row.title) || isDomainClone(state.title ?? '')) continue
+                if ((state.tags ?? []).some((tag) => tag.startsWith(`employee:${employee.id}:`))) continue
+                const lastWork = Math.max(row.resultAt, this.host.lastActivity?.(row.sessionId) ?? 0)
+                if (now - lastWork < CLONE_IDLE_ARCHIVE_MS) continue
+                if (this.host.asked?.(row.sessionId, row.resultAt)) continue
+                await this.host.archive(row.sessionId).catch(() => {})
+                archived.push(row.sessionId)
+            }
+        }
+        return archived
     }
 
     /** Issues nobody logged again for a week close as expired; MEMORY.md follows. */
