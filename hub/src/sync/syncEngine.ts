@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { AttachmentMetadata, ClaudeAccountSelection, ClaudeAccountPoolView, EmployeeSpawnRef, MachineLoad } from '@hapi/protocol/schemas'
 import { ClaudeAccountPoolSchema } from '@hapi/protocol/schemas'
+import { ACCOUNT_SWEEP_INTERVAL_MS, accountMovedNotice, ClaudeAccountRescue, readAccountCheck, type RescueSession } from './accountRescue'
 /**
  * Sync Engine for HAPI Telegram Bot (Direct Connect)
  *
@@ -546,6 +547,16 @@ export class SyncEngine {
     private employeeSweepTimer: NodeJS.Timeout | null = null
     /** Employee sessions this hub just started or resumed, by when: a queued message may beat their queue handler. */
     private readonly freshEmployeeSessions = new Map<string, number>()
+    /** Moves a session off an expired Claude login on resume, and running idle sessions in a sweep. */
+    private readonly accountRescue = new ClaudeAccountRescue({
+        check: async (machineId, accountId) => readAccountCheck(await this.claudeAccounts(machineId, 'check', { id: accountId })),
+        pool: async (machineId) => {
+            const reply = await this.claudeAccounts(machineId, 'get') as { pool?: unknown } | null
+            const parsed = ClaudeAccountPoolSchema.safeParse(reply?.pool)
+            return parsed.success ? parsed.data : null
+        }
+    })
+    private accountRescueTimer: NodeJS.Timeout | null = null
 
     constructor(
         store: Store,
@@ -918,6 +929,9 @@ export class SyncEngine {
             this.memoryHarvestKickoff = setTimeout(() => this.harvestMemories(), MEMORY_HARVEST_FIRST_DELAY_MS)
             this.memoryHarvestTimer = setInterval(() => this.harvestMemories(), MEMORY_HARVEST_INTERVAL_MS)
             this.taskObserverTimer = setInterval(() => this.observeTasks(), TASK_OBSERVER_INTERVAL_MS)
+            this.accountRescueTimer = setInterval(() => {
+                void this.rescueDeadAccounts().catch((error: unknown) => console.warn('[Accounts] sweep failed', error))
+            }, ACCOUNT_SWEEP_INTERVAL_MS)
             this.handoffService.start()
         }
     }
@@ -1010,6 +1024,10 @@ export class SyncEngine {
         if (this.taskObserverTimer) {
             clearInterval(this.taskObserverTimer)
             this.taskObserverTimer = null
+        }
+        if (this.accountRescueTimer) {
+            clearInterval(this.accountRescueTimer)
+            this.accountRescueTimer = null
         }
         if (this.scheduleTimer) {
             clearInterval(this.scheduleTimer)
@@ -2563,6 +2581,37 @@ ${note.content}
     }
 
     /** Stop an active Claude process and resume the same native transcript under another account. */
+    /**
+     * Running, idle Claude sessions on an expired login move to a logged-in account of their machine's pool, before
+     * their next message fails. Busy sessions wait for the next pass.
+     */
+    async rescueDeadAccounts(): Promise<number> {
+        const online = new Set<string>()
+        const candidates: Array<RescueSession & { namespace: string }> = []
+        for (const session of this.sessionCache.getActiveSessions()) {
+            const metadata = session.metadata
+            const account = metadata?.claudeAccount
+            if (metadata?.flavor !== 'claude' || !account || !metadata.machineId) continue
+            if (session.thinking || (session.agentState?.runningAgents?.length ?? 0) > 0) continue
+            if (!online.has(session.namespace)) {
+                for (const machine of this.machineCache.getOnlineMachinesByNamespace(session.namespace)) online.add(`${session.namespace}:${machine.id}`)
+                online.add(session.namespace)
+            }
+            if (!online.has(`${session.namespace}:${metadata.machineId}`)) continue
+            candidates.push({ id: session.id, namespace: session.namespace, machineId: metadata.machineId, accountId: account.id, accountEmail: account.email, automatic: account.automatic })
+        }
+        const moved = await this.accountRescue.sweep(candidates, async (session, to) => {
+            const { namespace } = session as RescueSession & { namespace: string }
+            const result = await this.switchClaudeAccount(session.id, namespace, { accountId: to.id, automatic: session.automatic })
+            if (result.type !== 'success') return null
+            this.messageService.addEventMessage(result.sessionId, accountMovedNotice(session.accountEmail ?? session.accountId, to.email))
+            return result.sessionId
+        }, (session) => {
+            this.messageService.addEventMessage(session.id, `原账号 ${session.accountEmail ?? session.accountId} 已失效，账号池里没有能用的账号；需要有人重新登录`)
+        })
+        return moved.length
+    }
+
     async switchClaudeAccount(
         sessionId: string,
         namespace: string,
@@ -2984,6 +3033,9 @@ ${note.content}
         const pinnedAccount = flavor === 'claude' ? metadata.claudeAccount : undefined
         // An employee session wakes as that employee: the new process needs the identity env again.
         const employeeRef = this.employeeSpawnRefForSession(namespace, sessionId, metadata.employeeId)
+        // Its login expired: it wakes on a logged-in account of the pool, and the transcript is copied from the old one.
+        const movedTo = pinnedAccount ? await this.accountRescue.replacement(targetMachine.id, pinnedAccount.id).catch(() => null) : null
+        const wakeAccount = pinnedAccount ? { accountId: movedTo?.id ?? pinnedAccount.id, automatic: pinnedAccount.automatic } : undefined
 
         const spawn = async (resumeSessionId?: string) => await this.rpcGateway.spawnSession(
             targetMachine.id,
@@ -2996,7 +3048,7 @@ ${note.content}
             undefined,
             undefined,
             resumeSessionId,
-            pinnedAccount ? { accountId: pinnedAccount.id, automatic: pinnedAccount.automatic } : undefined,
+            wakeAccount,
             resumeSessionId ? pinnedAccount?.id : undefined,
             employeeRef
         )
@@ -3026,6 +3078,7 @@ ${note.content}
                 return { type: 'error', message, code: 'resume_failed' }
             }
         }
+        if (movedTo && pinnedAccount) this.messageService.addEventMessage(spawnResult.sessionId, accountMovedNotice(pinnedAccount.email, movedTo.email))
 
         return { type: 'success', sessionId: spawnResult.sessionId }
     }
