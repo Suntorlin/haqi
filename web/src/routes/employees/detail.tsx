@@ -623,9 +623,9 @@ export default function EmployeeDetailPage() {
                     {focus && focus.sessionId !== mainSessionId ? (
                         <div className="flex min-h-10 items-center gap-3 border-b border-[var(--social-divider)] bg-[var(--social-muted)] px-5 text-footnote text-[var(--social-fg-muted)]">
                             <span className="min-w-0 flex-1">{t('employees.ledger.earlierChat')}</span>
-                            <button type="button" className="shrink-0 font-semibold text-[var(--social-fg)]" onClick={() => setFocus(null)}>
+                            <Button variant="secondary" size="xs" onClick={() => setFocus(null)}>
                                 {t('employees.ledger.backToCurrent')}
-                            </button>
+                            </Button>
                         </div>
                     ) : null}
                     <div className="min-h-0 flex-1">

@@ -618,9 +618,22 @@ export class EmployeeService {
         return { things, loose }
     }
 
-    /** The user renames a thing or marks it done (or open again). */
+    /**
+     * The user renames a thing or marks it done (or open again). Done also settles what the thing waited on the user
+     * for (its decide report counts as answered, its reports as read, its open ask as needing no report): otherwise
+     * the ledger would keep it open for them. Anything newer opens it again.
+     */
     updateThing(namespace: string, thingId: string, patch: { title?: string; status?: 'open' | 'done' }): void {
-        if (!this.store.employeeItems.get(thingId, namespace)) throw new EmployeeError('没有这件事', 404)
+        const item = this.store.employeeItems.get(thingId, namespace)
+        if (!item) throw new EmployeeError('没有这件事', 404)
+        if (patch.status === 'done') {
+            const employee = this.store.employees.get(item.employeeId, namespace)
+            const thing = employee ? this.thingsOf(namespace, employee).things.find((entry) => entry.id === thingId) : undefined
+            const now = this.now()
+            if (thing?.decide?.reportId) this.store.attention.markAnswered(thing.decide.reportId, namespace, now)
+            for (const entry of thing?.unread ?? []) if (entry.reportId) this.store.attention.markRead(entry.reportId, namespace, now)
+            if (thing?.unclosed?.messageId) this.store.attention.dismiss(thing.unclosed.messageId, namespace, thing.unclosed.sessionId, thing.unclosed.at, now)
+        }
         this.store.employeeItems.update(thingId, namespace, patch)
     }
 

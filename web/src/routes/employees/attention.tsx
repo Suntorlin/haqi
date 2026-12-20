@@ -3,6 +3,8 @@ import { Link } from '@tanstack/react-router'
 import type { ApiClient } from '@/api/client'
 import type { Employee, EmployeeAttentionCounts, EmployeeAttentionItem, EmployeeAttentionKind, LedgerEvent, LedgerThing } from '@/types/api'
 import { CountBadge, DotBadge } from '@/components/ui/badge'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { IconButton } from '@/components/ui/IconButton'
 import { FitText } from '@/components/ui/FitText'
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FileIcon } from '@/components/mobile/icons'
 import { useEmployeeAttentionActions, useEmployeeLedger } from '@/hooks/queries/useEmployeeAttention'
@@ -12,8 +14,6 @@ import { EmployeeFace } from '@/routes/workbench/parts'
 
 const KINDS: EmployeeAttentionKind[] = ['decide', 'unclosed', 'unread']
 
-const CAUTION = 'text-[var(--app-badge-warning-text)]'
-const INFO = 'text-[var(--app-badge-info-text)]'
 
 /**
  * The corner mark on an employee's avatar: an orange count for what needs the user (待你拍板 + 没收尾), else a blue
@@ -82,7 +82,6 @@ function shortTime(at: number): string {
 }
 
 const STEP_CLASS = 'flex min-w-0 flex-1 items-center gap-3 rounded-md py-1.5 text-left hover:bg-[var(--social-muted)]'
-const TEXT_BUTTON = 'shrink-0 rounded-md px-2 py-1 text-caption1 text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)]'
 
 type Actions = ReturnType<typeof useEmployeeAttentionActions>
 
@@ -117,17 +116,16 @@ function EventRow(props: { event: LedgerEvent; employeeId: string; unreadReports
                 </Link>
             )}
             {event.shareUrl ? (
-                <a
-                    href={event.shareUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={t('employees.ledger.openReport')}
-                    aria-label={t('employees.ledger.openReport')}
-                    className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-[var(--social-muted)]', unread ? INFO : 'text-[var(--social-fg-subtle)]')}
-                    onClick={() => { if (unread && event.reportId) props.actions.read.mutate(event.reportId) }}
+                <IconButton
+                    size="xs"
+                    label={t('employees.ledger.openReport')}
+                    onClick={() => {
+                        window.open(event.shareUrl!, '_blank', 'noopener')
+                        if (unread && event.reportId) props.actions.read.mutate(event.reportId)
+                    }}
                 >
                     <FileIcon className="h-4 w-4" />
-                </a>
+                </IconButton>
             ) : null}
         </li>
     )
@@ -160,18 +158,25 @@ function ThingRow(props: { thing: LedgerThing; employee: Employee | null; action
             </button>
             {open ? (
                 <div className={cn('pb-2', props.employee ? 'pl-[58px]' : 'pl-[22px]')}>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-2 py-1">
                         {thing.decide?.shareUrl ? (
-                            <a href={thing.decide.shareUrl} target="_blank" rel="noreferrer" className={cn(TEXT_BUTTON, CAUTION, 'font-semibold')}>{t('employees.ledger.answer')}</a>
+                            <a href={thing.decide.shareUrl} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'secondary', size: 'xs' })}>
+                                {t('employees.ledger.answer')}
+                            </a>
                         ) : null}
                         {thing.unclosed?.messageId ? (
-                            <button type="button" className={TEXT_BUTTON} onClick={() => actions.dismiss.mutate({ employeeId: thing.employeeId, messageId: thing.unclosed!.messageId! })}>
+                            <Button variant="secondary" size="xs" onClick={() => actions.dismiss.mutate({ employeeId: thing.employeeId, messageId: thing.unclosed!.messageId! })}>
                                 {t('employees.attention.dismiss')}
-                            </button>
+                            </Button>
                         ) : null}
-                        <button type="button" className={TEXT_BUTTON} onClick={() => actions.setStatus.mutate({ thingId: thing.id, status: thing.status === 'done' ? 'open' : 'done' })}>
+                        <Button
+                            variant="secondary"
+                            size="xs"
+                            disabled={actions.setStatus.isPending}
+                            onClick={() => actions.setStatus.mutate({ thingId: thing.id, status: thing.status === 'done' ? 'open' : 'done' })}
+                        >
                             {thing.status === 'done' ? t('employees.ledger.reopen') : t('employees.ledger.markDone')}
-                        </button>
+                        </Button>
                     </div>
                     <ol className="flex flex-col">
                         {events.map((event) => <EventRow key={`${event.sessionId}:${event.turnIndex}`} event={event} employeeId={thing.employeeId} unreadReports={unreadReports} actions={actions} onOpenTurn={props.onOpenTurn} />)}
@@ -206,9 +211,9 @@ function LooseRow(props: { item: EmployeeAttentionItem; employee: Employee | nul
                 <Link to="/sessions/$sessionId" params={{ sessionId: item.sessionId }} className="flex min-w-0 flex-1 py-2">{body}</Link>
             )}
             {item.kind === 'unclosed' && item.messageId ? (
-                <button type="button" className={TEXT_BUTTON} onClick={() => actions.dismiss.mutate({ employeeId: props.employeeId, messageId: item.messageId! })}>
+                <Button variant="secondary" size="xs" onClick={() => actions.dismiss.mutate({ employeeId: props.employeeId, messageId: item.messageId! })}>
                     {t('employees.attention.dismiss')}
-                </button>
+                </Button>
             ) : null}
         </li>
     )
@@ -308,7 +313,7 @@ export function AttentionBar(props: { api: ApiClient | null; employeeId: string;
                     />
                     {unread > 1 ? (
                         <div className="flex justify-end pt-1">
-                            <button type="button" className={TEXT_BUTTON} onClick={() => actions.readAll.mutate(undefined)}>{t('employees.attention.readAll')}</button>
+                            <Button variant="ghost" size="xs" onClick={() => actions.readAll.mutate(undefined)}>{t('employees.attention.readAll')}</Button>
                         </div>
                     ) : null}
                 </div>

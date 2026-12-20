@@ -190,13 +190,9 @@ function EmployeeAttentionList(props: { data: WorkbenchData }) {
         <div className="pb-2">
             <div className="flex items-center px-5 pb-1 pt-2 text-footnote font-semibold text-[var(--social-fg-muted)]">
                 <span className="flex-1">{data.t('workbench.attention.title')}</span>
-                <button
-                    type="button"
-                    className="font-normal hover:text-[var(--social-fg)]"
-                    onClick={() => navigate({ to: '/employees', state: { tab: 'things' } as never })}
-                >
-                    {data.t('employees.ledger.openAll')} ›
-                </button>
+                <Button variant="ghost" size="xs" onClick={() => navigate({ to: '/employees', state: { tab: 'things' } as never })}>
+                    {data.t('employees.ledger.openAll')}
+                </Button>
             </div>
             {rows.map(({ employee, counts }) => (
                 <FeedRow

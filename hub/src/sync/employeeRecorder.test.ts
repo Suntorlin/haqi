@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { Store } from '../store'
 import { RECORDER_SYSTEM, parseRecorderReply, pendingTurns, recordEmployee } from './employeeRecorder'
 import { computeLedger, countLedger } from './employeeLedger'
+import { EmployeeService } from './employeeService'
 
 const userLine = (text: string) => ({ role: 'user', content: { type: 'text', text } })
 const reply = (text: string) => ({ role: 'agent', content: { type: 'output', data: { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } } } })
@@ -96,6 +97,34 @@ describe('employee recorder', () => {
         w.store.employeeItems.addEvent({ itemId: mail.id, namespace: 'default', sessionId: w.main.id, turnIndex: 100, userMessageId: null, kind: 'decision', note: '选 Resend', reportId: null, at: created.createdAt + 1 })
         const after = computeLedger(w.store, 'default', w.emp(), () => ({ active: true, busy: false }), Date.now() + 60 * 60 * 1000)
         expect(after.things.find((thing) => thing.title === 'acme 发邮件')!.decide).toBeNull()
+    })
+
+    it('marking a thing done settles what it waited on, so it stays done; something newer opens it again', async () => {
+        const w = world()
+        await w.turn('acme 发邮件方案给我', '方案在报告里。')
+        const created = w.store.reports.createReport({ namespace: 'default', sessionId: w.main.id, title: '发邮件方案', markdown: '```decide\n用哪个？\n- Resend\n- SES\n```' })
+        const second = w.store.reports.createReport({ namespace: 'default', sessionId: w.main.id, title: '发邮件进展', markdown: '进展' })
+        await recordEmployee(w.store, 'default', w.emp(), async () => JSON.stringify({
+            turns: [{ n: 1, item: 'new:acme 发邮件', kind: 'ask', note: '要发邮件方案' }], items: []
+        }), LATER())
+        const mail = w.store.employeeItems.list('default', w.employee.id, 0)[0]!
+        w.store.employeeItems.addEvent({ itemId: mail.id, namespace: 'default', sessionId: w.main.id, turnIndex: 98, userMessageId: null, kind: 'report', note: '方案', reportId: created.id, at: created.createdAt })
+        w.store.employeeItems.addEvent({ itemId: mail.id, namespace: 'default', sessionId: w.main.id, turnIndex: 99, userMessageId: null, kind: 'report', note: '进展', reportId: second.id, at: second.createdAt })
+        const later = Date.now() + 60 * 60 * 1000
+        const service = new EmployeeService(w.store, { now: () => later, session: () => ({ active: true, busy: false, summaryText: null }) } as never)
+        const state = () => service.employeeLedger('default', w.employee.id).things.find((thing) => thing.id === mail.id)!
+        expect(state().decide?.title).toBe('发邮件方案')
+        expect(state().unread).toHaveLength(1)
+
+        service.updateThing('default', mail.id, { status: 'done' })
+        expect(state()).toMatchObject({ status: 'done', decide: null, unclosed: null, unread: [] })
+
+        await tick()
+        w.store.reports.createReport({ namespace: 'default', sessionId: w.main.id, title: '又一份方案', markdown: '```decide\n再选一次\n- A\n```' })
+        const newest = w.store.reports.listForSessions('default', [w.main.id], 0)[0]!
+        w.store.employeeItems.addEvent({ itemId: mail.id, namespace: 'default', sessionId: w.main.id, turnIndex: 100, userMessageId: null, kind: 'report', note: '新方案', reportId: newest.id, at: newest.createdAt })
+        expect(state()).toMatchObject({ status: 'open' })
+        expect(state().decide?.title).toBe('又一份方案')
     })
 
     it('drops malformed entries of the model reply', () => {
