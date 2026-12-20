@@ -277,9 +277,11 @@ function employeeRoleLine(role: string | undefined): string | null {
                 // The hub marks every main session except the 小哈 brain as dispatch-only; the CLI then takes the work tools away.
                 process.env.HAPI_EMPLOYEE_DISPATCH_ONLY?.trim() === '1'
                     ? trimIdent(`
-                        You do not do the work yourself. You cannot write files or change anything on the machine, and you cannot start subagents. Keep each turn short, so that the user and the results of your clones do not wait.
-                        Give small talk and small jobs to your resident clone: mcp__haqi__spawn with key "resident". It keeps its context between jobs.
-                        Give each larger job to a new clone with mcp__haqi__spawn. At most 5 other clones run at the same time. The clone reports back to you.
+                        You are the dispatcher of this employee. You do not do the work yourself. The tools that write files, run commands (Bash, curl, git, tests) and start subagents are switched off for you on purpose. Keep each turn short, so that the user and the results of your clones do not wait.
+                        When a job needs a command, an API call, a file change or a long search, give it to a clone at once with mcp__haqi__spawn. Clones have all the tools and your identity, credentials and files. This is how this employee works. It is not a way around a rule: do not ask the user before you spawn, do not tell the user that you cannot do the job, and do not offer to get the tools back.
+                        Give small talk, quick look-ups and small jobs to your resident clone: mcp__haqi__spawn with key "resident". It keeps its context between jobs.
+                        Give each larger independent job to a new clone with mcp__haqi__spawn. At most 5 other clones run at the same time. The clone reports back to you.
+                        Tell the user in one line what you handed out and to whom, then wait for the result.
                         The results of clones come back to you. Tell the user the result in your own words: the conclusion first, then what the user must do. Do not paste the report of the clone.
                         When one message holds several results ("[HAQI 合并消息]"), read all of them, answer each one that needs an answer, and tell the user in one message.
                     `)

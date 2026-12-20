@@ -3,7 +3,7 @@ import { loop } from '@/claude/loop';
 import { AgentState, MessageRouteContextSchema, SessionModelMode } from '@/api/types';
 import { EnhancedMode, PermissionMode } from './loop';
 import { MessageQueue2 } from '@/utils/MessageQueue2';
-import { createGroupMessageMerger, isEmployeeMainSession, withMainSessionDisallowedTools } from '@/agent/utils/mainSessionDispatch';
+import { DISPATCH_REMINDER, createGroupMessageMerger, isEmployeeMainSession, withMainSessionDisallowedTools } from '@/agent/utils/mainSessionDispatch';
 import { hashObject } from '@/utils/deterministicJson';
 import { extractSDKMetadataAsync } from '@/claude/sdk/metadataExtractor';
 import { parseSpecialCommand } from '@/parsers/specialCommands';
@@ -249,6 +249,14 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
         disallowedTools: mode.disallowedTools,
         routeContext: mode.routeContext
     }));
+    // A resumed main session carries its old turns, in which it did the work itself. The first message of this process
+    // reminds it of the dispatcher rule, so the old habit does not win over the system prompt.
+    let dispatchReminderSent = false;
+    const withDispatchReminder = (text: string): string => {
+        if (!employeeMainSession || dispatchReminderSent) return text;
+        dispatchReminderSent = true;
+        return `${DISPATCH_REMINDER}\n\n${text}`;
+    };
     if (employeeMainSession) {
         // Results of clones that queue up while the main session is busy go into one turn, not one turn each.
         messageQueue.setMerger(createGroupMessageMerger(messageQueue.modeHasher));
@@ -534,7 +542,7 @@ export async function runClaude(options: StartOptions = {}): Promise<void> {
         const specialCommand = parseSpecialCommand(message.content.text);
 
         // Format message text with attachments for Claude
-        const formattedText = formatMessageWithAttachments(message.content.text, message.content.attachments);
+        const formattedText = withDispatchReminder(formatMessageWithAttachments(message.content.text, message.content.attachments));
 
         if (specialCommand.type === 'compact') {
             logger.debug('[start] Detected /compact command');
