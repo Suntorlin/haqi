@@ -46,10 +46,10 @@ describe('ClaudeAccountRescue', () => {
         const h = harness({ 'acc-a': 'ok', 'acc-c': 'unknown' })
         expect(await h.rescue.replacement('m1', 'acc-a')).toBeNull()
         expect(await h.rescue.replacement('m1', 'acc-c')).toBeNull()
-        // An unknown result is not cached; a known one is.
+        // Both results are kept for a while: no second check.
         await h.rescue.replacement('m1', 'acc-a')
         await h.rescue.replacement('m1', 'acc-c')
-        expect(h.calls).toEqual(['acc-a', 'acc-c', 'acc-c'])
+        expect(h.calls).toEqual(['acc-a', 'acc-c'])
     })
 
     it('checks a dead login again after a short while, so a fresh login is seen', async () => {
@@ -70,7 +70,25 @@ describe('ClaudeAccountRescue', () => {
         expect(moves).toEqual(['s1->acc-c'])
         expect(result).toEqual([{ from: 's1', to: 's1-new', account: 'acc-c' }])
         expect(stuck).toEqual(['s3'])
+        // Later passes leave it alone: no notice, no check, no try.
+        h.advance(ACCOUNT_DEAD_TTL_MS + 1)
+        const before = h.calls.length
         await h.rescue.sweep([session('s3', 'acc-w')], move, (s) => stuck.push(s.id))
         expect(stuck).toEqual(['s3'])
+        expect(h.calls.length).toBe(before)
+    })
+
+    it('a sweep checks each account and reads each pool once, however many sessions use them', async () => {
+        const h = harness({ 'acc-a': 'dead', 'acc-c': 'ok', 'acc-d': 'dead', 'acc-w': 'unknown' })
+        let pools = 0
+        const rescue = new ClaudeAccountRescue({
+            check: async (_m, id) => { h.calls.push(id); return h.states[id] ?? 'unknown' },
+            pool: async () => { pools += 1; return POOL },
+            now: () => 1_000_000
+        })
+        const sessions = ['s1', 's2', 's3', 's4'].map((id) => session(id, 'acc-a')).concat([session('s5', 'acc-w'), session('s6', 'acc-w')])
+        await rescue.sweep(sessions, async (s) => `${s.id}-new`, () => {})
+        expect(h.calls.sort()).toEqual(['acc-a', 'acc-c', 'acc-d', 'acc-w'])
+        expect(pools).toBe(1)
     })
 })
