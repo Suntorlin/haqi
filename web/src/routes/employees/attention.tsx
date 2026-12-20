@@ -95,7 +95,7 @@ function EventRow(props: { event: LedgerEvent; employeeId: string; unreadReports
     const unread = Boolean(event.reportId && props.unreadReports.has(event.reportId))
     const stepBody = (
         <>
-            <span className="w-10 shrink-0 text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(event.at)}</span>
+            <span className="w-11 shrink-0 whitespace-nowrap text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(event.at)}</span>
             <FitText kind="preview" text={event.note} className={cn('min-w-0 flex-1 text-footnote', event.kind === 'decision' || event.kind === 'ask' ? 'text-[var(--social-fg)]' : 'text-[var(--social-fg-muted)]')} />
         </>
     )
@@ -151,7 +151,7 @@ function ThingRow(props: { thing: LedgerThing; employee: Employee | null; action
                     <span className="flex items-center gap-2">
                         <FitText kind="preview" text={thing.title} className={cn('min-w-0 flex-1 text-subheadline font-semibold', state === 'done' ? 'text-[var(--social-fg-muted)]' : 'text-[var(--social-fg)]')} />
                         {unreadReports.size > 0 ? <StateMark state="unread" /> : null}
-                        <span className="shrink-0 text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(thing.updatedAt)}</span>
+                        <span className="shrink-0 whitespace-nowrap text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(thing.updatedAt)}</span>
                     </span>
                     {thing.progress ? <FitText kind="preview" text={thing.progress} className="text-footnote text-[var(--social-fg-muted)]" /> : null}
                 </span>
@@ -197,7 +197,7 @@ function LooseRow(props: { item: EmployeeAttentionItem; employee: Employee | nul
             <StateMark state={state} />
             {props.employee ? <span title={props.employee.name}><EmployeeFace employee={props.employee} size={26} /></span> : null}
             <FitText kind="preview" text={item.title} className="min-w-0 flex-1 text-subheadline text-[var(--social-fg)]" />
-            <span className="shrink-0 text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(item.at)}</span>
+            <span className="shrink-0 whitespace-nowrap text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(item.at)}</span>
         </span>
     )
     return (
