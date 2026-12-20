@@ -98,6 +98,8 @@ export interface ProtocolHost {
     recentUserTexts(sessionId: string, limit: number): string[]
     /** What waits for the user, as the 小哈 workbench counts it; read with the caller's own login. */
     attention(namespace: string, authorization: string): Promise<ProtocolNeed[]>
+    /** Per employee: reports with a decide block not answered, main-session asks without a report, unread reports. */
+    employeeAttention(namespace: string): Array<{ employeeId: string; name: string; decide: number; unclosed: number; unread: number }>
     createGroup(namespace: string, name: string, description: string): string
     addMember(namespace: string, groupId: string, sessionId: string): void
     /** A command line into a group: it goes on the timeline and reaches the target sessions. */
@@ -402,12 +404,21 @@ export class ProtocolService {
         switch (view) {
             case 'attention': {
                 const needs = await this.host.attention(namespace, authorization)
-                if (needs.length === 0) return 'Nothing waits for the user now.'
+                const ledger = this.host.employeeAttention(namespace).filter((row) => row.decide + row.unclosed + row.unread > 0)
+                if (needs.length === 0 && ledger.length === 0) return 'Nothing waits for the user now.'
                 const count = (kind: string) => needs.filter((need) => need.kind === kind).length
-                return [
+                const lines = needs.length === 0 ? [] : [
                     `${needs.length} items wait for the user: ${count('decision')} decisions, ${count('draft')} drafts, ${count('verdict')} reports to accept, ${count('request')} sessions that wait for an answer.`,
                     ...needs.slice(0, 20).map((need) => `- [${need.kind}] ${safeText(need.label, 60)} · ${safeText(need.detail, 80)}`)
-                ].join('\n')
+                ]
+                if (ledger.length > 0) {
+                    // The employees' ledgers: every job of a main session ends with a report.
+                    lines.push('Employees (to decide = a report asks a choice; no report = a user message got no report; unread = reports the user has not opened):')
+                    for (const row of ledger.sort((a, b) => (b.decide + b.unclosed) - (a.decide + a.unclosed) || b.unread - a.unread)) {
+                        lines.push(`- employee/${row.employeeId} (${safeText(row.name, 30)}) · ${row.decide} to decide · ${row.unclosed} no report · ${row.unread} unread`)
+                    }
+                }
+                return lines.join('\n')
             }
             case 'load': {
                 const sessions = this.host.sessions(namespace).filter((session) => session.active)

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { EmployeeInput, EmployeeLogKind, EmployeeOverview, EmployeePatch, EmployeeSessionView } from '@hapi/protocol/schemas'
 import type { Store, StoredEmployee, StoredEmployeeIssue } from '../store'
 import { formatNoticeDigest } from '../protocol/protocolService'
+import { computeAttention, countAttention, type AttentionCounts, type AttentionItem } from './employeeAttention'
 import type { StoredEmployeeReview, StoredEmployeeSession, StoredMemory } from '../store/types'
 import { changedLines, dayInZone, diffMemoryView, hourInZone, renderMemoryView, startOfDayInZone, timeInZone, weekdayInZone } from './employeeMemoryView'
 
@@ -571,6 +572,50 @@ export class EmployeeService {
             '',
             spawnedBy ? `做完用 send 把结果发给派活的会话（to=session/${spawnedBy}，kind=result）。` : '做完用 log 记 done，写清结果。'
         ].join('\n')
+    }
+
+    // ─── Attention: what the employee waits on the user for ────────────────────────
+
+    /** 待你拍板 / 没收尾 / 报告未看 of one employee, most urgent first. */
+    attention(namespace: string, employeeId: string): AttentionItem[] {
+        return this.ledger(namespace, this.get(namespace, employeeId))
+    }
+
+    /** 小哈 talks by voice and watches the others; it does not close jobs with reports, so it keeps no ledger. */
+    private ledger(namespace: string, employee: StoredEmployee): AttentionItem[] {
+        if (employee.id === (process.env.HAQI_VOICE_BRAIN_EMPLOYEE?.trim() || null)) return []
+        return computeAttention(this.store, namespace, employee, (sessionId) => this.host.session(namespace, sessionId), this.now())
+    }
+
+    /** The three counts of every employee that is not archived, for the staff list, the workbench and 小哈. */
+    attentionCounts(namespace: string): Record<string, AttentionCounts> {
+        const out: Record<string, AttentionCounts> = {}
+        for (const employee of this.store.employees.list(namespace)) {
+            if (employee.status === 'retired') continue
+            out[employee.id] = countAttention(this.ledger(namespace, employee))
+        }
+        return out
+    }
+
+    /** The user opened a report of an employee (in the app, or the share page while signed in). */
+    markReportRead(namespace: string, reportId: string): void {
+        const report = this.store.reports.getReport(reportId)
+        if (!report || report.namespace !== namespace) throw new EmployeeError('没有这份报告', 404)
+        this.store.attention.markRead(reportId, namespace, this.now())
+    }
+
+    /** Clears 报告未看 of one employee at once, for a first look at a long backlog. */
+    markAllRead(namespace: string, employeeId: string): number {
+        const unread = this.attention(namespace, employeeId).filter((item) => item.kind === 'unread' && item.reportId)
+        for (const item of unread) this.store.attention.markRead(item.reportId!, namespace, this.now())
+        return unread.length
+    }
+
+    /** The user says the open asks of a session needed no report: they leave 没收尾 (newer asks come back). */
+    dismissAsk(namespace: string, employeeId: string, messageId: string): void {
+        const item = this.attention(namespace, employeeId).find((entry) => entry.kind === 'unclosed' && entry.messageId === messageId)
+        if (!item) throw new EmployeeError('这条消息不在没收尾里', 404)
+        this.store.attention.dismiss(messageId, namespace, item.sessionId, item.at, this.now())
     }
 
     /**

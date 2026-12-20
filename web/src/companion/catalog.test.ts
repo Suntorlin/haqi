@@ -13,6 +13,7 @@ const inventory = {
     attention: [], // Projection over sessions, tasks and groups. No new API.
     people: [
         'getEmployees', 'getEmployeesOverview', 'getEmployee', 'createEmployee', 'updateEmployee', 'reorderEmployees',
+        'getEmployeesAttention', 'getEmployeeAttention', 'markEmployeeReportsRead', 'dismissEmployeeAsk', 'markReportRead',
         'deleteEmployee', 'wakeEmployee', 'spawnEmployeeClone', 'getEmployeeSessions', 'generateEmployeeMemory',
         'syncEmployeeMemory', 'maintainEmployee', 'getEmployeeIdentity', 'saveEmployeeIdentity',
         'getEmployeeMemory', 'getEmployeeMetrics', 'getEmployeeReviews', 'generateEmployeeReview',

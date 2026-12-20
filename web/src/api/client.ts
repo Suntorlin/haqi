@@ -457,6 +457,28 @@ export class ApiClient {
     }
 
     /** The user's order of the staff list, top to bottom; returns the list in the new order. */
+    /** 待你拍板 / 报告未看 / 没收尾 counts of every employee that is not archived. */
+    async getEmployeesAttention(): Promise<{ counts: Record<string, import('../types/api').EmployeeAttentionCounts> }> {
+        return await this.request<{ counts: Record<string, import('../types/api').EmployeeAttentionCounts> }>('/api/employees/attention')
+    }
+
+    async getEmployeeAttention(id: string): Promise<{ items: import('../types/api').EmployeeAttentionItem[] }> {
+        return await this.request<{ items: import('../types/api').EmployeeAttentionItem[] }>(`/api/employees/${encodeURIComponent(id)}/attention`)
+    }
+
+    async markEmployeeReportsRead(id: string): Promise<{ marked: number }> {
+        return await this.request<{ marked: number }>(`/api/employees/${encodeURIComponent(id)}/attention/read-all`, { method: 'POST', body: JSON.stringify({}) })
+    }
+
+    /** The user says a message needed no report: it leaves 没收尾. */
+    async dismissEmployeeAsk(id: string, messageId: string): Promise<{ ok: boolean }> {
+        return await this.request<{ ok: boolean }>(`/api/employees/${encodeURIComponent(id)}/attention/dismiss`, { method: 'POST', body: JSON.stringify({ messageId }) })
+    }
+
+    async markReportRead(reportId: string): Promise<{ ok: boolean }> {
+        return await this.request<{ ok: boolean }>(`/api/reports/${encodeURIComponent(reportId)}/read`, { method: 'POST', body: JSON.stringify({}) })
+    }
+
     async reorderEmployees(ids: string[]): Promise<import('../types/api').EmployeesResponse> {
         return await this.request<import('../types/api').EmployeesResponse>('/api/employees/order', { method: 'POST', body: JSON.stringify({ ids }) })
     }

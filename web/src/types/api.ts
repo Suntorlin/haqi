@@ -423,6 +423,22 @@ export type {
 
 export type EmployeesResponse = { employees: import('@hapi/protocol/schemas').Employee[] }
 
+/** 待你拍板 / 报告未看 / 没收尾: what an employee waits on the user for (GET /api/employees/:id/attention). */
+export type EmployeeAttentionKind = 'decide' | 'unread' | 'unclosed'
+export type EmployeeAttentionItem = {
+    kind: EmployeeAttentionKind
+    at: number
+    title: string
+    sessionId: string
+    reportId: string | null
+    /** 没收尾: the open asks of the session; the item shows the newest. 1 for the other kinds. */
+    count: number
+    /** /share/r/<token>; null when the report has no live share link. */
+    shareUrl: string | null
+    messageId: string | null
+}
+export type EmployeeAttentionCounts = Record<EmployeeAttentionKind, number>
+
 export type EmployeeDetailResponse = {
     employee: import('@hapi/protocol/schemas').Employee
     openIssues: import('@hapi/protocol/schemas').EmployeeIssue[]

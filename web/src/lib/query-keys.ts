@@ -47,6 +47,8 @@ export const queryKeys = {
     employee: (employeeId: string) => ['employees', employeeId] as const,
     // Under 'employees', so the employee-updated events that refresh the list refresh it too.
     employeesOverview: ['employees', '__overview'] as const,
+    employeesAttention: ['employees', '__attention'] as const,
+    employeeAttention: (employeeId: string) => ['employees', employeeId, 'attention'] as const,
     employeeIdentity: (employeeId: string) => ['employees', employeeId, 'identity'] as const,
     employeeMemory: (employeeId: string) => ['employees', employeeId, 'memory'] as const,
     employeeMetrics: (employeeId: string) => ['employees', employeeId, 'metrics'] as const,

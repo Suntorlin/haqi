@@ -5,7 +5,7 @@ import { TabScreen } from '@/components/mobile/TabScreen'
 import { Dashboard } from './Dashboard'
 import type { WorkItem, WorkState } from './model'
 import type { Owner } from './parts'
-import { DecisionSheet, WorkbenchList, WorkbenchSubtitle, type Filter, type WorkbenchData } from './Workbench'
+import { DecisionSheet, WorkbenchList, WorkbenchSubtitle, urgentAttention, type Filter, type WorkbenchData } from './Workbench'
 
 const STORAGE_KEY = 'hapi.workbench.view'
 type Saved = { filter: Filter; owner: Owner; view: 'list' | 'dash' }
@@ -106,7 +106,7 @@ export function WorkbenchMobile(props: ScreenProps & { overlays?: ReactNode; onO
         <TabScreen
             tab="groups"
             title={t('workbench.title')}
-            subtitle={<WorkbenchSubtitle model={props.data.model} />}
+            subtitle={<WorkbenchSubtitle model={props.data.model} ledger={urgentAttention(props.data)} />}
             actions={props.actions}
             overlays={(
                 <>
@@ -128,7 +128,7 @@ export function WorkbenchDesktopHead(props: ScreenProps) {
     const { t } = useTranslation()
     return (
         <>
-            <MobilePageHeader fill title={t('workbench.title')} subtitle={<WorkbenchSubtitle model={props.data.model} />} actions={props.actions} />
+            <MobilePageHeader fill title={t('workbench.title')} subtitle={<WorkbenchSubtitle model={props.data.model} ledger={urgentAttention(props.data)} />} actions={props.actions} />
             {list(props, false, undefined, 'chips')}
         </>
     )

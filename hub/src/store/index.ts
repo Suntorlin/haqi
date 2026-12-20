@@ -21,6 +21,7 @@ import { GUARD_SCHEMA_SQL, GuardStore } from './guardStore'
 import { HANDOFF_SCHEMA_SQL, HandoffExportStore } from './handoffExportStore'
 import { COMPANION_JOURNAL_SCHEMA_SQL, CompanionJournalStore } from './companionJournalStore'
 import { XIAOHA_NOTICE_SCHEMA_SQL, XiaohaNoticeStore } from './xiaohaNoticeStore'
+import { ATTENTION_SCHEMA_SQL, AttentionStore } from './attentionStore'
 import { MessageClassStore } from './messageClassStore'
 import { ScheduleStore } from './scheduleStore'
 import { TaskEventStore } from './taskEventStore'
@@ -123,7 +124,9 @@ const REQUIRED_TABLES = [
     'employee_sessions',
     'employee_busy_spans',
     'companion_journal',
-    'xiaoha_notices'
+    'xiaoha_notices',
+    'report_reads',
+    'employee_ask_dismissals'
 ] as const
 
 export class Store {
@@ -150,6 +153,7 @@ export class Store {
     readonly employees: EmployeeStore
     readonly companionJournal: CompanionJournalStore
     readonly xiaohaNotices: XiaohaNoticeStore
+    readonly attention: AttentionStore
 
     constructor(dbPath: string) {
         this.dbPath = dbPath
@@ -206,6 +210,7 @@ export class Store {
         this.employees = new EmployeeStore(this.db)
         this.companionJournal = new CompanionJournalStore(this.db)
         this.xiaohaNotices = new XiaohaNoticeStore(this.db)
+        this.attention = new AttentionStore(this.db)
     }
 
     getDatabasePath(): string {
@@ -841,6 +846,7 @@ export class Store {
         this.db.exec(EMPLOYEE_SCHEMA_SQL)
         this.db.exec(COMPANION_JOURNAL_SCHEMA_SQL)
         this.db.exec(XIAOHA_NOTICE_SCHEMA_SQL)
+        this.db.exec(ATTENTION_SCHEMA_SQL)
     }
 
     private migrateLegacySchemaIfNeeded(): void {
@@ -1420,6 +1426,7 @@ export class Store {
             this.db.exec('BEGIN')
             this.db.exec(COMPANION_JOURNAL_SCHEMA_SQL)
         this.db.exec(XIAOHA_NOTICE_SCHEMA_SQL)
+        this.db.exec(ATTENTION_SCHEMA_SQL)
             this.db.exec('COMMIT')
         } catch (error) {
             this.db.exec('ROLLBACK')

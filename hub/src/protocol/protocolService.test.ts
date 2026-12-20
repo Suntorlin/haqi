@@ -52,6 +52,7 @@ function fakeHost(options: {
         turns: () => [{ userPreview: 'hi', assistantPreview: 'my api_key is abc', status: 'closed', updatedAt: 1 }],
         recentUserTexts: (id) => options.userTexts?.[id] ?? [],
         attention: async () => [],
+        employeeAttention: () => [],
         createGroup: (_ns, name) => {
             const id = `g${groups.length + 1}`
             groups.push({ id, name, kind: 'chat', employeeId: null, archived: false, status: null, goal: null, leadSessionId: null, members: [], note: null, updatedAt: clock })

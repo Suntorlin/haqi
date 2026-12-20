@@ -20,6 +20,7 @@ import {
     listReportAssetsByNamespace,
     listReportSharesByNamespace,
     listReportsByNamespace,
+    listReportsForSessions,
     revokeReportShareByNamespace,
     updateReport
 } from './reports'
@@ -172,6 +173,10 @@ export class ReportStore {
         }
 
         throw new Error('Failed to create unique share token')
+    }
+
+    listForSessions(namespace: string, sessionIds: string[], since: number): StoredReport[] {
+        return listReportsForSessions(this.db, namespace, sessionIds, since)
     }
 
     listSharesByNamespace(

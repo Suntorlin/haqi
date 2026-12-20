@@ -11,10 +11,13 @@ import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from '@/components
 import { SnoozeOptions } from '@/components/SessionActionMenu'
 import { SessionSnoozeDialog } from '@/components/SessionSnoozeDialog'
 import { EmployeeFace } from '@/routes/workbench/parts'
+import type { EmployeeAttentionCounts } from '@/types/api'
+import { AttentionMark } from './attention'
 
 function PinnedEmployee(props: {
     employee: Employee
     offline: boolean
+    attention: EmployeeAttentionCounts | undefined
     onSelect: (employeeId: string) => void
     onMenu: (employee: Employee, point: { x: number; y: number }) => void
 }) {
@@ -38,6 +41,7 @@ function PinnedEmployee(props: {
         >
             <span className="relative flex h-[46px] w-16 items-center justify-center">
                 <EmployeeFace employee={employee} size={46} muted={props.offline} />
+                <AttentionMark counts={props.attention} className="absolute right-1 top-0" />
             </span>
             <FitText kind="label" text={name} className="mt-1 w-full text-center text-caption text-[var(--social-fg-muted)]" />
         </button>
@@ -52,6 +56,7 @@ function PinnedEmployee(props: {
 export function PinnedEmployeesStrip(props: {
     employees: Employee[]
     isOffline: (employee: Employee) => boolean
+    attention: Record<string, EmployeeAttentionCounts>
     onSelect: (employeeId: string) => void
     onNewEmployee: () => void
     onUnpin: (employee: Employee) => void
@@ -92,6 +97,7 @@ export function PinnedEmployeesStrip(props: {
                             key={employee.id}
                             employee={employee}
                             offline={props.isOffline(employee)}
+                            attention={props.attention[employee.id]}
                             // A finger lifting after a long press sends a click: it must not open the employee under the menu.
                             onSelect={(employeeId) => {
                                 if (!menu) props.onSelect(employeeId)

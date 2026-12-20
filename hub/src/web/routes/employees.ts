@@ -86,6 +86,40 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
         return c.json({ employees: ctx.employees.list(c.get('namespace')) })
     })
 
+    /** 待你拍板 / 报告未看 / 没收尾 counts of every employee. Before /employees/:id. */
+    app.get('/employees/attention', (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        return c.json({ counts: ctx.employees.attentionCounts(c.get('namespace')) })
+    })
+
+    app.get('/employees/:id/attention', (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        return run(c, () => ({ items: ctx.employees.attention(c.get('namespace'), c.req.param('id')) }))
+    })
+
+    app.post('/employees/:id/attention/read-all', (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        return run(c, () => ({ marked: ctx.employees.markAllRead(c.get('namespace'), c.req.param('id')) }))
+    })
+
+    app.post('/employees/:id/attention/dismiss', async (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        const parsed = z.object({ messageId: z.string().min(1).max(100) }).safeParse(await c.req.json().catch(() => null))
+        if (!parsed.success) return c.json({ error: firstIssue(parsed.error) }, 400)
+        return run(c, () => { ctx.employees.dismissAsk(c.get('namespace'), c.req.param('id'), parsed.data.messageId); return { ok: true } })
+    })
+
+    /** The user opened a report in the app. */
+    app.post('/reports/:id/read', (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        return run(c, () => { ctx.employees.markReportRead(c.get('namespace'), c.req.param('id')); return { ok: true } })
+    })
+
     /** The user's order of the staff list, top to bottom. Before /employees/:id. */
     app.post('/employees/order', async (c) => {
         const ctx = withEmployees(c)

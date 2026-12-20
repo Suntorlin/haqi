@@ -272,6 +272,7 @@ function employeeRoleLine(role: string | undefined): string | null {
             return [
                 trimIdent(`
                     You are the main session. You take the requests of the user and you keep the overview.
+                    Close every job with a report to the user (mcp__haqi__report_create), even a one-line answer. The user goes by the reports: a job without one looks unfinished. When you need the user to choose, put a decide block in the report.
                     You are the only session that writes the issue list and the employee memory. Other sessions send their issues and lessons to your inbox. Sort the inbox when a task delivers or when HAQI asks you. Keep the lists short. Close old issues and drop old memories before you add new ones.
                 `),
                 // The hub marks every main session except the 小哈 brain as dispatch-only; the CLI then takes the work tools away.

@@ -24,6 +24,7 @@ import { AutoTextarea } from '@/components/ui/AutoTextarea'
 import { SettingsSwitchRow } from '@/components/settings/SettingsParts'
 import { TextField } from '@/components/ui/TextField'
 import { useEmployeeActions } from '@/hooks/mutations/useEmployeeActions'
+import { AttentionBar } from './attention'
 import { useEmployee, useEmployeeIdentity, useEmployeeMemory, useEmployeeMetrics, useEmployeeReviews, useEmployeeSessions } from '@/hooks/queries/useEmployees'
 import { useMachines } from '@/hooks/queries/useMachines'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
@@ -602,6 +603,8 @@ export default function EmployeeDetailPage() {
             )}
             {mode === 'chat' ? (
                 mainSessionId ? (
+                    <>
+                    <AttentionBar api={api} employeeId={employee.id} />
                     <div className="min-h-0 flex-1">
                         <SessionChatView
                             key={mainSessionId}
@@ -610,6 +613,7 @@ export default function EmployeeDetailPage() {
                             onSessionResolved={() => void queryClient.invalidateQueries({ queryKey: queryKeys.employee(employee.id) })}
                         />
                     </div>
+                    </>
                 ) : (
                     <div className="min-h-0 flex-1 overflow-y-auto">
                         <div className="mx-auto flex w-full max-w-content flex-col gap-3 px-5 py-10">

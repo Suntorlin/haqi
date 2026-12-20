@@ -55,7 +55,21 @@ export function createReportNotesRoutes(options: {
             text: `用户在报告「${report.title}」的页面上写了批注和选择，请逐条处理：\n\n${parsed.data.text}`,
             sentFrom: 'webapp'
         })
+        // The choices and notes are the user's answer: the report leaves 待你拍板 and 报告未看.
+        options.store.attention.markAnswered(report.id, namespace)
         return c.json({ ok: true, sessionId })
+    })
+
+    /** The signed-in owner opened the share page: the report leaves 报告未看. Anyone else cannot reach this route. */
+    app.post('/report-shares/:token/seen', (c) => {
+        const namespace = c.get('namespace')
+        const share = options.store.reports.getShareByToken(c.req.param('token'))
+        const report = share ? options.store.reports.getReport(share.reportId) : null
+        if (!share || !report || report.namespace !== namespace) {
+            return c.json({ error: 'Report not found' }, 404)
+        }
+        options.store.attention.markRead(report.id, namespace)
+        return c.json({ ok: true })
     })
 
     return app

@@ -42,6 +42,9 @@ import { cn } from '@/lib/utils'
 import { employeeIsOffline } from '@/lib/employee-fold'
 import { EmployeeFace } from '@/routes/workbench/parts'
 import { PinnedEmployeesStrip } from './PinnedEmployeesStrip'
+import { AttentionMark, attentionSummary } from './attention'
+import { useEmployeesAttention } from '@/hooks/queries/useEmployeeAttention'
+import type { EmployeeAttentionCounts } from '@/types/api'
 
 function title(employee: Employee): string {
     return `${employee.emoji ? `${employee.emoji} ` : ''}${employee.name}`
@@ -204,6 +207,7 @@ function EmployeeRow(props: {
     sortable: boolean
     selected: boolean
     offline: boolean
+    attention: EmployeeAttentionCounts | undefined
     onOpen: () => void
     onPatch: (patch: { pinned?: boolean; snoozeUntil?: number | null; status?: Employee['status'] }) => Promise<unknown>
 }) {
@@ -234,10 +238,16 @@ function EmployeeRow(props: {
             <FeedRow
                 {...longPress}
                 aria-current={props.selected ? 'page' : undefined}
-                avatar={<EmployeeFace employee={employee} size={44} muted={props.offline} />}
+                avatar={(
+                    <span className="relative inline-flex">
+                        <EmployeeFace employee={employee} size={44} muted={props.offline} />
+                        <AttentionMark counts={props.attention} className="absolute -right-1 -top-1" />
+                    </span>
+                )}
                 title={title(employee)}
                 aside={snoozeStatus ? <span>{snoozeStatus}</span> : <StatusBadge status={employee.status} />}
-                subtitle={employee.directory}
+                // What the employee waits on the user for, else where it works.
+                subtitle={attentionSummary(props.attention, t) ?? employee.directory}
             />
             {props.sortable ? (
                 <button
@@ -287,6 +297,7 @@ export default function EmployeesListPage(props: {
     const navigate = useNavigate()
     const { employees, isLoading, error } = useEmployees(api)
     const { sessions: liveSessions } = useSessions(api)
+    const attention = useEmployeesAttention(api)
     const [ownCreateOpen, setOwnCreateOpen] = useState(false)
     const createOpen = props.createOpen ?? ownCreateOpen
     const setCreateOpen = props.onCreateOpenChange ?? setOwnCreateOpen
@@ -321,6 +332,7 @@ export default function EmployeesListPage(props: {
             sortable={sortable}
             selected={panel && props.selectedId === employee.id}
             offline={offline(employee)}
+            attention={attention[employee.id]}
             onOpen={() => open(employee.id)}
             onPatch={patch(employee)}
         />
@@ -390,6 +402,7 @@ export default function EmployeesListPage(props: {
                     <PinnedEmployeesStrip
                         employees={pinnedRows}
                         isOffline={offline}
+                        attention={attention}
                         onSelect={open}
                         onNewEmployee={() => setCreateOpen(true)}
                         onUnpin={(employee) => void patch(employee)({ pinned: false })}

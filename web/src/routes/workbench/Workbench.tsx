@@ -14,6 +14,9 @@ import { FitText } from '@/components/ui/FitText'
 import { ScrollRow } from '@/components/ui/ScrollRow'
 import { StatusText } from '@/components/ui/StatusText'
 import { useEmployees, useEmployeesOverview } from '@/hooks/queries/useEmployees'
+import { useEmployeesAttention } from '@/hooks/queries/useEmployeeAttention'
+import { AttentionMark, attentionSummary } from '@/routes/employees/attention'
+import { useNavigate } from '@tanstack/react-router'
 import { useSessions } from '@/hooks/queries/useSessions'
 import { useTaskActions, useTasks } from '@/hooks/queries/useTasks'
 import { visibleWorkTasks } from '@hapi/protocol'
@@ -43,6 +46,8 @@ export function useWorkbenchData(api: ApiClient | null) {
     const { employees, isLoading: employeesLoading } = useEmployees(api)
     // Inbox, issues, memories and the last log line of every employee, in one request (null on an older hub).
     const { overview } = useEmployeesOverview(api)
+    // 待你拍板 / 没收尾 / 报告未看 of each employee (its main session's reports and asks).
+    const attention = useEmployeesAttention(api)
     // The summary keeps the question and options of open decisions (hub summaryView), so it is enough here.
     const { tasks: allTasks, isLoading: tasksLoading } = useTasks(api)
     // An archived task leaves the workbench (counts, lists, chart): /api/tasks still returns it, the group row says it is archived.
@@ -58,18 +63,19 @@ export function useWorkbenchData(api: ApiClient | null) {
     const overviewById = useMemo(() => new Map((overview?.employees ?? []).map((row) => [row.employeeId, row])), [overview])
     const isLoading = sessionsLoading || employeesLoading || tasksLoading
     return useMemo(
-        () => ({ api, t, model, employees, employeesById, overview, overviewById, sessions, tasks, now, isLoading }),
-        [api, t, model, employees, employeesById, overview, overviewById, sessions, tasks, now, isLoading]
+        () => ({ api, t, model, employees, employeesById, overview, overviewById, attention, sessions, tasks, now, isLoading }),
+        [api, t, model, employees, employeesById, overview, overviewById, attention, sessions, tasks, now, isLoading]
     )
 }
 
 export type WorkbenchData = ReturnType<typeof useWorkbenchData>
 
 /** "4 件需要你 · 6 件进行中 · 已完成 3 件" under the page title. */
-export function WorkbenchSubtitle(props: { model: WorkbenchModel }) {
+export function WorkbenchSubtitle(props: { model: WorkbenchModel; ledger?: number }) {
     const { t } = useTranslation()
     const count = (state: WorkState) => props.model.items.filter((item) => item.state === state).length
-    const need = count('need')
+    // The employees' ledgers (待你拍板 + 没收尾) count as needing the user too, the same as the "需要你" chip.
+    const need = count('need') + (props.ledger ?? 0)
     return (
         // Counts wrap to a second line instead of being cut (W5).
         <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">
@@ -166,6 +172,47 @@ function ItemRow(props: { item: WorkItem; avatar: boolean; ctx: ListContext }) {
             />
         </div>
     )
+}
+
+/**
+ * Top of "需要你": the employees whose main session waits on the user (待你拍板, 没收尾, 报告未看), most urgent
+ * first. A tap opens the employee's chat page, where the ledger lists the items.
+ */
+function EmployeeAttentionList(props: { data: WorkbenchData }) {
+    const { data } = props
+    const navigate = useNavigate()
+    const rows = data.employees
+        .map((employee) => ({ employee, counts: data.attention[employee.id] }))
+        .filter((row) => row.counts && row.counts.decide + row.counts.unclosed + row.counts.unread > 0)
+        .sort((a, b) => (b.counts!.decide + b.counts!.unclosed) - (a.counts!.decide + a.counts!.unclosed) || b.counts!.unread - a.counts!.unread)
+    if (rows.length === 0) return null
+    return (
+        <div className="pb-2">
+            <div className="px-5 pb-1 pt-2 text-footnote font-semibold text-[var(--social-fg-muted)]">{data.t('workbench.attention.title')}</div>
+            {rows.map(({ employee, counts }) => (
+                <FeedRow
+                    key={employee.id}
+                    avatar={(
+                        <span className="relative inline-flex">
+                            <EmployeeFace employee={employee} size={32} />
+                            <AttentionMark counts={counts} className="absolute -right-1 -top-1" />
+                        </span>
+                    )}
+                    title={`${employee.emoji ? `${employee.emoji} ` : ''}${employee.name}`}
+                    subtitle={attentionSummary(counts, data.t) ?? undefined}
+                    onClick={() => navigate({ to: '/employees/$employeeId', params: { employeeId: employee.id } })}
+                />
+            ))}
+        </div>
+    )
+}
+
+/** Items of the employees' ledgers that need the user (待你拍板 + 没收尾); unread reports are not counted. */
+export function urgentAttention(data: WorkbenchData): number {
+    return data.employees.reduce((sum, employee) => {
+        const counts = data.attention[employee.id]
+        return sum + (counts ? counts.decide + counts.unclosed : 0)
+    }, 0)
 }
 
 function ListEmpty(props: { filter: Filter; owner: Owner; employees: Map<string, Employee> }) {
@@ -331,8 +378,10 @@ export function WorkbenchList(props: {
     const scoped = useMemo(() => data.model.items.filter((item) => !owner || item.ownerId === owner.ownerId), [data.model.items, owner])
     const counts = useMemo(() => {
         const count = (state: WorkState) => scoped.filter((item) => item.state === state).length
-        return { need: count('need'), running: count('running'), idle: count('idle'), done: count('done'), all: scoped.length }
-    }, [scoped])
+        // "需要你" also counts what the employees' ledgers wait on the user for, unless one owner is picked.
+        const ledger = owner ? 0 : urgentAttention(data)
+        return { need: count('need') + ledger, running: count('running'), idle: count('idle'), done: count('done'), all: scoped.length }
+    }, [scoped, owner, data])
     const visible = useMemo(() => sortItems(scoped.filter((item) => filter === 'all' || item.state === filter), filter), [scoped, filter])
 
     const onAnswer = (item: WorkItem, label: string) => {
@@ -374,6 +423,12 @@ export function WorkbenchList(props: {
                 props.dashboard
             ) : data.isLoading && data.model.items.length === 0 ? (
                 <div className="px-6 py-16 text-center text-footnote text-[var(--social-fg-muted)]">{data.t('mobile.feed.loading')}</div>
+            ) : filter === 'need' && !owner ? (
+                <>
+                    <EmployeeAttentionList data={data} />
+                    {visible.length > 0 ? <FlatList items={visible} ctx={ctx} />
+                        : urgentAttention(data) === 0 ? <ListEmpty filter={filter} owner={owner} employees={data.employeesById} /> : null}
+                </>
             ) : visible.length === 0 ? (
                 <ListEmpty filter={filter} owner={owner} employees={data.employeesById} />
             ) : filter === 'need' || owner ? (

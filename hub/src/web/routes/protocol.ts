@@ -129,6 +129,12 @@ export function hubProtocolHost(engine: SyncEngine, store: Store, dispatch: Disp
             .filter((parsed) => parsed.success)
             .map((parsed) => parsed.data.content.text)
             .slice(-limit),
+        employeeAttention: (namespace) => {
+            const counts = employees.attentionCounts(namespace)
+            return employees.list(namespace)
+                .filter((employee) => counts[employee.id])
+                .map((employee) => ({ employeeId: employee.id, name: employee.name, ...counts[employee.id]! }))
+        },
         attention: async (namespace, authorization) => {
             const work = new Work({
                 owner: `protocol:${namespace}`,

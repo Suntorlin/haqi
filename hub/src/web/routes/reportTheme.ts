@@ -526,6 +526,8 @@ function freshJwt(){var keys=keysWith('hapi_access_token::');if(!keys.length)ret
 function postNotes(jwt,text){return fetch('/api/report-shares/'+encodeURIComponent(TOKEN)+'/notes',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+jwt},body:JSON.stringify({text:text})})}
 var canSend=!!TOKEN&&(!!cachedJwt()||keysWith('hapi_access_token::').length>0);
 if(canSend){$('#send').style.display='';$('#copy').className='btn sec'}
+// The signed-in owner opened the page: the report leaves 报告未看 on the staff page. Silent when it cannot.
+if(canSend){(function(){function seen(j){return fetch('/api/report-shares/'+encodeURIComponent(TOKEN)+'/seen',{method:'POST',headers:{Authorization:'Bearer '+j}})}var j0=cachedJwt();(j0?seen(j0).then(function(r){return r.status===401?freshJwt().then(seen):r}):freshJwt().then(seen)).catch(function(){})})()}
 paintDecbar();
 $('#send').onclick=function(){
   if(!S.comments.length&&!Object.keys(S.decs).length&&!Object.keys(S.dnotes).length){toast('还没有批注或选择');return}
