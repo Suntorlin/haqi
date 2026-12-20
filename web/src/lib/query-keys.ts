@@ -49,6 +49,8 @@ export const queryKeys = {
     employeesOverview: ['employees', '__overview'] as const,
     employeesAttention: ['employees', '__attention'] as const,
     employeeAttention: (employeeId: string) => ['employees', employeeId, 'attention'] as const,
+    globalLedger: ['employees', '__ledger'] as const,
+    employeeLedger: (employeeId: string) => ['employees', employeeId, 'ledger'] as const,
     employeeIdentity: (employeeId: string) => ['employees', employeeId, 'identity'] as const,
     employeeMemory: (employeeId: string) => ['employees', employeeId, 'memory'] as const,
     employeeMetrics: (employeeId: string) => ['employees', employeeId, 'metrics'] as const,

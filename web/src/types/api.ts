@@ -439,6 +439,34 @@ export type EmployeeAttentionItem = {
 }
 export type EmployeeAttentionCounts = Record<EmployeeAttentionKind, number>
 
+/** One step of a thing's history, with the turn it came from (GET /api/employees/:id/ledger). */
+export type LedgerEvent = {
+    kind: 'ask' | 'decision' | 'progress' | 'report'
+    note: string
+    at: number
+    sessionId: string
+    turnIndex: number
+    reportId: string | null
+    shareUrl: string | null
+}
+
+/** A thing (事项) an employee works on, as the recorder filed it, with what it waits on the user for. */
+export type LedgerThing = {
+    id: string
+    employeeId: string
+    title: string
+    progress: string
+    status: 'open' | 'done'
+    updatedAt: number
+    decide: EmployeeAttentionItem | null
+    unclosed: EmployeeAttentionItem | null
+    unread: EmployeeAttentionItem[]
+    events: LedgerEvent[]
+}
+
+export type EmployeeLedger = { things: LedgerThing[]; loose: EmployeeAttentionItem[] }
+export type GlobalLedger = { things: LedgerThing[]; loose: Array<EmployeeAttentionItem & { employeeId: string }> }
+
 export type EmployeeDetailResponse = {
     employee: import('@hapi/protocol/schemas').Employee
     openIssues: import('@hapi/protocol/schemas').EmployeeIssue[]

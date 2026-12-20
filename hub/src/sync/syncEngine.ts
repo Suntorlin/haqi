@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { RECORDER_DEFAULT_MODEL, RECORDER_DEFAULT_REASONING, recordAll } from './employeeRecorder'
+import { chat } from '../memory/chat'
 import { join } from 'node:path'
 import type { AttachmentMetadata, ClaudeAccountSelection, ClaudeAccountPoolView, EmployeeSpawnRef, MachineLoad } from '@hapi/protocol/schemas'
 import { ClaudeAccountPoolSchema } from '@hapi/protocol/schemas'
@@ -100,6 +102,9 @@ type GroupRouteContext = {
  * The main session of an employee only talks and hands out work. The 小哈 brain is the exception: it answers
  * 小哈 itself and keeps its tools.
  */
+/** How often the recorder looks for new turns of the employees' main sessions. */
+const RECORDER_INTERVAL_MS = 2 * 60 * 1000
+
 export function isDispatchOnlyMain(employeeId: string, role: string | undefined): boolean {
     return role === 'main' && employeeId !== (process.env.HAQI_VOICE_BRAIN_EMPLOYEE?.trim() || null)
 }
@@ -545,6 +550,8 @@ export class SyncEngine {
     private scheduleTimer: NodeJS.Timeout | null = null
     private readonly employeeService: EmployeeService
     private employeeSweepTimer: NodeJS.Timeout | null = null
+    private recorderTimer: NodeJS.Timeout | null = null
+    private recording = false
     /** Employee sessions this hub just started or resumed, by when: a queued message may beat their queue handler. */
     private readonly freshEmployeeSessions = new Map<string, number>()
     /** Moves a session off an expired Claude login on resume, and running idle sessions in a sweep. */
@@ -935,7 +942,33 @@ export class SyncEngine {
                 void this.rescueDeadAccounts().catch((error: unknown) => console.warn('[Accounts] sweep failed', error))
             }, ACCOUNT_SWEEP_INTERVAL_MS)
             this.handoffService.start()
+            this.recorderTimer = setInterval(() => this.runRecorder(), RECORDER_INTERVAL_MS)
         }
+    }
+
+    /**
+     * The recorder files the employees' turns under their things (事项) with a small outside model. HAQI_RECORDER=off
+     * turns it off; HAQI_RECORDER_MODEL picks the model (an OpenRouter id), HAQI_RECORDER_REASONING its thinking
+     * effort. No OpenRouter key → it does not run.
+     */
+    private runRecorder(): void {
+        if (this.recording || process.env.HAQI_RECORDER?.trim() === 'off') return
+        this.recording = true
+        void this.memoryService.getSettings().then((settings) => {
+            // The same OpenRouter key as memory capture: settings first, then the environment and the keychain.
+            const apiKey = resolveJevApiKey(settings.jevApiKey)
+            if (!apiKey) return 0
+            const model = process.env.HAQI_RECORDER_MODEL?.trim() || RECORDER_DEFAULT_MODEL
+            return recordAll(this.store, async (system, user) => (await chat({ apiKey, system, user, model, maxTokens: 4_000, timeoutMs: 90_000, json: true,
+                reasoningEffort: process.env.HAQI_RECORDER_REASONING?.trim() || RECORDER_DEFAULT_REASONING })).content,
+            () => Date.now(), process.env.HAQI_VOICE_BRAIN_EMPLOYEE?.trim() || null,
+            (namespace, sessionId) => {
+                const session = this.getSessionByNamespace(sessionId, namespace)
+                return Boolean(session?.thinking || Object.keys(session?.agentState?.requests ?? {}).length > 0)
+            })
+        })
+            .catch((error: unknown) => console.warn('[Recorder] run failed', error))
+            .finally(() => { this.recording = false })
     }
 
     getMemoryService(): MemoryService {
@@ -1034,6 +1067,10 @@ export class SyncEngine {
         if (this.scheduleTimer) {
             clearInterval(this.scheduleTimer)
             this.scheduleTimer = null
+        }
+        if (this.recorderTimer) {
+            clearInterval(this.recorderTimer)
+            this.recorderTimer = null
         }
         if (this.employeeSweepTimer) {
             clearInterval(this.employeeSweepTimer)

@@ -188,7 +188,16 @@ function EmployeeAttentionList(props: { data: WorkbenchData }) {
     if (rows.length === 0) return null
     return (
         <div className="pb-2">
-            <div className="px-5 pb-1 pt-2 text-footnote font-semibold text-[var(--social-fg-muted)]">{data.t('workbench.attention.title')}</div>
+            <div className="flex items-center px-5 pb-1 pt-2 text-footnote font-semibold text-[var(--social-fg-muted)]">
+                <span className="flex-1">{data.t('workbench.attention.title')}</span>
+                <button
+                    type="button"
+                    className="font-normal hover:text-[var(--social-fg)]"
+                    onClick={() => navigate({ to: '/employees', state: { tab: 'things' } as never })}
+                >
+                    {data.t('employees.ledger.openAll')} ›
+                </button>
+            </div>
             {rows.map(({ employee, counts }) => (
                 <FeedRow
                     key={employee.id}

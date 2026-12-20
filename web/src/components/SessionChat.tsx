@@ -357,6 +357,8 @@ export function SessionChat(props: {
     isLoadingMessages: boolean
     isLoadingMoreMessages: boolean
     turns: ConversationTurn[]
+    /** Pages view: open on the turn with this turnIndex instead of the newest. */
+    focusTurn?: number
     turnsWarning: string | null
     hasMoreTurns: boolean
     isLoadingTurns: boolean
@@ -1522,6 +1524,7 @@ export function SessionChat(props: {
                         {props.viewMode === 'pages' ? (
                             <TurnPages
                                 turns={props.turns}
+                                focusTurnIndex={props.focusTurn}
                                 isLoading={props.isLoadingTurns}
                                 hasMore={props.hasMoreTurns}
                                 isLoadingMore={props.isLoadingMoreTurns}

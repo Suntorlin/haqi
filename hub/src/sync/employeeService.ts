@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto'
 import type { EmployeeInput, EmployeeLogKind, EmployeeOverview, EmployeePatch, EmployeeSessionView } from '@hapi/protocol/schemas'
 import type { Store, StoredEmployee, StoredEmployeeIssue } from '../store'
 import { formatNoticeDigest } from '../protocol/protocolService'
-import { computeAttention, countAttention, type AttentionCounts, type AttentionItem } from './employeeAttention'
+import { computeAttention, type AttentionCounts, type AttentionItem } from './employeeAttention'
+import { computeLedger, countLedger, type EmployeeLedger, type LedgerThing } from './employeeLedger'
 import type { StoredEmployeeReview, StoredEmployeeSession, StoredMemory } from '../store/types'
 import { changedLines, dayInZone, diffMemoryView, hourInZone, renderMemoryView, startOfDayInZone, timeInZone, weekdayInZone } from './employeeMemoryView'
 
@@ -592,9 +593,49 @@ export class EmployeeService {
         const out: Record<string, AttentionCounts> = {}
         for (const employee of this.store.employees.list(namespace)) {
             if (employee.status === 'retired') continue
-            out[employee.id] = countAttention(this.ledger(namespace, employee))
+            out[employee.id] = countLedger(this.thingsOf(namespace, employee))
         }
         return out
+    }
+
+    /** The employee's things (事项) with their history and states; loose entries the recorder has not filed. */
+    employeeLedger(namespace: string, employeeId: string): EmployeeLedger {
+        return this.thingsOf(namespace, this.get(namespace, employeeId))
+    }
+
+    /** Every working employee's ledger in one list: the global 事项 table. Most urgent first. */
+    globalLedger(namespace: string): { things: LedgerThing[]; loose: Array<AttentionItem & { employeeId: string }> } {
+        const things: LedgerThing[] = []
+        const loose: Array<AttentionItem & { employeeId: string }> = []
+        for (const employee of this.store.employees.list(namespace)) {
+            if (employee.status === 'retired') continue
+            const ledger = this.thingsOf(namespace, employee)
+            things.push(...ledger.things)
+            loose.push(...ledger.loose.map((entry) => ({ ...entry, employeeId: employee.id })))
+        }
+        const rank = (thing: LedgerThing) => thing.decide ? 0 : thing.unclosed ? 1 : thing.status === 'open' ? 2 : 3
+        things.sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt)
+        return { things, loose }
+    }
+
+    /** The user renames a thing or marks it done (or open again). */
+    updateThing(namespace: string, thingId: string, patch: { title?: string; status?: 'open' | 'done' }): void {
+        if (!this.store.employeeItems.get(thingId, namespace)) throw new EmployeeError('没有这件事', 404)
+        this.store.employeeItems.update(thingId, namespace, patch)
+    }
+
+    /** The user merges two names of one matter: every event of `thingId` moves to `intoId`. */
+    mergeThing(namespace: string, thingId: string, intoId: string): void {
+        const from = this.store.employeeItems.get(thingId, namespace)
+        const into = this.store.employeeItems.get(intoId, namespace)
+        if (!from || !into || thingId === intoId) throw new EmployeeError('没有这件事', 404)
+        if (from.employeeId !== into.employeeId) throw new EmployeeError('只能合并同一位员工的事', 400)
+        this.store.employeeItems.merge(thingId, intoId, namespace)
+    }
+
+    private thingsOf(namespace: string, employee: StoredEmployee): EmployeeLedger {
+        if (employee.id === (process.env.HAQI_VOICE_BRAIN_EMPLOYEE?.trim() || null)) return { things: [], loose: [] }
+        return computeLedger(this.store, namespace, employee, (sessionId) => this.host.session(namespace, sessionId), this.now())
     }
 
     /** The user opened a report of an employee (in the app, or the share page while signed in). */

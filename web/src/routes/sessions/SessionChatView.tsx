@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback } from 'react'
+import { Suspense, lazy, useCallback, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { LoadingState } from '@/components/LoadingState'
@@ -26,7 +26,13 @@ const SessionChat = lazy(() => loadSessionChat().then((m) => ({ default: m.Sessi
  * The session page shows it with its own header; the employee page embeds it under the employee's header
  * (embedded: no header, and a resume that comes back under a new id stays here instead of navigating).
  */
-export function SessionChatView(props: { sessionId: string; embedded?: boolean; onSessionResolved?: (sessionId: string) => void }) {
+export function SessionChatView(props: {
+    sessionId: string
+    embedded?: boolean
+    onSessionResolved?: (sessionId: string) => void
+    /** Open on this turn: the chat shows turn by turn (not saved as the reader's view) until the reader picks a view. */
+    focusTurn?: number
+}) {
     const sessionId = props.sessionId
     const { api } = useAppContext()
     const { t } = useTranslation()
@@ -43,7 +49,13 @@ export function SessionChatView(props: { sessionId: string; embedded?: boolean; 
         notFound: sessionNotFound,
         refetch: refetchSession,
     } = useSession(api, sessionId)
-    const { viewMode, setViewMode } = useChatViewMode()
+    const { viewMode: savedViewMode, setViewMode: saveViewMode } = useChatViewMode()
+    const [focusing, setFocusing] = useState(props.focusTurn !== undefined)
+    const viewMode = focusing ? 'pages' : savedViewMode
+    const setViewMode = useCallback((mode: typeof savedViewMode) => {
+        setFocusing(false)
+        saveViewMode(mode)
+    }, [saveViewMode])
     const {
         messages,
         warning: messagesWarning,
@@ -193,6 +205,7 @@ export function SessionChatView(props: { sessionId: string; embedded?: boolean; 
                 isLoadingMessages={messagesLoading}
                 isLoadingMoreMessages={messagesLoadingMore}
                 turns={turns}
+                focusTurn={focusing ? props.focusTurn : undefined}
                 turnsWarning={turnsWarning}
                 hasMoreTurns={turnsHasMore}
                 isLoadingTurns={turnsLoading}

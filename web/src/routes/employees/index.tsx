@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -24,7 +24,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { ChoiceChips, FormField } from '@/components/ui/FormControls'
+import { ChoiceChips, FormField, SegmentedControl } from '@/components/ui/FormControls'
 import { FeedRow } from '@/components/ui/FeedRow'
 import { IconButton } from '@/components/ui/IconButton'
 import { InputHistory } from '@/components/ui/InputHistory'
@@ -43,7 +43,8 @@ import { employeeIsOffline } from '@/lib/employee-fold'
 import { EmployeeFace } from '@/routes/workbench/parts'
 import { PinnedEmployeesStrip } from './PinnedEmployeesStrip'
 import { AttentionMark, attentionSummary } from './attention'
-import { useEmployeesAttention } from '@/hooks/queries/useEmployeeAttention'
+import { useEmployeeAttentionActions, useEmployeesAttention, useGlobalLedger } from '@/hooks/queries/useEmployeeAttention'
+import { LedgerList } from './attention'
 import type { EmployeeAttentionCounts } from '@/types/api'
 
 function title(employee: Employee): string {
@@ -298,6 +299,18 @@ export default function EmployeesListPage(props: {
     const { employees, isLoading, error } = useEmployees(api)
     const { sessions: liveSessions } = useSessions(api)
     const attention = useEmployeesAttention(api)
+    // 员工 | 事项: the staff list, or every employee's things in one table. The workbench opens 事项 with { tab: 'things' }.
+    const openWith = useRouterState({ select: (state) => (state.location.state as { tab?: string } | undefined)?.tab })
+    const [tab, setTab] = useState<'staff' | 'things'>(() => {
+        if (openWith === 'things') return 'things'
+        try { return sessionStorage.getItem('hapi.employees.tab') === 'things' ? 'things' : 'staff' } catch { return 'staff' }
+    })
+    useEffect(() => {
+        try { sessionStorage.setItem('hapi.employees.tab', tab) } catch { /* private mode */ }
+    }, [tab])
+    const { ledger, isLoading: ledgerLoading } = useGlobalLedger(api, tab === 'things')
+    const ledgerActions = useEmployeeAttentionActions(api, '')
+    const employeesById = useMemo(() => new Map(employees.map((employee) => [employee.id, employee])), [employees])
     const [ownCreateOpen, setOwnCreateOpen] = useState(false)
     const createOpen = props.createOpen ?? ownCreateOpen
     const setCreateOpen = props.onCreateOpenChange ?? setOwnCreateOpen
@@ -390,6 +403,26 @@ export default function EmployeesListPage(props: {
                 />
             ) : (
                 <>
+                    <div className="px-5 pb-3 pt-1">
+                        <SegmentedControl
+                            label={t('employees.title')}
+                            value={tab}
+                            options={[{ value: 'staff', label: t('employees.ledger.tab.staff') }, { value: 'things', label: t('employees.ledger.tab.things') }]}
+                            onChange={setTab}
+                        />
+                    </div>
+                    {tab === 'things' ? (
+                        <div className="px-5">
+                            {ledgerLoading && ledger.things.length === 0 ? (
+                                <LoadingState className="flex w-full justify-center py-16" />
+                            ) : ledger.things.length === 0 && ledger.loose.length === 0 ? (
+                                <div className="py-12 text-center text-footnote text-[var(--social-fg-muted)]">{t('employees.ledger.empty')}</div>
+                            ) : (
+                                <LedgerList things={ledger.things} loose={ledger.loose} employeeId="" employeesById={employeesById} actions={ledgerActions} />
+                            )}
+                        </div>
+                    ) : (
+                    <>
                     {/* Always-on search by name, like the other list pages (B3). */}
                     <div className="px-5 pb-3 pt-1">
                         <MobileSearchField value={query} onChange={setQuery} placeholder={t('employees.search')} />
@@ -438,6 +471,8 @@ export default function EmployeesListPage(props: {
                             {showArchived || needle ? archived.map((employee) => row(employee, false)) : null}
                         </>
                     ) : null}
+                    </>
+                    )}
                 </>
             )}
         </div>

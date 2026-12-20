@@ -686,7 +686,8 @@ function SessionsIndexPage() {
 
 function SessionPage() {
     const { sessionId } = useParams({ from: '/sessions/$sessionId' })
-    return <SessionChatView sessionId={sessionId} />
+    const { turn } = useSearch({ from: '/sessions/$sessionId' })
+    return <SessionChatView key={`${sessionId}:${turn ?? ''}`} sessionId={sessionId} focusTurn={turn} />
 }
 
 function SessionDetailRoute() {
@@ -1627,6 +1628,11 @@ const sessionsIndexRoute = createRoute({
 const sessionDetailRoute = createRoute({
     getParentRoute: () => sessionsRoute,
     path: '$sessionId',
+    // ?turn=<turnIndex>: open on that turn (the 事项 history links back to the turn it came from).
+    validateSearch: (search: Record<string, unknown>): { turn?: number } => {
+        const turn = typeof search.turn === 'number' ? search.turn : typeof search.turn === 'string' ? Number(search.turn) : NaN
+        return Number.isInteger(turn) && turn >= 0 ? { turn } : {}
+    },
     component: SessionDetailRoute,
 })
 

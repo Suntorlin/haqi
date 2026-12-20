@@ -131,9 +131,15 @@ export function hubProtocolHost(engine: SyncEngine, store: Store, dispatch: Disp
             .slice(-limit),
         employeeAttention: (namespace) => {
             const counts = employees.attentionCounts(namespace)
+            // The things that wait on the user, by name: "to decide: 上线博客方案".
+            const ledger = employees.globalLedger(namespace)
             return employees.list(namespace)
                 .filter((employee) => counts[employee.id])
-                .map((employee) => ({ employeeId: employee.id, name: employee.name, ...counts[employee.id]! }))
+                .map((employee) => ({
+                    employeeId: employee.id, name: employee.name, ...counts[employee.id]!,
+                    waiting: ledger.things.filter((thing) => thing.employeeId === employee.id && (thing.decide || thing.unclosed))
+                        .map((thing) => `${thing.decide ? 'to decide' : 'no report'}: ${thing.title}${thing.progress ? ` — ${thing.progress}` : ''}`)
+                }))
         },
         attention: async (namespace, authorization) => {
             const work = new Work({

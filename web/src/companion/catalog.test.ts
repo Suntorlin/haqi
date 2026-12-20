@@ -14,6 +14,7 @@ const inventory = {
     people: [
         'getEmployees', 'getEmployeesOverview', 'getEmployee', 'createEmployee', 'updateEmployee', 'reorderEmployees',
         'getEmployeesAttention', 'getEmployeeAttention', 'markEmployeeReportsRead', 'dismissEmployeeAsk', 'markReportRead',
+        'getEmployeeLedger', 'getGlobalLedger', 'updateEmployeeItem', 'mergeEmployeeItem',
         'deleteEmployee', 'wakeEmployee', 'spawnEmployeeClone', 'getEmployeeSessions', 'generateEmployeeMemory',
         'syncEmployeeMemory', 'maintainEmployee', 'getEmployeeIdentity', 'saveEmployeeIdentity',
         'getEmployeeMemory', 'getEmployeeMetrics', 'getEmployeeReviews', 'generateEmployeeReview',

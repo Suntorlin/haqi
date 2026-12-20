@@ -22,6 +22,7 @@ import { HANDOFF_SCHEMA_SQL, HandoffExportStore } from './handoffExportStore'
 import { COMPANION_JOURNAL_SCHEMA_SQL, CompanionJournalStore } from './companionJournalStore'
 import { XIAOHA_NOTICE_SCHEMA_SQL, XiaohaNoticeStore } from './xiaohaNoticeStore'
 import { ATTENTION_SCHEMA_SQL, AttentionStore } from './attentionStore'
+import { EMPLOYEE_ITEM_SCHEMA_SQL, EmployeeItemStore } from './employeeItemStore'
 import { MessageClassStore } from './messageClassStore'
 import { ScheduleStore } from './scheduleStore'
 import { TaskEventStore } from './taskEventStore'
@@ -126,7 +127,10 @@ const REQUIRED_TABLES = [
     'companion_journal',
     'xiaoha_notices',
     'report_reads',
-    'employee_ask_dismissals'
+    'employee_ask_dismissals',
+    'employee_items',
+    'employee_item_events',
+    'employee_recorder_cursors'
 ] as const
 
 export class Store {
@@ -154,6 +158,7 @@ export class Store {
     readonly companionJournal: CompanionJournalStore
     readonly xiaohaNotices: XiaohaNoticeStore
     readonly attention: AttentionStore
+    readonly employeeItems: EmployeeItemStore
 
     constructor(dbPath: string) {
         this.dbPath = dbPath
@@ -211,6 +216,7 @@ export class Store {
         this.companionJournal = new CompanionJournalStore(this.db)
         this.xiaohaNotices = new XiaohaNoticeStore(this.db)
         this.attention = new AttentionStore(this.db)
+        this.employeeItems = new EmployeeItemStore(this.db)
     }
 
     getDatabasePath(): string {
@@ -847,6 +853,7 @@ export class Store {
         this.db.exec(COMPANION_JOURNAL_SCHEMA_SQL)
         this.db.exec(XIAOHA_NOTICE_SCHEMA_SQL)
         this.db.exec(ATTENTION_SCHEMA_SQL)
+        this.db.exec(EMPLOYEE_ITEM_SCHEMA_SQL)
     }
 
     private migrateLegacySchemaIfNeeded(): void {
@@ -1427,6 +1434,7 @@ export class Store {
             this.db.exec(COMPANION_JOURNAL_SCHEMA_SQL)
         this.db.exec(XIAOHA_NOTICE_SCHEMA_SQL)
         this.db.exec(ATTENTION_SCHEMA_SQL)
+        this.db.exec(EMPLOYEE_ITEM_SCHEMA_SQL)
             this.db.exec('COMMIT')
         } catch (error) {
             this.db.exec('ROLLBACK')

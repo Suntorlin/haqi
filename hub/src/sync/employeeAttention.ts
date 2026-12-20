@@ -20,6 +20,11 @@ export type AttentionItem = {
     title: string
     sessionId: string
     reportId: string | null
+    /**
+     * decide only, with includeChatAnswered: the user wrote in the chat after the report, which may or may not be
+     * the answer. The ledger decides by the thing the recorder filed it under.
+     */
+    chatAnswered?: boolean
     /** unclosed: how many open asks the session has (the item shows the newest). 1 for the other kinds. */
     count: number
     /** /share/r/<token> of the newest live share link of the report; null when it has none. */
@@ -51,7 +56,7 @@ function userText(message: StoredMessage): string | null {
  */
 const NOT_FROM_USER = ['[HAQI', '[会话 ', '<', '/', '这次运行以数字员工「', '上下文快满了。']
 
-function fromUser(text: string): boolean {
+export function fromUser(text: string): boolean {
     const trimmed = text.trim()
     return trimmed.length > 0 && !NOT_FROM_USER.some((prefix) => trimmed.startsWith(prefix))
 }
@@ -89,7 +94,8 @@ export function computeAttention(
     namespace: string,
     employee: StoredEmployee,
     sessionState: (sessionId: string) => SessionState,
-    now: number
+    now: number,
+    options: { includeChatAnswered?: boolean } = {}
 ): AttentionItem[] {
     const since = now - ATTENTION_WINDOW_MS
     const sessionIds = mainSessionIds(store, namespace, employee)
@@ -126,7 +132,8 @@ export function computeAttention(
             const marker = `用户在报告「${report.title}」`
             const answeredInChat = (userLines.get(sessionId) ?? []).some((line) => line.message.createdAt > report.createdAt)
                 || [...userLines.values()].some((lines) => lines.some((line) => line.message.createdAt > report.createdAt && line.text.startsWith(marker)))
-            if (!state?.answeredAt && !answeredInChat) items.push({ kind: 'decide', ...base })
+            if (!state?.answeredAt && answeredInChat && options.includeChatAnswered) items.push({ kind: 'decide', ...base, chatAnswered: true })
+            else if (!state?.answeredAt && !answeredInChat) items.push({ kind: 'decide', ...base })
             else if (!state?.readAt && !state?.answeredAt && !answeredInChat) items.push({ kind: 'unread', ...base })
         } else if (!state?.readAt && !state?.answeredAt) {
             items.push({ kind: 'unread', ...base })

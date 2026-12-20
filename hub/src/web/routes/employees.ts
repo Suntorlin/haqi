@@ -93,6 +93,36 @@ export function createEmployeeRoutes(getSyncEngine: () => SyncEngine | null): Ho
         return c.json({ counts: ctx.employees.attentionCounts(c.get('namespace')) })
     })
 
+    /** The global 事项 table: every working employee's things, most urgent first. Before /employees/:id. */
+    app.get('/employees/ledger', (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        return c.json(ctx.employees.globalLedger(c.get('namespace')))
+    })
+
+    app.get('/employees/:id/ledger', (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        return run(c, () => ctx.employees.employeeLedger(c.get('namespace'), c.req.param('id')))
+    })
+
+    app.patch('/employee-items/:id', async (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        const parsed = z.object({ title: z.string().trim().min(1).max(60).optional(), status: z.enum(['open', 'done']).optional() })
+            .safeParse(await c.req.json().catch(() => null))
+        if (!parsed.success) return c.json({ error: firstIssue(parsed.error) }, 400)
+        return run(c, () => { ctx.employees.updateThing(c.get('namespace'), c.req.param('id'), parsed.data); return { ok: true } })
+    })
+
+    app.post('/employee-items/:id/merge', async (c) => {
+        const ctx = withEmployees(c)
+        if (ctx instanceof Response) return ctx
+        const parsed = z.object({ into: z.string().min(1).max(40) }).safeParse(await c.req.json().catch(() => null))
+        if (!parsed.success) return c.json({ error: firstIssue(parsed.error) }, 400)
+        return run(c, () => { ctx.employees.mergeThing(c.get('namespace'), c.req.param('id'), parsed.data.into); return { ok: true } })
+    })
+
     app.get('/employees/:id/attention', (c) => {
         const ctx = withEmployees(c)
         if (ctx instanceof Response) return ctx

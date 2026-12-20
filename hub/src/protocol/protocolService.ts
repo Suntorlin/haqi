@@ -99,7 +99,7 @@ export interface ProtocolHost {
     /** What waits for the user, as the 小哈 workbench counts it; read with the caller's own login. */
     attention(namespace: string, authorization: string): Promise<ProtocolNeed[]>
     /** Per employee: reports with a decide block not answered, main-session asks without a report, unread reports. */
-    employeeAttention(namespace: string): Array<{ employeeId: string; name: string; decide: number; unclosed: number; unread: number }>
+    employeeAttention(namespace: string): Array<{ employeeId: string; name: string; decide: number; unclosed: number; unread: number; waiting?: string[] }>
     createGroup(namespace: string, name: string, description: string): string
     addMember(namespace: string, groupId: string, sessionId: string): void
     /** A command line into a group: it goes on the timeline and reaches the target sessions. */
@@ -416,6 +416,7 @@ export class ProtocolService {
                     lines.push('Employees (to decide = a report asks a choice; no report = a user message got no report; unread = reports the user has not opened):')
                     for (const row of ledger.sort((a, b) => (b.decide + b.unclosed) - (a.decide + a.unclosed) || b.unread - a.unread)) {
                         lines.push(`- employee/${row.employeeId} (${safeText(row.name, 30)}) · ${row.decide} to decide · ${row.unclosed} no report · ${row.unread} unread`)
+                        for (const thing of (row.waiting ?? []).slice(0, 5)) lines.push(`  - ${safeText(thing, 60)}`)
                     }
                 }
                 return lines.join('\n')

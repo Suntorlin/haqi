@@ -396,6 +396,8 @@ function prefersReducedMotion(): boolean {
 
 export function TurnPages(props: {
     turns: ConversationTurn[]
+    /** Open on the turn with this turnIndex (older pages load until it is in); the newest otherwise. */
+    focusTurnIndex?: number
     isLoading: boolean
     hasMore: boolean
     isLoadingMore: boolean
@@ -434,6 +436,8 @@ export function TurnPages(props: {
     // Swiper owns the page strip: touch drag with velocity, edge resistance, interruptible glides. The
     // counter follows the target page at once and never the page a glide passes over.
     const [swiper, setSwiper] = useState<SwiperInstance | null>(null)
+    const swiperRef = useRef<SwiperInstance | null>(null)
+    swiperRef.current = swiper
     // 液态玻璃翻页 (Settings, off by default): the glass controller owns gestures and glides while it is on.
     const { glassFlip } = useGlassFlipPreference()
     const [glass, setGlass] = useState<GlassFlip | null>(null)
@@ -484,11 +488,52 @@ export function TurnPages(props: {
         return () => window.removeEventListener('keydown', onKey)
     }, [step])
 
+    // A link to one turn: load older pages until it is in, then open on it, once.
+    const focusRef = useRef<number | undefined>(props.focusTurnIndex)
+    const focusedRef = useRef(false)
+    useEffect(() => {
+        const focus = focusRef.current
+        if (focus === undefined || turns.length === 0) return
+        const exact = turns.findIndex((turn) => turn.turnIndex === focus)
+        const olderLeft = (turns[0]?.turnIndex ?? 0) > focus && props.hasMore
+        if (exact < 0 && olderLeft) {
+            if (!props.isLoadingMore) void props.onLoadMoreTurns()
+            return
+        }
+        // Not there at all (deleted, or older than the history kept): the nearest turn after it.
+        const after = turns.findIndex((turn) => turn.turnIndex >= focus)
+        const index = exact >= 0 ? exact : after >= 0 ? after : turns.length - 1
+        focusRef.current = undefined
+        // The follow-the-newest effect below runs in this same commit: it must not shift the page again.
+        focusedRef.current = true
+        goTo(index, false)
+        // The strip may still be laying out the new pages and snap back to its first pick: put it back, twice.
+        for (const ms of [50, 300]) {
+            window.setTimeout(() => {
+                const strip = swiperRef.current
+                if (strip && strip.activeIndex !== index) {
+                    strip.slideTo(index, 0)
+                    setCurrent(index)
+                }
+            }, ms)
+        }
+        requestAnimationFrame(() => requestAnimationFrame(() => { readyRef.current = true }))
+    }, [turns, props.hasMore, props.isLoadingMore, goTo, props])
+
+    // The page strip can mount after the page was picked (a link to one turn): put it on that page once it is there.
+    useEffect(() => {
+        if (swiper && swiper.activeIndex !== currentRef.current) swiper.slideTo(currentRef.current, 0)
+    }, [swiper])
+
     // Open on the newest turn; follow a new turn when the reader is on the newest one.
     useEffect(() => {
         const previous = lastCountRef.current
         lastCountRef.current = turns.length
-        if (turns.length === 0) return
+        if (focusedRef.current) {
+            focusedRef.current = false
+            return
+        }
+        if (turns.length === 0 || focusRef.current !== undefined) return
         if (previous === 0) {
             goTo(turns.length - 1, false)
             requestAnimationFrame(() => requestAnimationFrame(() => { readyRef.current = true }))
@@ -499,6 +544,7 @@ export function TurnPages(props: {
 
     const onSlideChange = useCallback((instance: SwiperInstance) => {
         const index = instance.activeIndex
+
         setCurrent(index)
         if (readyRef.current && index === 0 && props.hasMore && !props.isLoadingMore) void props.onLoadMoreTurns()
     }, [props])
@@ -787,7 +833,7 @@ export function TurnPages(props: {
                 <Swiper
                     className="h-full w-full"
                     style={{ '--swiper-wrapper-transition-timing-function': GLIDE_EASE } as React.CSSProperties}
-                    initialSlide={Math.max(0, turns.length - 1)}
+                    initialSlide={Math.max(0, Math.min(current, turns.length - 1))}
                     speed={FLIP_MS}
                     threshold={0}
                     touchAngle={35}

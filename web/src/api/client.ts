@@ -466,6 +466,24 @@ export class ApiClient {
         return await this.request<{ items: import('../types/api').EmployeeAttentionItem[] }>(`/api/employees/${encodeURIComponent(id)}/attention`)
     }
 
+    /** The employee's things (事项) with their history; loose entries the recorder has not filed. */
+    async getEmployeeLedger(id: string): Promise<import('../types/api').EmployeeLedger> {
+        return await this.request<import('../types/api').EmployeeLedger>(`/api/employees/${encodeURIComponent(id)}/ledger`)
+    }
+
+    /** Every working employee's things in one list: the global 事项 table. */
+    async getGlobalLedger(): Promise<import('../types/api').GlobalLedger> {
+        return await this.request<import('../types/api').GlobalLedger>('/api/employees/ledger')
+    }
+
+    async updateEmployeeItem(id: string, patch: { title?: string; status?: 'open' | 'done' }): Promise<{ ok: boolean }> {
+        return await this.request<{ ok: boolean }>(`/api/employee-items/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) })
+    }
+
+    async mergeEmployeeItem(id: string, into: string): Promise<{ ok: boolean }> {
+        return await this.request<{ ok: boolean }>(`/api/employee-items/${encodeURIComponent(id)}/merge`, { method: 'POST', body: JSON.stringify({ into }) })
+    }
+
     async markEmployeeReportsRead(id: string): Promise<{ marked: number }> {
         return await this.request<{ marked: number }>(`/api/employees/${encodeURIComponent(id)}/attention/read-all`, { method: 'POST', body: JSON.stringify({}) })
     }
