@@ -15,6 +15,12 @@ export function isEmployeeMainSession(env: NodeJS.ProcessEnv = process.env): boo
     return env.HAPI_EMPLOYEE_ROLE?.trim() === 'main' && env.HAPI_EMPLOYEE_DISPATCH_ONLY?.trim() === '1'
 }
 
+/**
+ * Put before the first user message of a dispatch-only main session, once per process. A resumed session has old
+ * turns in which it worked itself; this line keeps the dispatcher rule in front of them.
+ */
+export const DISPATCH_REMINDER = '[HAQI 提醒] 你是只分发的主会话：要跑命令、调接口、改文件、做长时间查找的活，直接用 mcp__haqi__spawn 交给分身（小活给 key="resident" 的常驻分身），不用先问用户，也不要说自己做不了。'
+
 /** The disallowed tools of a turn: the list of the message or the mode, plus the main-session list when it applies. */
 export function withMainSessionDisallowedTools(tools: string[] | undefined, mainSession: boolean): string[] | undefined {
     if (!mainSession) return tools
