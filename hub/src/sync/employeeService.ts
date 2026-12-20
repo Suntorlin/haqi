@@ -131,7 +131,7 @@ export const RESIDENT_CLONE_KEY = 'resident'
 
 /** A domain clone (title 「领域 · …」) keeps one area for its employee; it is not a one-off job. */
 export function isDomainClone(title: string): boolean {
-    return /(^|[\s·])领域\s*·/.test(title)
+    return title.includes('领域')
 }
 
 /** What a line into the employee's work group is: a note for the record, or a message the target sessions receive. */
@@ -1438,8 +1438,9 @@ export class EmployeeService {
 
     /**
      * A clone that reported its result (send kind=result) and then sat idle for a day is archived, so finished clones
-     * do not pile up. Left alone: the resident clone and every named (keyed) clone, domain clones, a busy clone, one
-     * that waits for an answer, and one that never reported. Archived history stays and the clone can be resumed.
+     * do not pile up. A named (keyed) clone goes too: the next job with its key starts a new clone. Left alone: the
+     * resident clone, domain clones, a busy clone, one that waits for an answer, and one that never reported.
+     * Archived history stays and the clone can be resumed.
      */
     async archiveIdleClones(): Promise<string[]> {
         const archived: string[] = []
@@ -1447,12 +1448,12 @@ export class EmployeeService {
         for (const employee of this.store.employees.listAll()) {
             if (employee.status === 'retired') continue
             for (const row of this.store.employees.sessions(employee.namespace, employee.id, 500)) {
-                if (row.role !== 'clone' || row.resultAt === null || row.key) continue
+                if (row.role !== 'clone' || row.resultAt === null || row.key === RESIDENT_CLONE_KEY) continue
                 if (row.sessionId === employee.mainSessionId) continue
                 const state = this.host.session(employee.namespace, row.sessionId)
                 if (!state?.active || state.busy) continue
                 if (isDomainClone(row.title) || isDomainClone(state.title ?? '')) continue
-                if ((state.tags ?? []).some((tag) => tag.startsWith(`employee:${employee.id}:`))) continue
+                if ((state.tags ?? []).includes(`employee:${employee.id}:${RESIDENT_CLONE_KEY}`)) continue
                 const lastWork = Math.max(row.resultAt, this.host.lastActivity?.(row.sessionId) ?? 0)
                 if (now - lastWork < CLONE_IDLE_ARCHIVE_MS) continue
                 if (this.host.asked?.(row.sessionId, row.resultAt)) continue

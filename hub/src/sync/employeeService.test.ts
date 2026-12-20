@@ -756,7 +756,7 @@ describe('EmployeeService', () => {
 })
 
 describe('EmployeeService.archiveIdleClones', () => {
-    it('archives a clone idle a day after its result, and leaves resident, keyed, domain, busy, asking and unreported clones', async () => {
+    it('archives a clone idle a day after its result, keyed ones too, and leaves resident, domain, busy, asking and unreported clones', async () => {
         const h = harness()
         const employee = await makeEmployee(h)
         const DAY = 24 * 60 * 60 * 1000
@@ -780,8 +780,8 @@ describe('EmployeeService.archiveIdleClones', () => {
         add('done-clone')
         add('resident', { key: 'resident', title: '常驻分身' })
         add('keyed', { key: 'ci' })
-        add('keyed-by-tag', { tags: ['employee-clone', `employee:${employee.id}:promo`] })
-        add('domain', { title: '🎨 设计总监 · 领域 · 推广素材' })
+        add('resident-by-tag', { tags: ['employee-clone', `employee:${employee.id}:resident`] })
+        add('domain', { title: '🎨 设计总监 · 领域 · 推广素材', key: 'promo' })
         add('busy', { busy: true })
         add('asking')
         asking.add('asking')
@@ -790,12 +790,33 @@ describe('EmployeeService.archiveIdleClones', () => {
         activity.set('used-recently', now - 60 * 60 * 1000)
         add('offline', { active: false })
 
-        expect(await h.service.archiveIdleClones()).toEqual(['done-clone'])
-        expect(archived).toEqual(['done-clone'])
+        expect((await h.service.archiveIdleClones()).sort()).toEqual(['done-clone', 'keyed'])
+        expect(archived.sort()).toEqual(['done-clone', 'keyed'])
 
         // Not yet a day after the result: it stays.
         add('fresh')
         h.store.employees.setSessionResult('fresh', 'default', 'done', now - DAY + 60_000)
         expect(await h.service.archiveIdleClones()).not.toContain('fresh')
+    })
+})
+
+describe('EmployeeService keyed clone after archive', () => {
+    it('a job with the key of an archived clone starts a new clone for that key instead of failing', async () => {
+        const h = harness()
+        const employee = await makeEmployee(h)
+        const main = await h.service.wake('default', employee.id, { source: 'test' })
+        const first = await h.service.spawnClone('default', employee.id, { text: '盯一下构建', key: 'ci', spawnedBy: main.sessionId })
+        expect(first.outcome).toBe('created')
+        h.store.employees.setSessionResult(first.sessionId, 'default', '构建通过')
+        // The idle sweep archives it: its process stops.
+        await (h.service as unknown as { host: EmployeeHost }).host.archive(first.sessionId)
+
+        const second = await h.service.spawnClone('default', employee.id, { text: '再盯一次', key: 'ci', spawnedBy: main.sessionId })
+        expect(second.outcome).toBe('created')
+        expect(second.sessionId).not.toBe(first.sessionId)
+        expect(h.store.employees.session(second.sessionId, 'default')?.key).toBe('ci')
+        // The next job with the key goes to the new clone while it runs.
+        const third = await h.service.spawnClone('default', employee.id, { text: '第三次', key: 'ci', spawnedBy: main.sessionId })
+        expect([third.outcome, third.sessionId]).toEqual(['sent', second.sessionId])
     })
 })
