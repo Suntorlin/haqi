@@ -91,7 +91,7 @@ export type EmployeeSessionState = {
 }
 
 /** Clones running at once per employee; one more is refused, so a loop of spawns cannot run up the bill. */
-export const MAX_LIVE_CLONES = 5
+export const MAX_LIVE_CLONES = 10
 /** A clone that reported its result and then sat idle this long is archived (it can be resumed). */
 export const CLONE_IDLE_ARCHIVE_MS = 24 * 60 * 60 * 1000
 

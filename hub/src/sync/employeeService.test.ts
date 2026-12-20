@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
 import { Store } from '../store'
-import { EmployeeService, type EmployeeHost } from './employeeService'
+import { EmployeeService, MAX_LIVE_CLONES, type EmployeeHost } from './employeeService'
 
 /**
  * Guards for the design decisions of the digital-employee module:
@@ -545,11 +545,11 @@ describe('EmployeeService', () => {
         expect(h.spawnInputs.at(-1)!.text).toContain('[HAQI 常驻分身]')
         expect(h.store.employees.session(first.sessionId, 'default')).toMatchObject({ role: 'clone', key: 'resident', title: '常驻分身' })
 
-        // Five other clones fill the limit; the resident clone does not count, and a sixth is still refused.
-        for (let i = 0; i < 5; i += 1) {
+        // Other clones fill the limit; the resident clone does not count, and one more is still refused.
+        for (let i = 0; i < MAX_LIVE_CLONES; i += 1) {
             await h.service.spawnClone('default', employee.id, { text: `活 ${i}`, spawnedBy: main.sessionId })
         }
-        await expect(h.service.spawnClone('default', employee.id, { text: '第六件', spawnedBy: main.sessionId })).rejects.toThrow('上限')
+        await expect(h.service.spawnClone('default', employee.id, { text: '再多一件', spawnedBy: main.sessionId })).rejects.toThrow('上限')
 
         const second = await h.service.spawnClone('default', employee.id, { text: '再查一下明天的', key: 'resident', spawnedBy: main.sessionId })
         expect(second).toEqual({ sessionId: first.sessionId, outcome: 'sent' })
@@ -648,7 +648,7 @@ describe('EmployeeService', () => {
         expect(h.spawns).toBe(1)
     })
 
-    it('refuses the sixth live clone, and a named clone takes the next job instead of a new session', async () => {
+    it('refuses the eleventh live clone, and a named clone takes the next job instead of a new session', async () => {
         const h = harness()
         const employee = await makeEmployee(h)
         const named = await h.service.spawnClone('default', employee.id, { text: '盯 CI', key: 'ci', spawnedBy: null })
@@ -656,9 +656,9 @@ describe('EmployeeService', () => {
         expect(again).toEqual({ sessionId: named.sessionId, outcome: 'sent' })
         expect(h.sends.at(-1)?.text).toContain('再看一次 CI')
 
-        for (let i = 0; i < 4; i += 1) await h.service.spawnClone('default', employee.id, { text: `活 ${i}`, spawnedBy: null })
-        await expect(h.service.spawnClone('default', employee.id, { text: '第六个', spawnedBy: null })).rejects.toThrow('上限 5')
-        expect(h.spawns).toBe(5)
+        for (let i = 0; i < 9; i += 1) await h.service.spawnClone('default', employee.id, { text: `活 ${i}`, spawnedBy: null })
+        await expect(h.service.spawnClone('default', employee.id, { text: '第十一个', spawnedBy: null })).rejects.toThrow('上限 10')
+        expect(h.spawns).toBe(10)
     })
 
     it('send goes through the work group; a done line becomes the clone\'s result', async () => {
