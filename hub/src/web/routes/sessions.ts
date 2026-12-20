@@ -53,7 +53,8 @@ const previewUrlHistoryQuerySchema = z.object({
 
 const switchClaudeAccountSchema = z.object({
     accountId: z.string().regex(/^[a-z0-9_-]{1,40}$/),
-    automatic: z.boolean().default(false)
+    /** Left out: the machine pool's auto-switch, so a scripted switch does not silently pin the session to one account. */
+    automatic: z.boolean().optional()
 }).strict()
 
 const spawnFromExistingSessionSchema = z.object({
@@ -604,7 +605,8 @@ export function createSessionsRoutes(
         if (sessionResult instanceof Response) return sessionResult
         const parsed = switchClaudeAccountSchema.safeParse(await c.req.json().catch(() => null))
         if (!parsed.success) return c.json({ error: '账号选择无效' }, 400)
-        const result = await engine.switchClaudeAccount(sessionResult.sessionId, c.get('namespace'), ClaudeAccountSelectionSchema.parse(parsed.data))
+        const automatic = parsed.data.automatic ?? await engine.claudeAccountAutoSwitch(sessionResult.session.metadata?.machineId)
+        const result = await engine.switchClaudeAccount(sessionResult.sessionId, c.get('namespace'), ClaudeAccountSelectionSchema.parse({ ...parsed.data, automatic }))
         if (result.type === 'error') return c.json({ error: result.message }, 409)
         return c.json(result)
     })

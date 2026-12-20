@@ -1,7 +1,7 @@
 /**
  * The observer: looks at each working session of a running task and decides whether the user has to step in.
  * Rules only, no model: an approval that waits, a session that stopped, a session silent for too long (reminded
- * first, the user told only if it stays silent), a session its account's quota refuses, a risky command. Everything
+ * first, the user told only if it stays silent), a session its account's quota refuses or whose login is gone, a risky command. Everything
  * else stays in the log.
  */
 import type { TaskSignal, TaskSubtask } from '@hapi/protocol/types'
@@ -17,6 +17,8 @@ export type WatchedSession = {
     newCommands: string[]
     /** Its latest reply is the account's quota refusal, and when it came. */
     quota?: { text: string; at: number } | null
+    /** Its latest reply is the account's login failure, and when it came. */
+    auth?: { text: string; at: number } | null
 }
 
 export type ObserverAction =
@@ -96,6 +98,20 @@ export function observe(sessions: WatchedSession[], open: TaskSignal[], now: num
             continue
         }
         if (openKeys.has(quotaKey)) actions.push({ type: 'clear', key: quotaKey })
+
+        // Login gone: same as quota. A reminder only gets the same failure back; tell the user once.
+        const authKey = `auth:${subtask.id}`
+        if (watched.auth) {
+            if (now - watched.auth.at >= OBSERVER_LIMITS.quotaGraceMs && !openKeys.has(authKey)) {
+                if (subtask.state !== 'stuck') actions.push({ type: 'state', subtaskId: subtask.id, state: 'stuck' })
+                actions.push({ type: 'signal', notify: true, signal: {
+                    key: authKey, kind: 'stuck', sessionId: sid,
+                    text: `「${subtask.title}」用的账号登录失效了，没有能接手的账号。去会话里换个账号，或重新登录这个账号后点“继续”。`
+                } })
+            }
+            continue
+        }
+        if (openKeys.has(authKey)) actions.push({ type: 'clear', key: authKey })
 
         const silent = now - watched.lastMessageAt
         const remindKey = `reminded:${subtask.id}`

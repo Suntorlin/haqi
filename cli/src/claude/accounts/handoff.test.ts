@@ -43,6 +43,22 @@ describe('Claude 账号自动切换', () => {
         expect(handoff.automaticTarget()?.id).toBe('b');
     });
 
+    it('登录失效的合成回复也触发切换，切换后清除', () => {
+        const handoff = new AccountHandoff(config);
+        const reply = (text: string, model = '<synthetic>') => ({ type: 'assistant', message: { model, role: 'assistant', content: [{ type: 'text', text }] } } as unknown as SDKMessage);
+        const expired = 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again';
+        handoff.observe(reply(expired, 'claude-opus-5-5'));
+        expect(handoff.blocked).toBe(false);
+        handoff.observe(reply(expired));
+        expect(handoff.loginExpired).toBe(true);
+        expect(handoff.waitingForQuota).toBe(false);
+        const target = handoff.automaticTarget()!;
+        expect(target.id).toBe('b');
+        handoff.commit(target);
+        expect(handoff.blocked).toBe(false);
+        expect(new AccountHandoff({ ...config, autoSwitch: false }).automaticTarget()).toBeUndefined();
+    });
+
     it('付费兜底中的限额事件不触发切换', () => {
         const handoff = new AccountHandoff(config);
         handoff.observe({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', isUsingOverage: true } } as unknown as SDKMessage);

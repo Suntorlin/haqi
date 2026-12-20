@@ -2,7 +2,7 @@
  * What the observer reads from a session's stored messages: when it last wrote, the shell commands it ran, its
  * latest step in a few words for the task page, and whether its latest reply was Claude refusing for quota.
  */
-import { claudeQuotaRefusal, isObject } from '@hapi/protocol'
+import { claudeAuthFailure, claudeQuotaRefusal, isObject } from '@hapi/protocol'
 import { unwrapRoleWrappedRecordEnvelope } from '@hapi/protocol/messages'
 import type { StoredMessage } from '../store/types'
 import { extractToolBlocks } from '../sync/teams'
@@ -15,12 +15,15 @@ export type SessionActivity = {
     lastStep: string | null
     /** The latest reply is the account's quota refusal ("You've hit your weekly limit · resets …"), and when. */
     quota: { text: string; at: number } | null
+    /** The latest reply is the account's login failure ("Failed to authenticate: …"), and when. */
+    auth: { text: string; at: number } | null
 }
 
 export function sessionActivity(messages: StoredMessage[], since: number): SessionActivity {
     let lastMessageAt = 0
     let lastStep: { at: number; text: string } | null = null
     let quota: SessionActivity['quota'] = null
+    let auth: SessionActivity['auth'] = null
     const commands: string[] = []
     for (const message of messages) {
         lastMessageAt = Math.max(lastMessageAt, message.createdAt)
@@ -31,6 +34,8 @@ export function sessionActivity(messages: StoredMessage[], since: number): Sessi
         if (data?.type === 'assistant') {
             const refusal = claudeQuotaRefusal(data.message)
             quota = refusal ? { text: refusal, at: message.createdAt } : null
+            const failure = claudeAuthFailure(data.message)
+            auth = failure ? { text: failure, at: message.createdAt } : null
         }
         for (const block of extractToolBlocks(content)) {
             const step = describeStep(block.name, block.input)
@@ -40,7 +45,7 @@ export function sessionActivity(messages: StoredMessage[], since: number): Sessi
             if (command) commands.push(command)
         }
     }
-    return { lastMessageAt, commands, lastStep: lastStep?.text ?? null, quota }
+    return { lastMessageAt, commands, lastStep: lastStep?.text ?? null, quota, auth }
 }
 
 function shellCommand(input: Record<string, unknown>): string | null {

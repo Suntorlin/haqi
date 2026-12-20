@@ -32,4 +32,12 @@ describe('sessionActivity quota', () => {
         expect(sessionActivity([reply(1, '<synthetic>', limit), reply(2, 'claude-opus-5-5', 'back')], 0).quota).toBeNull()
         expect(sessionActivity([reply(1, '<synthetic>', 'Approaching usage limit · resets at 4pm')], 0).quota).toBeNull()
     })
+
+    it('reports a login failure while it is the latest reply', () => {
+        const expired = 'Failed to authenticate: this login reached its time limit and cannot be renewed.'
+        const activity = sessionActivity([reply(1, 'claude-opus-5-5', 'working'), reply(2, '<synthetic>', expired), ready(3)], 0)
+        expect(activity.auth).toEqual({ text: expired, at: 2000 })
+        expect(activity.quota).toBeNull()
+        expect(sessionActivity([reply(1, '<synthetic>', expired), reply(2, 'claude-opus-5-5', 'back')], 0).auth).toBeNull()
+    })
 })

@@ -60,6 +60,17 @@ describe('observer', () => {
         ])
     })
 
+    it('does not remind a session whose login is gone; tells the user once after the grace', () => {
+        const expired = { ...base, lastMessageAt: now - OBSERVER_LIMITS.silentRemindMs - 1, auth: { text: 'Failed to authenticate: this login reached its time limit', at: now - 60_000 } }
+        expect(observe([expired], [], now)).toEqual([])
+        const late = { ...expired, auth: { ...expired.auth, at: now - OBSERVER_LIMITS.quotaGraceMs } }
+        expect(observe([late], [], now)).toMatchObject([
+            { type: 'state', state: 'stuck' },
+            { type: 'signal', notify: true, signal: { key: 'auth:api', kind: 'stuck' } }
+        ])
+        expect(observe([{ ...late, subtask: { ...subtask, state: 'stuck' } }], [signal('auth:api', 'stuck')], now)).toEqual([])
+    })
+
     it('does not remind a session its quota refuses; tells the user once the account switch had its time', () => {
         const refused = { ...base, lastMessageAt: now - OBSERVER_LIMITS.silentRemindMs - 1, quota: { text: "You've hit your weekly limit · resets Oct 31 at 4pm", at: now - 60_000 } }
         // Within the grace: the session may still be moving to the next account.

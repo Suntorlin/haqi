@@ -2478,6 +2478,14 @@ ${note.content}
         })
     }
 
+    /** The auto-switch setting of a machine's account pool; false without a pool or when the machine does not answer. */
+    async claudeAccountAutoSwitch(machineId: string | undefined): Promise<boolean> {
+        if (!machineId) return false
+        const reply = await this.claudeAccounts(machineId, 'get').catch(() => null) as { pool?: unknown } | null
+        const parsed = ClaudeAccountPoolSchema.safeParse(reply?.pool)
+        return parsed.success ? parsed.data.autoSwitch : false
+    }
+
     async claudeAccounts(machineId: string, operation: 'get' | 'save' | 'check', payload: unknown = {}): Promise<unknown> {
         return this.rpcGateway.claudeAccounts(machineId, operation, payload)
     }
