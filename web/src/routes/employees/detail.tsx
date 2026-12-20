@@ -590,7 +590,6 @@ export default function EmployeeDetailPage() {
                 <SubPageHeader
                     avatar={<Orb seed={employee.id} size={38} muted={employee.status !== 'active'} />}
                     title={name}
-                    subtitle={employee.directory}
                     onBack={goBack}
                     actions={headerActions}
                 />
@@ -598,7 +597,6 @@ export default function EmployeeDetailPage() {
                 <DesktopPaneHeader
                     avatar={<Orb seed={employee.id} size={36} muted={employee.status !== 'active'} />}
                     title={name}
-                    subtitle={employee.directory}
                     actions={headerActions}
                 />
             )}

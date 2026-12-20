@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
 import { SCHEDULE_AGENTS } from '@hapi/protocol/schedules'
 import type { Employee, EmployeeInput } from '@/types/api'
 import { LoadingState } from '@/components/LoadingState'
-import { ArchiveBoxIcon, ChevronRightIcon, GripIcon, PinIcon, PlusCircleIcon } from '@/components/mobile/icons'
+import { ArchiveBoxIcon, ChevronRightIcon, GripIcon, PlusCircleIcon } from '@/components/mobile/icons'
 import { ContextMenuItem } from '@/components/mobile/ContextMenu'
 import { SessionActionMenu } from '@/components/SessionActionMenu'
 import { SessionSnoozeDialog } from '@/components/SessionSnoozeDialog'
@@ -41,6 +41,7 @@ import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import { employeeIsOffline } from '@/lib/employee-fold'
 import { EmployeeFace } from '@/routes/workbench/parts'
+import { PinnedEmployeesStrip } from './PinnedEmployeesStrip'
 
 function title(employee: Employee): string {
     return `${employee.emoji ? `${employee.emoji} ` : ''}${employee.name}`
@@ -235,12 +236,7 @@ function EmployeeRow(props: {
                 aria-current={props.selected ? 'page' : undefined}
                 avatar={<EmployeeFace employee={employee} size={44} muted={props.offline} />}
                 title={title(employee)}
-                aside={(
-                    <>
-                        {employee.pinned ? <PinIcon className="h-3.5 w-3.5" aria-label={t('session.action.pin')} /> : null}
-                        {snoozeStatus ? <span>{snoozeStatus}</span> : <StatusBadge status={employee.status} />}
-                    </>
-                )}
+                aside={snoozeStatus ? <span>{snoozeStatus}</span> : <StatusBadge status={employee.status} />}
                 subtitle={employee.directory}
             />
             {props.sortable ? (
@@ -331,19 +327,18 @@ export default function EmployeesListPage(props: {
     )
     // Like the session list: pinned on top, then the rest; snoozed ones fold into 挂起, archived ones fold last.
     const working = shown.filter((employee) => employee.status !== 'retired' && !isEmployeeSnoozed(employee, now))
-    const pinnedRows = working.filter((employee) => employee.pinned)
-    const restRows = working.filter((employee) => !employee.pinned)
+    // A search hides the pinned strip (like the sessions page), so pinned matches show in the list.
+    const pinnedRows = needle ? [] : working.filter((employee) => employee.pinned)
+    const restRows = needle ? working : working.filter((employee) => !employee.pinned)
     const snoozed = shown.filter((employee) => employee.status !== 'retired' && isEmployeeSnoozed(employee, now))
     const [showSnoozed, setShowSnoozed] = useState(false)
-    // A drag moves a row within its own group (pinned or not); the saved order is the whole list.
+    // Pinned employees live in the strip at the top; a drag moves a row of the list, and the saved order is the whole list.
     const handleDragEnd = (event: DragEndEvent) => {
         const { active: dragged, over } = event
         if (!over || dragged.id === over.id) return
-        const move = (ids: string[]) => ids.includes(String(dragged.id)) && ids.includes(String(over.id))
-            ? arrayMove(ids, ids.indexOf(String(dragged.id)), ids.indexOf(String(over.id)))
-            : ids
-        const pinnedIds = move(pinnedRows.map((employee) => employee.id))
-        const restIds = move(restRows.map((employee) => employee.id))
+        const ids = restRows.map((employee) => employee.id)
+        const pinnedIds = pinnedRows.map((employee) => employee.id)
+        const restIds = arrayMove(ids, ids.indexOf(String(dragged.id)), ids.indexOf(String(over.id)))
         const others = employees.filter((employee) => !pinnedIds.includes(employee.id) && !restIds.includes(employee.id)).map((employee) => employee.id)
         reorder.mutate([...pinnedIds, ...restIds, ...others])
     }
@@ -391,10 +386,19 @@ export default function EmployeesListPage(props: {
                         <div className="px-6 py-12 text-center text-footnote text-[var(--social-fg-muted)]">{t('employees.search.noMatch')}</div>
                     ) : null}
                     {/* Phone and desktop share one row: the feed row with the orb (B1). */}
+                    {/* Pinned employees, like pinned chats: a row of circles at the top instead of rows in the list. */}
+                    <PinnedEmployeesStrip
+                        employees={pinnedRows}
+                        isOffline={offline}
+                        onSelect={open}
+                        onNewEmployee={() => setCreateOpen(true)}
+                        onUnpin={(employee) => void patch(employee)({ pinned: false })}
+                        onSnooze={async (employee, until) => {
+                            await patch(employee)({ snoozeUntil: until === SNOOZE_FOREVER ? EMPLOYEE_SNOOZE_FOREVER : until })
+                        }}
+                        onArchive={(employee) => void patch(employee)({ status: 'retired' })}
+                    />
                     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                        <SortableContext items={pinnedRows.map((employee) => employee.id)} strategy={verticalListSortingStrategy}>
-                            {pinnedRows.map((employee) => row(employee, !needle))}
-                        </SortableContext>
                         <SortableContext items={restRows.map((employee) => employee.id)} strategy={verticalListSortingStrategy}>
                             {restRows.map((employee) => row(employee, !needle))}
                         </SortableContext>
