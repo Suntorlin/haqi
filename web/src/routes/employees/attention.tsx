@@ -4,27 +4,16 @@ import type { ApiClient } from '@/api/client'
 import type { Employee, EmployeeAttentionCounts, EmployeeAttentionItem, EmployeeAttentionKind, LedgerEvent, LedgerThing } from '@/types/api'
 import { CountBadge, DotBadge } from '@/components/ui/badge'
 import { FitText } from '@/components/ui/FitText'
-import { ChevronDownIcon, ChevronRightIcon } from '@/components/mobile/icons'
-import { formatRelativeTime } from '@/components/SessionList'
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FileIcon } from '@/components/mobile/icons'
 import { useEmployeeAttentionActions, useEmployeeLedger } from '@/hooks/queries/useEmployeeAttention'
 import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import { EmployeeFace } from '@/routes/workbench/parts'
 
-type Translate = (key: string, params?: Record<string, string | number>) => string
-
 const KINDS: EmployeeAttentionKind[] = ['decide', 'unclosed', 'unread']
 
 const CAUTION = 'text-[var(--app-badge-warning-text)]'
 const INFO = 'text-[var(--app-badge-info-text)]'
-const KIND_TONE: Record<EmployeeAttentionKind, string> = { decide: CAUTION, unclosed: CAUTION, unread: INFO }
-
-/** "待你拍板 1 · 没收尾 2 · 报告未看 3", non-zero parts only; null when nothing waits. */
-export function attentionSummary(counts: EmployeeAttentionCounts | undefined, t: Translate): string | null {
-    if (!counts) return null
-    const parts = KINDS.filter((kind) => counts[kind] > 0).map((kind) => t(`employees.attention.${kind}.count`, { n: counts[kind] }))
-    return parts.length > 0 ? parts.join(' · ') : null
-}
 
 /**
  * The corner mark on an employee's avatar: an orange count for what needs the user (待你拍板 + 没收尾), else a blue
@@ -39,6 +28,24 @@ export function AttentionMark(props: { counts: EmployeeAttentionCounts | undefin
     return null
 }
 
+/** The counts as marks and numbers, no words: for the staff list and the workbench. Nothing waits → nothing. */
+export function AttentionMarks(props: { counts: EmployeeAttentionCounts | undefined }) {
+    const counts = props.counts
+    if (!counts) return null
+    const marks = KINDS.filter((kind) => counts[kind] > 0)
+    if (marks.length === 0) return null
+    return (
+        <span className="flex shrink-0 items-center gap-3">
+            {marks.map((kind) => (
+                <span key={kind} className="flex items-center gap-1 tabular-nums text-[var(--social-fg-muted)]">
+                    <StateMark state={kind} />
+                    {counts[kind]}
+                </span>
+            ))}
+        </span>
+    )
+}
+
 type ThingState = 'decide' | 'unclosed' | 'open' | 'done'
 
 function thingState(thing: LedgerThing): ThingState {
@@ -47,84 +54,101 @@ function thingState(thing: LedgerThing): ThingState {
     return thing.status
 }
 
-const STATE_TONE: Record<ThingState, string> = {
-    decide: CAUTION,
-    unclosed: CAUTION,
-    open: 'text-[var(--social-fg-muted)]',
-    done: 'text-[var(--social-fg-subtle)]',
+/**
+ * The state as one mark, no words (the name is the tooltip and the accessible label): a filled orange dot =
+ * 待你拍板, an orange ring = 没收尾, a blue dot = an unread report, a grey tick = done. In progress has no mark.
+ */
+export function StateMark(props: { state: ThingState | 'unread'; className?: string }) {
+    const { t } = useTranslation()
+    const label = props.state === 'unread' ? t('employees.attention.unread.label') : t(`employees.ledger.state.${props.state}`)
+    const box = cn('inline-flex h-3 w-3 shrink-0 items-center justify-center', props.className)
+    if (props.state === 'open') return <span className={box} aria-hidden="true" />
+    if (props.state === 'done') return <span className={box} title={label} aria-label={label} role="img"><CheckIcon className="h-3 w-3 text-[var(--social-fg-subtle)]" /></span>
+    const dot = props.state === 'decide'
+        ? 'h-2.5 w-2.5 rounded-full bg-[var(--social-warning)]'
+        : props.state === 'unclosed'
+            ? 'h-2.5 w-2.5 rounded-full border-2 border-[var(--social-warning)]'
+            : 'h-2 w-2 rounded-full bg-[var(--social-info)]'
+    return <span className={box} title={label} aria-label={label} role="img"><span className={dot} /></span>
+}
+
+/** "10:23" today, "12-19" before: short enough to sit beside one line of text. */
+function shortTime(at: number): string {
+    const date = new Date(at)
+    const pad = (value: number) => String(value).padStart(2, '0')
+    return new Date().toDateString() === date.toDateString()
+        ? `${pad(date.getHours())}:${pad(date.getMinutes())}`
+        : `${date.getMonth() + 1}-${pad(date.getDate())}`
 }
 
 const TEXT_BUTTON = 'shrink-0 rounded-md px-2 py-1 text-caption1 text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)]'
 
 type Actions = ReturnType<typeof useEmployeeAttentionActions>
 
-/** One step of a thing: when, what kind, one line, and the way back to the report and to the turn. */
+/** One step of a thing, one line: when and what. The line opens the turn; the file icon opens its report. */
 function EventRow(props: { event: LedgerEvent; unreadReports: Set<string>; actions: Actions }) {
     const { t } = useTranslation()
     const { event } = props
-    const when = formatRelativeTime(event.at, t)
+    const unread = Boolean(event.reportId && props.unreadReports.has(event.reportId))
     return (
-        <li className="flex items-start gap-2 py-1.5">
-            <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--social-fg-subtle)]" aria-hidden="true" />
-            <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 text-caption1 text-[var(--social-fg-subtle)]">
-                    <span>{t(`employees.ledger.event.${event.kind}`)}</span>
-                    {when ? <span>{when}</span> : null}
-                </div>
-                <p className="text-footnote leading-5 text-[var(--social-fg)]">{event.note}</p>
-            </div>
+        <li className="flex min-h-9 items-center gap-2">
+            <Link
+                to="/sessions/$sessionId"
+                params={{ sessionId: event.sessionId }}
+                search={{ turn: event.turnIndex }}
+                title={t('employees.ledger.openTurn')}
+                className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1.5 hover:bg-[var(--social-muted)]"
+            >
+                <span className="w-10 shrink-0 text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(event.at)}</span>
+                <FitText kind="preview" text={event.note} className={cn('min-w-0 flex-1 text-footnote', event.kind === 'decision' || event.kind === 'ask' ? 'text-[var(--social-fg)]' : 'text-[var(--social-fg-muted)]')} />
+            </Link>
             {event.shareUrl ? (
                 <a
                     href={event.shareUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className={cn(TEXT_BUTTON, event.reportId && props.unreadReports.has(event.reportId) ? INFO : '')}
-                    onClick={() => { if (event.reportId && props.unreadReports.has(event.reportId)) props.actions.read.mutate(event.reportId) }}
+                    title={t('employees.ledger.openReport')}
+                    aria-label={t('employees.ledger.openReport')}
+                    className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-[var(--social-muted)]', unread ? INFO : 'text-[var(--social-fg-subtle)]')}
+                    onClick={() => { if (unread && event.reportId) props.actions.read.mutate(event.reportId) }}
                 >
-                    {t('employees.ledger.openReport')}
+                    <FileIcon className="h-4 w-4" />
                 </a>
             ) : null}
-            <Link to="/sessions/$sessionId" params={{ sessionId: event.sessionId }} search={{ turn: event.turnIndex }} className={TEXT_BUTTON}>
-                {t('employees.ledger.openTurn')}
-            </Link>
         </li>
     )
 }
 
 /**
- * One thing (事项): its state, name and newest progress; a tap unfolds its history, oldest first, each step with a
- * link to the report and to the turn it came from. A thing waiting on the user offers the way to answer.
+ * One thing (事项), two lines: the mark, the name and the time; the newest progress. A tap unfolds its history,
+ * newest first, one line per step. The employee shows as the avatar only (the global table).
  */
 function ThingRow(props: { thing: LedgerThing; employee: Employee | null; actions: Actions }) {
     const { t } = useTranslation()
     const { thing, actions } = props
     const [open, setOpen] = useState(false)
     const state = thingState(thing)
-    const when = formatRelativeTime(thing.updatedAt, t)
     const unreadReports = new Set(thing.unread.map((entry) => entry.reportId).filter((id): id is string => Boolean(id)))
+    const events = [...thing.events].reverse()
     return (
-        <li className="border-b border-[var(--social-divider)] last:border-b-0">
-            <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex w-full items-start gap-3 py-2.5 text-left">
-                {props.employee ? <span className="pt-0.5"><EmployeeFace employee={props.employee} size={28} /></span> : null}
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="flex items-center gap-2 text-caption1">
-                        <span className={cn('shrink-0 whitespace-nowrap font-semibold', STATE_TONE[state])}>{t(`employees.ledger.state.${state}`)}</span>
-                        {props.employee ? <FitText kind="label" text={props.employee.name} className="min-w-0 text-[var(--social-fg-muted)]" /> : null}
-                        {unreadReports.size > 0 ? <DotBadge className="ring-0" /> : null}
-                        {when ? <span className="ml-auto shrink-0 whitespace-nowrap text-[var(--social-fg-subtle)]">{when}</span> : null}
+        <li>
+            <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex w-full items-center gap-2.5 py-2 text-left">
+                <StateMark state={state} />
+                {props.employee ? <span title={props.employee.name}><EmployeeFace employee={props.employee} size={26} /></span> : null}
+                <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="flex items-center gap-2">
+                        <FitText kind="preview" text={thing.title} className={cn('min-w-0 flex-1 text-subheadline font-semibold', state === 'done' ? 'text-[var(--social-fg-muted)]' : 'text-[var(--social-fg)]')} />
+                        {unreadReports.size > 0 ? <StateMark state="unread" /> : null}
+                        <span className="shrink-0 text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(thing.updatedAt)}</span>
                     </span>
-                    <FitText kind="title" text={thing.title} className="text-subheadline font-semibold text-[var(--social-fg)]" />
                     {thing.progress ? <FitText kind="preview" text={thing.progress} className="text-footnote text-[var(--social-fg-muted)]" /> : null}
                 </span>
-                <ChevronRightIcon className={cn('mt-1 h-4 w-4 shrink-0 text-[var(--social-fg-subtle)] transition-transform', open ? 'rotate-90' : '')} />
             </button>
             {open ? (
-                <div className={cn('pb-3', props.employee ? 'pl-10' : 'pl-1')}>
-                    <div className="flex flex-wrap gap-1 pb-1">
+                <div className={cn('pb-2', props.employee ? 'pl-[58px]' : 'pl-[22px]')}>
+                    <div className="flex flex-wrap gap-1">
                         {thing.decide?.shareUrl ? (
-                            <a href={thing.decide.shareUrl} target="_blank" rel="noreferrer" className={cn(TEXT_BUTTON, CAUTION, 'font-semibold')}>
-                                {t('employees.ledger.answer')}
-                            </a>
+                            <a href={thing.decide.shareUrl} target="_blank" rel="noreferrer" className={cn(TEXT_BUTTON, CAUTION, 'font-semibold')}>{t('employees.ledger.answer')}</a>
                         ) : null}
                         {thing.unclosed?.messageId ? (
                             <button type="button" className={TEXT_BUTTON} onClick={() => actions.dismiss.mutate({ employeeId: thing.employeeId, messageId: thing.unclosed!.messageId! })}>
@@ -136,7 +160,7 @@ function ThingRow(props: { thing: LedgerThing; employee: Employee | null; action
                         </button>
                     </div>
                     <ol className="flex flex-col">
-                        {thing.events.map((event) => <EventRow key={`${event.sessionId}:${event.turnIndex}`} event={event} unreadReports={unreadReports} actions={actions} />)}
+                        {events.map((event) => <EventRow key={`${event.sessionId}:${event.turnIndex}`} event={event} unreadReports={unreadReports} actions={actions} />)}
                     </ol>
                 </div>
             ) : null}
@@ -144,24 +168,21 @@ function ThingRow(props: { thing: LedgerThing; employee: Employee | null; action
     )
 }
 
-/** A report or an ask the recorder has not filed under a thing yet (or with the recorder off). */
+/** A report or an ask the recorder has not filed under a thing yet (or with the recorder off): one line. */
 function LooseRow(props: { item: EmployeeAttentionItem; employee: Employee | null; actions: Actions; employeeId: string }) {
     const { t } = useTranslation()
     const { item, actions } = props
-    const when = formatRelativeTime(item.at, t)
+    const state: ThingState | 'unread' = item.kind
     const body = (
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex items-center gap-2 text-caption1">
-                <span className={cn('shrink-0 whitespace-nowrap font-semibold', KIND_TONE[item.kind])}>{t(`employees.attention.${item.kind}.label`)}</span>
-                {props.employee ? <FitText kind="label" text={props.employee.name} className="min-w-0 text-[var(--social-fg-muted)]" /> : null}
-                {item.count > 1 ? <span className="text-[var(--social-fg-muted)]">{t('employees.attention.asks', { n: item.count })}</span> : null}
-                {when ? <span className="text-[var(--social-fg-subtle)]">{when}</span> : null}
-            </span>
-            <FitText kind="preview" text={item.title} className="text-subheadline text-[var(--social-fg)]" />
+        <span className="flex min-w-0 flex-1 items-center gap-2.5">
+            <StateMark state={state} />
+            {props.employee ? <span title={props.employee.name}><EmployeeFace employee={props.employee} size={26} /></span> : null}
+            <FitText kind="preview" text={item.title} className="min-w-0 flex-1 text-subheadline text-[var(--social-fg)]" />
+            <span className="shrink-0 text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(item.at)}</span>
         </span>
     )
     return (
-        <li className="flex min-h-11 items-center gap-2 border-b border-[var(--social-divider)] last:border-b-0">
+        <li className="flex min-h-11 items-center gap-2">
             {item.shareUrl ? (
                 <a href={item.shareUrl} target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 rounded-lg py-2 hover:bg-[var(--social-muted)]"
                     onClick={() => { if (item.kind === 'unread' && item.reportId) actions.read.mutate(item.reportId) }}>
@@ -241,27 +262,23 @@ export function AttentionBar(props: { api: ApiClient | null; employeeId: string 
     if (live.length === 0 && ledger.loose.length === 0) return null
     const count = (state: ThingState) => live.filter((thing) => thingState(thing) === state).length
         + (state === 'decide' || state === 'unclosed' ? ledger.loose.filter((item) => item.kind === state).length : 0)
-    const parts: Array<{ key: string; n: number; tone: string }> = [
-        { key: 'decide', n: count('decide'), tone: CAUTION },
-        { key: 'unclosed', n: count('unclosed'), tone: CAUTION },
-        { key: 'open', n: count('open'), tone: 'text-[var(--social-fg)]' },
-    ]
     const unread = ledger.things.filter((thing) => thing.unread.length > 0).length + ledger.loose.filter((item) => item.kind === 'unread').length
+    // Folded: a mark and a number per state, no words; in progress is a plain count.
+    const marks: Array<{ state: ThingState | 'unread'; n: number }> = [
+        { state: 'decide', n: count('decide') },
+        { state: 'unclosed', n: count('unclosed') },
+        { state: 'unread', n: unread },
+    ]
     return (
         <div className="border-b border-[var(--social-divider)] bg-[var(--social-canvas)]">
-            <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="mx-auto flex min-h-10 w-full max-w-content items-center gap-3 px-5 text-left">
-                {parts.filter((part) => part.n > 0).map((part) => (
-                    <span key={part.key} className="flex items-center gap-1 text-footnote">
-                        <span className={cn('font-semibold tabular-nums', part.tone)}>{part.n}</span>
-                        <span className="text-[var(--social-fg-muted)]">{t(`employees.ledger.state.${part.key}`)}</span>
+            <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="mx-auto flex min-h-10 w-full max-w-content items-center gap-4 px-5 text-left">
+                {marks.filter((mark) => mark.n > 0).map((mark) => (
+                    <span key={mark.state} className="flex items-center gap-1.5 text-footnote font-semibold tabular-nums text-[var(--social-fg)]">
+                        <StateMark state={mark.state} />
+                        {mark.n}
                     </span>
                 ))}
-                {unread > 0 ? (
-                    <span className="flex items-center gap-1 text-footnote">
-                        <span className={cn('font-semibold tabular-nums', INFO)}>{unread}</span>
-                        <span className="text-[var(--social-fg-muted)]">{t('employees.attention.unread.label')}</span>
-                    </span>
-                ) : null}
+                {count('open') > 0 ? <span className="text-footnote text-[var(--social-fg-muted)]">{t('employees.ledger.openCount', { n: count('open') })}</span> : null}
                 <ChevronDownIcon className={cn('ml-auto h-4 w-4 shrink-0 text-[var(--social-fg-subtle)] transition-transform', open ? 'rotate-180' : '')} />
             </button>
             {open ? (

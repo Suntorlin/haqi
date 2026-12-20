@@ -15,7 +15,7 @@ import { ScrollRow } from '@/components/ui/ScrollRow'
 import { StatusText } from '@/components/ui/StatusText'
 import { useEmployees, useEmployeesOverview } from '@/hooks/queries/useEmployees'
 import { useEmployeesAttention } from '@/hooks/queries/useEmployeeAttention'
-import { AttentionMark, attentionSummary } from '@/routes/employees/attention'
+import { AttentionMark, AttentionMarks } from '@/routes/employees/attention'
 import { useNavigate } from '@tanstack/react-router'
 import { useSessions } from '@/hooks/queries/useSessions'
 import { useTaskActions, useTasks } from '@/hooks/queries/useTasks'
@@ -208,7 +208,7 @@ function EmployeeAttentionList(props: { data: WorkbenchData }) {
                         </span>
                     )}
                     title={`${employee.emoji ? `${employee.emoji} ` : ''}${employee.name}`}
-                    subtitle={attentionSummary(counts, data.t) ?? undefined}
+                    status={<AttentionMarks counts={counts} />}
                     onClick={() => navigate({ to: '/employees/$employeeId', params: { employeeId: employee.id } })}
                 />
             ))}

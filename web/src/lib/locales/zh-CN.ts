@@ -2110,6 +2110,7 @@ export default {
   'employees.ledger.tab.things': '事项',
   'employees.ledger.empty': '现在没有进行中的事项',
   'employees.ledger.openAll': '全部事项',
+  'employees.ledger.openCount': '{n} 件进行中',
   'employees.detail.openSettings': '员工设置与信息',
   'employees.detail.noMainSession': '还没有主会话。写一句话唤醒它，对话会出现在这里。',
   'employees.detail.memoryLoadFailed': '记忆加载失败',

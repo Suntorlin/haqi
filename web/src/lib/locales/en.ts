@@ -2142,6 +2142,7 @@ export default {
   'employees.ledger.tab.things': 'Items',
   'employees.ledger.empty': 'No items in progress',
   'employees.ledger.openAll': 'All items',
+  'employees.ledger.openCount': '{n} in progress',
   'employees.detail.openSettings': 'Employee settings and info',
   'employees.detail.noMainSession': 'No main session yet. Write a line to wake it; the chat shows here.',
   'employees.detail.memoryLoadFailed': 'Failed to load the memory',

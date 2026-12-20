@@ -42,7 +42,7 @@ import { cn } from '@/lib/utils'
 import { employeeIsOffline } from '@/lib/employee-fold'
 import { EmployeeFace } from '@/routes/workbench/parts'
 import { PinnedEmployeesStrip } from './PinnedEmployeesStrip'
-import { AttentionMark, attentionSummary } from './attention'
+import { AttentionMark, AttentionMarks } from './attention'
 import { useEmployeeAttentionActions, useEmployeesAttention, useGlobalLedger } from '@/hooks/queries/useEmployeeAttention'
 import { LedgerList } from './attention'
 import type { EmployeeAttentionCounts } from '@/types/api'
@@ -247,8 +247,9 @@ function EmployeeRow(props: {
                 )}
                 title={title(employee)}
                 aside={snoozeStatus ? <span>{snoozeStatus}</span> : <StatusBadge status={employee.status} />}
-                // What the employee waits on the user for, else where it works.
-                subtitle={attentionSummary(props.attention, t) ?? employee.directory}
+                // What the employee waits on the user for, as marks and numbers; where it works after.
+                status={<AttentionMarks counts={props.attention} />}
+                subtitle={props.attention && props.attention.decide + props.attention.unclosed + props.attention.unread > 0 ? undefined : employee.directory}
             />
             {props.sortable ? (
                 <button
