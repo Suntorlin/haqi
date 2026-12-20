@@ -178,7 +178,7 @@ describe('haqiAgentInstructions', () => {
         it('tells a dispatch-only main session to hand out the work and relay results', () => {
             process.env.HAPI_EMPLOYEE_DISPATCH_ONLY = '1'
             const block = loadEmployeeIdentityBlock() ?? ''
-            expect(block).toContain('You do not do the work yourself.')
+            expect(block).toContain('You are the manager of this employee')
             expect(block).toContain('[HAQI 合并消息]')
             expect(block).toContain('task_decision_answer')
         })
@@ -187,7 +187,7 @@ describe('haqiAgentInstructions', () => {
             delete process.env.HAPI_EMPLOYEE_DISPATCH_ONLY
             const block = loadEmployeeIdentityBlock() ?? ''
             expect(block).toContain('You are the main session.')
-            expect(block).not.toContain('You do not do the work yourself.')
+            expect(block).not.toContain('You are the manager of this employee')
             expect(block).toContain('For an independent job that can run in parallel')
         })
     })
