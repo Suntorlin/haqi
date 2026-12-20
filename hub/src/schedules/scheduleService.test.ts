@@ -265,6 +265,62 @@ describe('ScheduleService', () => {
         expect(h.archived).not.toContain('s2')
     })
 
+    it('archives idle one-off sessions from the database: after a restart, after a follow-up, and a failed run hours later', async () => {
+        const h = harness(tokyo('2026-10-25T09:00:00'))
+        const task = h.service.create('default', { ...BASE, spec: { kind: 'manual' } })
+        await h.service.runNow('default', task.id)
+        h.service.reportDone('default', { sessionId: 's1', status: 'success', summary: 'sent' })
+        // s1 is busy with a follow-up; a second task runs meanwhile.
+        h.sessions.set('s1', { active: true, thinking: true, pendingRequests: 0 })
+        const other = h.service.create('default', { ...BASE, name: 'other', spec: { kind: 'manual' } })
+        await h.service.runNow('default', other.id)
+        h.service.reportDone('default', { sessionId: 's2', status: 'failed', summary: 'database down' })
+        // A new service is a hub restart: its retiring list is empty.
+        const restarted = new ScheduleService(h.store, (h.service as unknown as { host: ScheduleHost }).host)
+        h.setNow(tokyo('2026-10-25T09:40:00'))
+        await restarted.tick()
+        expect(h.archived).not.toContain('s1')
+
+        // Idle, but the user worked in it 10 minutes ago: it stays.
+        h.sessions.set('s1', { active: true, thinking: false, pendingRequests: 0 })
+        h.activity.set('s1', tokyo('2026-10-25T09:36:00'))
+        h.setNow(tokyo('2026-10-25T09:46:00'))
+        await restarted.tick()
+        expect(h.archived).not.toContain('s1')
+
+        // Idle 30 minutes after its last work: archived. The failed run waits longer.
+        h.setNow(tokyo('2026-10-25T10:07:00'))
+        await restarted.tick()
+        expect(h.archived).toContain('s1')
+        expect(h.archived).not.toContain('s2')
+        h.setNow(tokyo('2026-10-25T15:10:00'))
+        await restarted.tick()
+        expect(h.archived).toContain('s2')
+    })
+
+    it('leaves the session of a main or named target alone after its run', async () => {
+        const h = harness(tokyo('2026-10-25T09:00:00'))
+        const task = h.service.create('default', { ...BASE, spec: { kind: 'manual' } })
+        const db = (h.store as unknown as { db: { prepare: (q: string) => { run: (...a: unknown[]) => void } } }).db
+        db.prepare('PRAGMA foreign_keys = OFF').run()
+        db.prepare("UPDATE scheduled_tasks SET employee_id = 'e1', session_target = 'main' WHERE id = ?").run(task.id)
+        const run = h.store.schedules.addRun({ namespace: 'default', scheduleId: task.id, trigger: 'manual', status: 'running', scheduledFor: null })!
+        h.store.schedules.updateRun(run.id, { status: 'done', sessionId: 'main-e1', finishedAt: tokyo('2026-10-25T09:01:00') })
+        h.sessions.set('main-e1', { active: true, thinking: false, pendingRequests: 0 })
+        h.setNow(tokyo('2026-10-26T09:00:00'))
+        await h.service.tick()
+        expect(h.archived).not.toContain('main-e1')
+    })
+
+    it('moves runs to the new id of a resumed session', async () => {
+        const h = harness(tokyo('2026-10-25T09:00:00'))
+        const task = h.service.create('default', { ...BASE, spec: { kind: 'manual' } })
+        await h.service.runNow('default', task.id)
+        expect(h.store.schedules.replaceSession('s1', 's1-new')).toBe(1)
+        expect(h.store.schedules.latestRunForSession('s1-new')?.scheduleId).toBe(task.id)
+        expect(h.store.schedules.latestRunForSession('s1')).toBeNull()
+    })
+
     it('fails a session that never starts working as no_start', async () => {
         const h = harness(tokyo('2026-10-25T09:00:00'))
         const task = h.service.create('default', { ...BASE, spec: { kind: 'manual' } })

@@ -297,6 +297,43 @@ describe('task run after the guide step', () => {
         expect(t.wakes[1]!.text).toContain('验收通过')
     })
 
+    it('an accepted task stops its lead and every worker, also one a message resumed after it handed in; a joined member keeps running', async () => {
+        const t = setup(dir)
+        t.addSession('emp-main', '/repo/员工-小鱼')
+        t.sessions.get('emp-main')!.employeeId = 'emp1'
+        const task = await t.service.create('default', { text: '跨仓库修日志格式', fromSessionId: 'emp-main' })
+        await t.settle()
+        t.service.submitDraft('default', task.id, { ...DRAFT, repoPath: '/repo' })
+        await t.service.confirm('default', task.id, { criteria: DRAFT.criteria.map((_c, i) => ({ id: `c${i + 1}`, kept: true })), answers: {} })
+        await t.settle()
+        await t.runs.submitPlan('default', task.id, { subtasks: [{ id: 'all', title: '全部', brief: '做完', criteria: ['c1', 'c2', 'c3'] }] })
+        await t.settle()
+        const worker = t.service.get('default', task.id)!.run!.subtasks[0]!.sessionId!
+        await t.runs.subtaskDone('default', task.id, { subtaskId: 'all', summary: '做完了' })
+        await t.settle()
+        expect(t.sessions.get(worker)!.active).toBe(false)
+        await t.runs.integrated('default', task.id, { branch: `task/${task.id}`, worktreePath: `/repo-worktrees/task-${task.id}`, summary: '无冲突' })
+        await t.settle()
+        await t.runs.reviewSubmitted('default', task.id, { results: [
+            { criterionId: 'c1', status: 'met', evidence: 'ok' },
+            { criterionId: 'c2', status: 'met', evidence: 'ok' },
+            { criterionId: 'c3', status: 'met', evidence: 'ok' }
+        ] })
+        await t.settle()
+        await t.runs.subtaskDone('default', task.id, { subtaskId: 'deliver-1', summary: '跨仓库的修复做完了。' })
+        await t.settle()
+        const lead = t.service.get('default', task.id)!.leadSessionId!
+        // A question to the worker brought it back after it handed in.
+        t.sessions.get(worker)!.active = true
+        t.store.groups.addGroupMember({ groupId: task.id, namespace: 'default', sessionId: 'emp-main', role: 'member' })
+        await t.runs.verdict('default', task.id, { approved: true })
+        await t.settle()
+        expect(t.service.get('default', task.id)!.status).toBe('done')
+        expect([t.sessions.get(lead)!.active, t.sessions.get(worker)!.active]).toEqual([false, false])
+        expect(t.sessions.get('emp-main')!.active).toBe(true)
+        expect(t.stopped).not.toContain('emp-main')
+    })
+
     it('an employee task asks the employee main session first; only that session may answer, and its answer is no precedent', async () => {
         const t = setup(dir)
         t.addSession('emp-main', '/repo/员工-小鱼')

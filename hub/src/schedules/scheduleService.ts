@@ -31,6 +31,16 @@ const NEVER_BUSY_MS = 5 * 60 * 1000
 const ARCHIVE_DELAY_MS = 60 * 1000
 /** Still busy this long after its report, a session is in use (a follow-up question); it stays. */
 const ARCHIVE_GIVE_UP_MS = 10 * 60 * 1000
+/**
+ * The sweep that does not depend on memory: a one-off run's session that still sits idle this long after its run
+ * ended, and after its last work, is archived. It covers a hub restart (the retiring list is lost), a follow-up that
+ * ended, and a once task, which never gets a next run to retire it. A failed run gets longer, for inspection.
+ */
+const STALE_DONE_MS = 30 * 60 * 1000
+const STALE_FAILED_MS = 6 * 60 * 60 * 1000
+/** The sweep looks back this far and runs at most this often. */
+const SWEEP_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000
+const SWEEP_EVERY_MS = 5 * 60 * 1000
 export const SCHEDULE_TICK_MS = 30_000
 /** How the host's start note begins when the run had to move past an account. */
 export const ACCOUNT_NOTE = '换过账号'
@@ -116,7 +126,7 @@ function formatTime(at: number, timezone: string): string {
  * - A run ends when its session calls scheduled_run_done. A session that stops without it, or runs past the task's
  *   limit, fails the run. Every failure raises an alert.
  * - A run that reports success or skipped is archived once its session goes idle, so finished runs do not pile up
- *   in the chat list. A failed run's session stays, for inspection.
+ *   in the chat list. A failed run's session stays, for inspection, and is archived after hours of idle time.
  * - When a new run starts, the previous run's session is stopped if it is idle, so a task keeps one live session.
  */
 export class ScheduleService {
@@ -125,6 +135,7 @@ export class ScheduleService {
     private readonly reminded = new Set<string>()
     /** Sessions whose run reported, waiting to be archived once idle. Lost on a restart; retire() covers those. */
     private readonly retiring = new Map<string, { namespace: string; at: number }>()
+    private sweptAt = 0
 
     constructor(private readonly store: Store, private readonly host: ScheduleHost) {}
 
@@ -439,6 +450,24 @@ export class ScheduleService {
         }
     }
 
+    /** Archives the idle sessions of one-off runs that ended long ago; the database says which, so a restart loses none. */
+    private async sweepStale(now: number): Promise<void> {
+        if (now - this.sweptAt < SWEEP_EVERY_MS) return
+        this.sweptAt = now
+        for (const run of this.store.schedules.finishedOneOffRuns(now - SWEEP_LOOKBACK_MS)) {
+            const sessionId = run.sessionId!
+            const state = this.host.session(run.namespace, sessionId)
+            if (!state?.active || state.thinking || state.pendingRequests > 0) continue
+            // The session went on to another run: that run decides.
+            if (this.store.schedules.latestRunForSession(sessionId)?.id !== run.id) continue
+            const quiet = run.status === 'failed' ? STALE_FAILED_MS : STALE_DONE_MS
+            const since = Math.max(run.finishedAt ?? run.startedAt, this.host.lastActivity(sessionId) ?? 0)
+            if (now - since < quiet) continue
+            this.retiring.delete(sessionId)
+            await this.host.archive(sessionId).catch(() => {})
+        }
+    }
+
     /** Stops the previous run's session when nobody is using it. */
     private async retire(namespace: string, previous: StoredScheduledRun | null): Promise<void> {
         if (!previous?.sessionId) return
@@ -453,6 +482,7 @@ export class ScheduleService {
      */
     private async observe(now: number): Promise<void> {
         await this.archiveReported(now)
+        await this.sweepStale(now)
         for (const run of this.store.schedules.openRuns()) {
             if (this.firing.has(run.scheduleId) || !run.sessionId) continue
             const schedule = this.store.schedules.get(run.namespace, run.scheduleId)

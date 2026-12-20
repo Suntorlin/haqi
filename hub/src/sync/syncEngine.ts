@@ -1185,6 +1185,7 @@ export class SyncEngine {
     private async mergeSessions(oldSessionId: string, newSessionId: string, namespace: string): Promise<void> {
         this.taskService.sessionReplaced(namespace, oldSessionId, newSessionId)
         this.employeeService.sessionReplaced(namespace, oldSessionId, newSessionId)
+        this.store.schedules.replaceSession(oldSessionId, newSessionId)
         await this.sessionCache.mergeSessions(oldSessionId, newSessionId, namespace)
     }
 

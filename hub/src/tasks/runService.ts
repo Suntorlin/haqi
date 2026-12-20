@@ -80,6 +80,8 @@ const START_RETRY_MS = [60_000, 5 * 60_000, 15 * 60_000] as const
 
 /** A lead that does not hand over in this time, or stops, gets replaced by HAQI's own report. */
 const DELIVER_TIMEOUT_MS = 20 * 60_000
+/** Group roles of the sessions HAQI started for a task; a 'member' joined it and is not the task's to stop. */
+const TASK_OWN_ROLES = new Set(['lead', 'worker', 'reviewer'])
 const DELIVER_START_GRACE_MS = 3 * 60_000
 
 function meta(taskId: string, step: string): Record<string, unknown> {
@@ -845,11 +847,22 @@ export class RunService {
         }
     }
 
-    /** A task that ends (done or abandoned) stops every session still working on it. */
+    /**
+     * A task that ends (done or abandoned) stops every session HAQI started for it: the lead, each worker, merger,
+     * fixer and reviewer. A session that handed in can be running again (a message resumed it), so the state of its
+     * subtask does not count. Members that joined (the employee's main session) keep running.
+     */
     async stopAll(namespace: string, taskId: string): Promise<void> {
         const run = this.run(namespace, taskId)
         const reviewer = this.reviewer(namespace, taskId)
-        const ids = [...(run?.subtasks ?? []).filter((s) => s.state !== 'done' && s.sessionId).map((s) => s.sessionId!), ...(reviewer ? [reviewer] : [])]
+        const own = this.store.groups.getGroupMembersByNamespace(taskId, namespace)
+            .filter((m) => m.sessionId && TASK_OWN_ROLES.has(m.role))
+            .map((m) => m.sessionId!)
+        const ids = new Set([
+            ...own,
+            ...(run?.subtasks ?? []).filter((s) => s.sessionId).map((s) => s.sessionId!),
+            ...(reviewer ? [reviewer] : [])
+        ])
         for (const id of ids) {
             if (this.host.session(namespace, id)?.active) await this.host.stopSession(namespace, id).catch(() => {})
         }
