@@ -419,7 +419,19 @@ export default function EmployeesListPage(props: {
                             ) : ledger.things.length === 0 && ledger.loose.length === 0 ? (
                                 <div className="py-12 text-center text-footnote text-[var(--social-fg-muted)]">{t('employees.ledger.empty')}</div>
                             ) : (
-                                <LedgerList things={ledger.things} loose={ledger.loose} employeeId="" employeesById={employeesById} actions={ledgerActions} />
+                                <LedgerList
+                                    things={ledger.things}
+                                    loose={ledger.loose}
+                                    employeeId=""
+                                    employeesById={employeesById}
+                                    actions={ledgerActions}
+                                    // A step opens on the employee's page, at its turn: the reader stays with the employee.
+                                    onOpenTurn={(target) => void navigate({
+                                        to: '/employees/$employeeId',
+                                        params: { employeeId: target.employeeId },
+                                        state: { focus: { sessionId: target.sessionId, turn: target.turnIndex, nonce: Date.now() } } as never,
+                                    })}
+                                />
                             )}
                         </div>
                     ) : (

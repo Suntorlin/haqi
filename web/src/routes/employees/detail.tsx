@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useRouterState } from '@tanstack/react-router'
 import { LoadingState } from '@/components/LoadingState'
@@ -473,6 +473,17 @@ export default function EmployeeDetailPage() {
     // Two pages: the chat with the main session (default), and the settings page with every section in tabs.
     const [mode, setMode] = useState<'chat' | 'settings'>(() => openWith ? 'settings' : 'chat')
     const queryClient = useQueryClient()
+    // A step of a thing (事项) opens its turn here, in the chat below, instead of leaving the employee. The global
+    // table sends it in the history state as { focus }; a step on this page sets it directly. A turn of an earlier
+    // main session shows that session here until the reader goes back to the current one.
+    type Focus = { sessionId: string; turn: number; nonce: number }
+    const focusFromState = useRouterState({ select: (state) => (state.location.state as { focus?: Focus } | undefined)?.focus })
+    const [focus, setFocus] = useState<Focus | null>(focusFromState ?? null)
+    useEffect(() => {
+        if (!focusFromState) return
+        setFocus(focusFromState)
+        setMode('chat')
+    }, [focusFromState?.nonce]) // eslint-disable-line react-hooks/exhaustive-deps
 
     const goBack = () => navigate({ to: '/employees' })
     const isMobile = useIsMobileLayout()
@@ -604,11 +615,26 @@ export default function EmployeeDetailPage() {
             {mode === 'chat' ? (
                 mainSessionId ? (
                     <>
-                    <AttentionBar api={api} employeeId={employee.id} />
+                    <AttentionBar
+                        api={api}
+                        employeeId={employee.id}
+                        onOpenTurn={(target) => setFocus({ sessionId: target.sessionId, turn: target.turnIndex, nonce: Date.now() })}
+                    />
+                    {focus && focus.sessionId !== mainSessionId ? (
+                        <div className="flex min-h-10 items-center gap-3 border-b border-[var(--social-divider)] bg-[var(--social-muted)] px-5 text-footnote text-[var(--social-fg-muted)]">
+                            <span className="min-w-0 flex-1">{t('employees.ledger.earlierChat')}</span>
+                            <button type="button" className="shrink-0 font-semibold text-[var(--social-fg)]" onClick={() => setFocus(null)}>
+                                {t('employees.ledger.backToCurrent')}
+                            </button>
+                        </div>
+                    ) : null}
                     <div className="min-h-0 flex-1">
                         <SessionChatView
-                            key={mainSessionId}
-                            sessionId={mainSessionId}
+                            key={`${focus?.sessionId ?? mainSessionId}:${focus?.nonce ?? ''}`}
+                            sessionId={focus?.sessionId ?? mainSessionId}
+                            focusTurn={focus?.turn}
+                            // An earlier main session is for reading: sending there would wake a second main session.
+                            readOnly={Boolean(focus && focus.sessionId !== mainSessionId)}
                             embedded
                             onSessionResolved={() => void queryClient.invalidateQueries({ queryKey: queryKeys.employee(employee.id) })}
                         />

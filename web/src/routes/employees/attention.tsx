@@ -81,27 +81,41 @@ function shortTime(at: number): string {
         : `${date.getMonth() + 1}-${pad(date.getDate())}`
 }
 
+const STEP_CLASS = 'flex min-w-0 flex-1 items-center gap-3 rounded-md py-1.5 text-left hover:bg-[var(--social-muted)]'
 const TEXT_BUTTON = 'shrink-0 rounded-md px-2 py-1 text-caption1 text-[var(--social-fg-muted)] hover:bg-[var(--social-muted)] hover:text-[var(--social-fg)]'
 
 type Actions = ReturnType<typeof useEmployeeAttentionActions>
 
 /** One step of a thing, one line: when and what. The line opens the turn; the file icon opens its report. */
-function EventRow(props: { event: LedgerEvent; unreadReports: Set<string>; actions: Actions }) {
+/** Opens a step's turn: the employee page shows it in place; without it the step links to the session page. */
+export type OpenTurn = (target: { employeeId: string; sessionId: string; turnIndex: number }) => void
+
+function EventRow(props: { event: LedgerEvent; employeeId: string; unreadReports: Set<string>; actions: Actions; onOpenTurn?: OpenTurn }) {
     const { t } = useTranslation()
     const { event } = props
     const unread = Boolean(event.reportId && props.unreadReports.has(event.reportId))
+    const stepBody = (
+        <>
+            <span className="w-10 shrink-0 text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(event.at)}</span>
+            <FitText kind="preview" text={event.note} className={cn('min-w-0 flex-1 text-footnote', event.kind === 'decision' || event.kind === 'ask' ? 'text-[var(--social-fg)]' : 'text-[var(--social-fg-muted)]')} />
+        </>
+    )
     return (
         <li className="flex min-h-9 items-center gap-2">
-            <Link
-                to="/sessions/$sessionId"
-                params={{ sessionId: event.sessionId }}
-                search={{ turn: event.turnIndex }}
-                title={t('employees.ledger.openTurn')}
-                className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1.5 hover:bg-[var(--social-muted)]"
-            >
-                <span className="w-10 shrink-0 text-caption1 tabular-nums text-[var(--social-fg-subtle)]">{shortTime(event.at)}</span>
-                <FitText kind="preview" text={event.note} className={cn('min-w-0 flex-1 text-footnote', event.kind === 'decision' || event.kind === 'ask' ? 'text-[var(--social-fg)]' : 'text-[var(--social-fg-muted)]')} />
-            </Link>
+            {props.onOpenTurn ? (
+                <button
+                    type="button"
+                    title={t('employees.ledger.openTurn')}
+                    onClick={() => props.onOpenTurn!({ employeeId: props.employeeId, sessionId: event.sessionId, turnIndex: event.turnIndex })}
+                    className={STEP_CLASS}
+                >
+                    {stepBody}
+                </button>
+            ) : (
+                <Link to="/sessions/$sessionId" params={{ sessionId: event.sessionId }} search={{ turn: event.turnIndex }} title={t('employees.ledger.openTurn')} className={STEP_CLASS}>
+                    {stepBody}
+                </Link>
+            )}
             {event.shareUrl ? (
                 <a
                     href={event.shareUrl}
@@ -123,7 +137,7 @@ function EventRow(props: { event: LedgerEvent; unreadReports: Set<string>; actio
  * One thing (事项), two lines: the mark, the name and the time; the newest progress. A tap unfolds its history,
  * newest first, one line per step. The employee shows as the avatar only (the global table).
  */
-function ThingRow(props: { thing: LedgerThing; employee: Employee | null; actions: Actions }) {
+function ThingRow(props: { thing: LedgerThing; employee: Employee | null; actions: Actions; onOpenTurn?: OpenTurn }) {
     const { t } = useTranslation()
     const { thing, actions } = props
     const [open, setOpen] = useState(false)
@@ -160,7 +174,7 @@ function ThingRow(props: { thing: LedgerThing; employee: Employee | null; action
                         </button>
                     </div>
                     <ol className="flex flex-col">
-                        {events.map((event) => <EventRow key={`${event.sessionId}:${event.turnIndex}`} event={event} unreadReports={unreadReports} actions={actions} />)}
+                        {events.map((event) => <EventRow key={`${event.sessionId}:${event.turnIndex}`} event={event} employeeId={thing.employeeId} unreadReports={unreadReports} actions={actions} onOpenTurn={props.onOpenTurn} />)}
                     </ol>
                 </div>
             ) : null}
@@ -210,6 +224,7 @@ export function LedgerList(props: {
     employeeId: string
     employeesById?: Map<string, Employee>
     actions: Actions
+    onOpenTurn?: OpenTurn
 }) {
     const { t } = useTranslation()
     const [doneOpen, setDoneOpen] = useState(false)
@@ -219,7 +234,7 @@ export function LedgerList(props: {
     return (
         <div className="flex flex-col">
             <ul className="flex flex-col">
-                {live.map((thing) => <ThingRow key={thing.id} thing={thing} employee={face(thing.employeeId)} actions={props.actions} />)}
+                {live.map((thing) => <ThingRow key={thing.id} thing={thing} employee={face(thing.employeeId)} actions={props.actions} onOpenTurn={props.onOpenTurn} />)}
             </ul>
             {props.loose.length > 0 ? (
                 <>
@@ -240,7 +255,7 @@ export function LedgerList(props: {
                     </button>
                     {doneOpen ? (
                         <ul className="flex flex-col">
-                            {done.map((thing) => <ThingRow key={thing.id} thing={thing} employee={face(thing.employeeId)} actions={props.actions} />)}
+                            {done.map((thing) => <ThingRow key={thing.id} thing={thing} employee={face(thing.employeeId)} actions={props.actions} onOpenTurn={props.onOpenTurn} />)}
                         </ul>
                     ) : null}
                 </>
@@ -253,7 +268,7 @@ export function LedgerList(props: {
  * The ledger above the chat with the employee's main session: the things it works on. Folded it is one line of
  * counts; a tap unfolds the list. Nothing at all → no bar.
  */
-export function AttentionBar(props: { api: ApiClient | null; employeeId: string }) {
+export function AttentionBar(props: { api: ApiClient | null; employeeId: string; onOpenTurn?: OpenTurn }) {
     const { t } = useTranslation()
     const ledger = useEmployeeLedger(props.api, props.employeeId)
     const actions = useEmployeeAttentionActions(props.api, props.employeeId)
@@ -283,7 +298,14 @@ export function AttentionBar(props: { api: ApiClient | null; employeeId: string 
             </button>
             {open ? (
                 <div className="mx-auto max-h-[55vh] w-full max-w-content overflow-y-auto px-5 pb-2">
-                    <LedgerList things={ledger.things} loose={ledger.loose} employeeId={props.employeeId} actions={actions} />
+                    <LedgerList
+                        things={ledger.things}
+                        loose={ledger.loose}
+                        employeeId={props.employeeId}
+                        actions={actions}
+                        // The chat is right below: fold the bar so the turn shows.
+                        onOpenTurn={props.onOpenTurn ? (target) => { setOpen(false); props.onOpenTurn!(target) } : undefined}
+                    />
                     {unread > 1 ? (
                         <div className="flex justify-end pt-1">
                             <button type="button" className={TEXT_BUTTON} onClick={() => actions.readAll.mutate(undefined)}>{t('employees.attention.readAll')}</button>

@@ -32,6 +32,8 @@ export function SessionChatView(props: {
     onSessionResolved?: (sessionId: string) => void
     /** Open on this turn: the chat shows turn by turn (not saved as the reader's view) until the reader picks a view. */
     focusTurn?: number
+    /** No composer: an earlier session shown for reference. */
+    readOnly?: boolean
 }) {
     const sessionId = props.sessionId
     const { api } = useAppContext()
@@ -229,6 +231,7 @@ export function SessionChatView(props: {
                 sidebarVisible={sessionsLayout?.showDesktopSidebar ?? false}
                 density={density}
                 hideHeader={props.embedded}
+                readOnly={props.readOnly}
             />
         </Suspense>
     )

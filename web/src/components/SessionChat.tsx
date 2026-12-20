@@ -377,6 +377,8 @@ export function SessionChat(props: {
     onFlushPending: () => void
     /** Embedded under another page's header (the employee page): the chat shows no header of its own. */
     hideHeader?: boolean
+    /** Read only: no composer (an earlier session shown for reference; sending would wake it). */
+    readOnly?: boolean
     onAtBottomChange: (atBottom: boolean) => void
     onRetryMessage?: (localId: string) => void
     autocompleteSuggestions?: (query: string) => Promise<Suggestion[]>
@@ -1602,7 +1604,7 @@ export function SessionChat(props: {
                             />
                         )}
 
-                        <HappyComposer
+                        {props.readOnly ? null : <HappyComposer
                             sessionId={props.session.id}
                             disabled={composerDisabled}
                             cliMode={props.viewMode === 'cli'}
@@ -1655,7 +1657,7 @@ export function SessionChat(props: {
                             offlineWakingLabel={t('session.waking')}
                             offlineWakePending={isPending}
                             onOfflineWake={props.api ? () => void handleResumeSession() : undefined}
-                        />
+                        />}
 
                         <QuestionToolOverlay
                             api={props.api}
