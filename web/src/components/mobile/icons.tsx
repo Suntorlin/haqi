@@ -509,6 +509,14 @@ export function DownloadIcon(props: IconProps) {
     )
 }
 
+/** The icon of one site in `WORKBENCH_LINKS`. */
+export function WorkbenchLinkIcon(props: IconProps & { link: 'market' | 'qihao' | 'director' }) {
+    const { link, ...rest } = props
+    if (link === 'market') return <MegaphoneIcon {...rest} />
+    if (link === 'qihao') return <RocketIcon {...rest} />
+    return <SparklesIcon {...rest} />
+}
+
 export function ExternalLinkIcon(props: IconProps) {
     return (
         <Svg {...props} strokeWidth={2}>

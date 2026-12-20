@@ -1,11 +1,12 @@
 import { Navigate, useNavigate } from '@tanstack/react-router'
 import { MobilePageHeader } from '@/components/mobile/MobileTabBar'
 import { TabScreen } from '@/components/mobile/TabScreen'
-import { GalleryIcon, MemoryIcon, RefreshIcon, SlidersIcon } from '@/components/mobile/icons'
+import { ExternalLinkIcon, GalleryIcon, MemoryIcon, RefreshIcon, SlidersIcon, WorkbenchLinkIcon } from '@/components/mobile/icons'
 import { ListGroup, ListRow } from '@/components/ui/ListRow'
 import { useIsMobileLayout } from '@/hooks/useIsMobileLayout'
 import { useTranslation } from '@/lib/use-translation'
 import { ME_SUBPAGE_ROUTES, readLastMeSubpage } from '@/lib/me-subpage'
+import { WORKBENCH_LINKS, openWorkbenchLink } from '@/lib/workbench-links'
 
 const ROW_ICON_CLASS = 'h-[22px] w-[22px]'
 
@@ -37,6 +38,22 @@ export default function MePage() {
                     onClick={() => navigate({ to: '/review-loops' })}
                 />
             </ListGroup>
+            {/* Sites outside HAQI: each row opens in a new tab. */}
+            {WORKBENCH_LINKS.length > 0 ? (
+                <ListGroup title={t('mePage.workbench.title')}>
+                    {WORKBENCH_LINKS.map((link) => (
+                        <ListRow
+                            key={link.key}
+                            icon={<WorkbenchLinkIcon link={link.key} className={ROW_ICON_CLASS} />}
+                            title={t(`mePage.workbench.${link.key}.title`)}
+                            subtitle={t(`mePage.workbench.${link.key}.desc`)}
+                            trailing={<ExternalLinkIcon className="h-4 w-4 text-[var(--social-fg-subtle)]" />}
+                            chevron={false}
+                            onClick={() => openWorkbenchLink(link)}
+                        />
+                    ))}
+                </ListGroup>
+            ) : null}
             <ListGroup>
                 <ListRow
                     icon={<SlidersIcon className={ROW_ICON_CLASS} />}

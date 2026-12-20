@@ -5,8 +5,9 @@ import { useSessions } from '@/hooks/queries/useSessions'
 import { usePlatform } from '@/hooks/usePlatform'
 import { CountBadge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChatsIcon, EmployeesIcon, GalleryIcon, GroupsIcon, MeIcon, MemoryIcon, RefreshIcon, ScheduledIcon, SlidersIcon } from '@/components/mobile/icons'
+import { ChatsIcon, EmployeesIcon, GalleryIcon, GroupsIcon, MeIcon, MemoryIcon, RefreshIcon, ScheduledIcon, SlidersIcon, WorkbenchLinkIcon } from '@/components/mobile/icons'
 import { ME_SUBPAGES, ME_SUBPAGE_ROUTES, meSubpageOf, readLastMeSubpage, writeLastMeSubpage, type MeSubpage } from '@/lib/me-subpage'
+import { WORKBENCH_LINKS, openWorkbenchLink } from '@/lib/workbench-links'
 import { useAppContext } from '@/lib/app-context'
 import { preloadTab } from '@/lib/route-preload'
 import { useTranslation } from '@/lib/use-translation'
@@ -217,7 +218,7 @@ const ME_GROUP_ID = 'desktop-rail-me-pages'
 const SUB_ICON_CLASS = 'h-5 w-5'
 
 /**
- * Desktop rail: the four pages under 我, shown below 我 while one of them is open.
+ * Desktop rail: the four pages under 我 and the workbench sites, shown below 我 while one of the pages is open.
  * Icon over name like the tabs, one size smaller and set in by a line on the left.
  */
 function MeSubpageGroup(props: { active: MeSubpage | null; label: string; onOpen: (key: MeSubpage) => void }) {
@@ -257,6 +258,19 @@ function MeSubpageGroup(props: { active: MeSubpage | null; label: string; onOpen
                     </IconButton>
                 )
             })}
+            {/* Sites outside HAQI, after a line: each opens in a new tab. The tooltip has the full name and what it is. */}
+            {WORKBENCH_LINKS.length > 0 ? <div role="separator" className="my-0.5 h-px w-8 bg-[var(--social-border)]" /> : null}
+            {WORKBENCH_LINKS.map((link) => (
+                <IconButton
+                    key={link.key}
+                    label={`${t(`mePage.workbench.${link.key}.title`)}：${t(`mePage.workbench.${link.key}.desc`)}`}
+                    onClick={() => openWorkbenchLink(link)}
+                    className="relative h-11 w-12 flex-col gap-0.5 rounded-tile text-[var(--social-fg-muted)] hover:bg-[var(--social-hover)] hover:text-[var(--social-fg)]"
+                >
+                    <WorkbenchLinkIcon link={link.key} className={SUB_ICON_CLASS} />
+                    <TabLabel text={t(`mePage.workbench.${link.key}.short`)} />
+                </IconButton>
+            ))}
         </div>
     )
 }
