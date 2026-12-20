@@ -6,9 +6,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { existsSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { homedir } from "node:os";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { AddressInfo } from "node:net";
 import { logger } from "@/ui/logger";
@@ -18,7 +15,8 @@ import { isLowSignalTitle, normalizeTitleCandidate } from "@/utils/titlePolicy";
 import { configuration } from "@/configuration";
 import { HubProtocolError, requestHubJson } from "@/api/hubHttp";
 import { HAQI_TOOL_NAMES, haqiCapability, haqiServerInstructions } from "@hapi/protocol/haqiProtocol";
-import { localMediaLinks, replaceMarkdownSection } from "@/mcp/reportMarkdown";
+import { replaceMarkdownSection } from "@/mcp/reportMarkdown";
+import { formatUploadFailures, readAssetFile, resolveLocalPath, uploadLocalMedia as uploadLocalMediaFiles, type PostAsset } from "@/mcp/reportAssets";
 import { checkAiTone, formatAiToneNotice } from "@/agent/utils/aiTone";
 import { isWritingRulesEnabled } from "@/agent/utils/haqiAgentInstructions";
 import { HAQI_TOOL_TEXT, reportKitWarning, reportLayoutHints } from "@/mcp/hapiMcpTools";
@@ -26,15 +24,7 @@ import type { RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 type JsonObject = Record<string, unknown>;
 
-const MEDIA_TYPES: Record<string, string> = {
-    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
-    mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4'
-}
-
-/** The media type of a local file by its extension, so a video plays in the report instead of being a download. */
-export function mediaTypeOf(path: string): string | undefined {
-    return MEDIA_TYPES[path.split('.').pop()?.toLowerCase() ?? '']
-}
+export { mediaTypeOf } from "@/mcp/reportAssets";
 
 function summarizeJson(payload: unknown): string {
     return JSON.stringify(payload, null, 2);
@@ -58,27 +48,15 @@ export async function startHappyServer(client: ApiSessionClient) {
         const url = typeof report?.publicShareUrl === 'string' ? report.publicShareUrl : null
         return `${url ? `Public share: ${url}` : ''}${assets ? `\nAssets: ${assets}` : ''}`
     }
-    // ![caption](/abs/path.png) or (file:///...) or (~/...): upload the file and put asset://<id> in its place.
-    const uploadLocalMedia = async (reportId: string, markdown: string | undefined): Promise<{ markdown: string | undefined; uploaded: number }> => {
-        if (!markdown) return { markdown, uploaded: 0 }
-        let next = markdown
-        let uploaded = 0
-        for (const { whole, caption, path: rawPath } of localMediaLinks(markdown)) {
-            const sourcePath = rawPath.startsWith('file://') ? decodeURIComponent(rawPath.slice(7)) : rawPath.startsWith('~/') ? join(homedir(), rawPath.slice(2)) : rawPath
-            if (!existsSync(sourcePath) || !statSync(sourcePath).isFile()) continue
-            try {
-                const payload = await requestHubJson(`/api/reports/${encodeURIComponent(reportId)}/assets`, {
-                    method: 'POST',
-                    body: JSON.stringify({ sourcePath, caption: caption || undefined, mimeType: mediaTypeOf(sourcePath) })
-                })
-                const ref = (payload.asset as JsonObject | undefined)?.markdownRef
-                if (typeof ref === 'string') { next = next.replace(whole, () => `![${caption}](${ref})`); uploaded += 1 }
-            } catch (error) {
-                // A file the hub refuses stays a plain path; the report itself is already saved.
-                logger.debug('[report] local file not uploaded', sourcePath, error)
-            }
-        }
-        return { markdown: next, uploaded }
+    const postAsset: PostAsset = async (reportId, body) => await requestHubJson(`/api/reports/${encodeURIComponent(reportId)}/assets`, {
+        method: 'POST',
+        body: JSON.stringify(body)
+    })
+    // ![caption](/abs/path.png): the file is read here and sent as content, because the hub may run on another machine.
+    const uploadLocalMedia = async (reportId: string, markdown: string | undefined) => {
+        const result = await uploadLocalMediaFiles(reportId, markdown, postAsset)
+        if (result.failed.length > 0) logger.debug('[report] local files not uploaded', result.failed)
+        return result
     }
     /** Scans what the reader gets for AI tone; empty when clean or when the writing rules are off. */
     const aiToneNotice = (texts: Array<string | undefined>, reportId?: string): string => {
@@ -293,11 +271,11 @@ export async function startHappyServer(client: ApiSessionClient) {
             });
             const report = payload.report as JsonObject | undefined;
             const reportId = typeof report?.id === 'string' ? report.id : null;
-            const media = reportId ? await uploadLocalMedia(reportId, args.markdown) : { markdown: args.markdown, uploaded: 0 };
+            const media = reportId ? await uploadLocalMedia(reportId, args.markdown) : { markdown: args.markdown, uploaded: 0, failed: [] };
             if (reportId && media.uploaded > 0) {
                 await requestHubJson(`/api/reports/${encodeURIComponent(reportId)}`, { method: 'PATCH', body: JSON.stringify({ markdown: media.markdown }) });
             }
-            const summary = `Report created: ${reportId ?? ''}\n${reportLine(payload)}${media.uploaded ? `\nUploaded ${media.uploaded} local file(s) into the text.` : ''}`
+            const summary = `Report created: ${reportId ?? ''}\n${reportLine(payload)}${media.uploaded ? `\nUploaded ${media.uploaded} local file(s) into the text.` : ''}${formatUploadFailures(media.failed)}`
                 + handoffLine(payload) + reportKitWarning(pageHtml) + (pageHtml ? '' : reportLayoutHints(media.markdown))
                 + aiToneNotice([args.title, args.markdown, pageHtml], reportId ?? undefined);
             return buildReportResult(summary);
@@ -466,7 +444,7 @@ export async function startHappyServer(client: ApiSessionClient) {
                     handoff: toHandoffBody(args.handoff)
                 })
             });
-            return buildReportResult(`Report updated: ${args.report_id}${args.section ? ` (part "${args.section}")` : ''}\n${reportLine(payload)}${media.uploaded ? `\nUploaded ${media.uploaded} local file(s) into the text.` : ''}${handoffLine(payload)}${reportKitWarning(pageHtml)}${pageHtml ? '' : reportLayoutHints(markdown)}`
+            return buildReportResult(`Report updated: ${args.report_id}${args.section ? ` (part "${args.section}")` : ''}\n${reportLine(payload)}${media.uploaded ? `\nUploaded ${media.uploaded} local file(s) into the text.` : ''}${formatUploadFailures(media.failed)}${handoffLine(payload)}${reportKitWarning(pageHtml)}${pageHtml ? '' : reportLayoutHints(markdown)}`
                 // Only what this call wrote: with section, the one part, not the whole stored report.
                 + aiToneNotice([args.title, args.markdown, pageHtml || undefined], args.report_id));
         } catch (error) {
@@ -500,16 +478,13 @@ export async function startHappyServer(client: ApiSessionClient) {
         caption?: string
     }) => {
         try {
-            const content = args.content_data_url ?? args.content_base64;
-            const payload = await requestHubJson(`/api/reports/${encodeURIComponent(args.report_id)}/assets`, {
-                method: 'POST',
-                body: JSON.stringify({
-                    filename: args.filename,
-                    mimeType: args.mime_type,
-                    content,
-                    sourcePath: args.source_path,
-                    caption: args.caption
-                })
+            // source_path is read here and sent as content: the hub may run on another machine.
+            const file = args.source_path ? await readAssetFile(resolveLocalPath(args.source_path), args.mime_type) : undefined;
+            const payload = await postAsset(args.report_id, {
+                filename: args.filename ?? file?.filename,
+                mimeType: args.mime_type ?? file?.mimeType,
+                content: file?.content ?? args.content_data_url ?? args.content_base64,
+                caption: args.caption
             });
             const asset = payload.asset as JsonObject | undefined;
             return buildReportResult(`Asset added: ${String(asset?.markdownRef ?? '')} (${String(asset?.mimeType ?? '')})`);
