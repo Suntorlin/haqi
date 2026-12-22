@@ -56,6 +56,7 @@ export const MODEL_OPTIONS: Record<AgentType, ModelOption[]> = {
         { value: 'sonnet', label: 'Sonnet (latest)' },
         { value: 'opus', label: 'Opus (latest)' },
         { value: 'haiku', label: 'Haiku (latest)' },
+        { value: 'claude-opus-5-6', label: 'Opus 5.6' },
         { value: 'claude-opus-5-5', label: 'Opus 5.5' },
         { value: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
         { value: 'claude-opus-4-6', label: 'Opus 4.6' },

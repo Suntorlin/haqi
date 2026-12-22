@@ -10,6 +10,7 @@ describe('NewSession model options', () => {
             'sonnet',
             'opus',
             'haiku',
+            'claude-opus-5-6',
             'claude-opus-5-5',
             'claude-sonnet-4-6',
             'claude-opus-4-6',
@@ -82,6 +83,7 @@ it('filters model options by agent flavor', () => {
     expect(claudeValues.every((value) => value === 'auto' || value === 'sonnet' || value === 'opus' || value === 'haiku' || value.startsWith('claude-') || value.startsWith('us.anthropic.') || value.startsWith('global.anthropic.'))).toBe(true)
     expect(claudeValues).not.toContain('gpt-5.5')
     expect(codexValues.filter((value) => value === 'gpt-5.6-sol')).toHaveLength(1)
+    expect(claudeValues).toContain('claude-opus-5-6')
     expect(claudeValues).toContain('claude-opus-5-5')
     expect(codexValues).toContain('gpt-6-luna')
     expect(codexValues.filter((value) => value === 'gpt-5.5')).toHaveLength(1)
